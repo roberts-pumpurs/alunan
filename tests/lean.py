@@ -294,6 +294,57 @@ example : Subject.program.run 64 [.scalar .bool 0] = some (.stuck [request]) := 
     assert "parents false" in failure and "is false" in failure and failure.count("error:") == 1, failure
 
 
+def split_lines(work):
+    file = LIB / "split.alu"
+    compare_driver(file, work)
+    machine = export("installed", "--machine", file)
+    graph = export("installed", file)
+    assert machine.startswith(graph)
+    compile_graph(machine, "MachineRoot", work)
+    compile_graph((LIB / "SplitSpec.lean").read_text(), "SplitSpec", work)
+    audit(work, "SplitChecks", "SplitChecks.allSplits", "SplitChecks.cancelledWrite")
+
+    # The first three slots are captures. A six-byte reply exceeds the
+    # five-byte destination in the fourth slot and must never reach scan.
+    count = "⟨43, .copy 12⟩"
+    assert graph.count(count) == 1
+    overcount = graph.replace(count, "⟨43, .constant 6⟩")
+    mutation = work / "Mutation.lean"
+    mutation.write_text("import SplitSpec\n" + overcount + """
+example : Subject.program.run 640 [.scalar .usize 2, .scalar .bool 0] =
+    some (.stuck ((SplitSpec.expected 2 false).history.take 1)) := by decide +kernel
+""")
+    execute("lean", mutation, cwd=work)
+
+    # Break the checked source and run the same split through both executables
+    # and the regenerated graph. A duplicate request can leave the result intact.
+    source = file.read_text().split("fn main()", 1)[0]
+    driver = work / "split.alu"
+    for old, new, code in [
+        ("pending[used] = chunk[i]", "pending[used] = chunk[0]", 5),
+        ("if used > 0", "if used > 5", 6),
+        ("if cursor == split { return", "if cursor == split { cursor -= 1; return", 4),
+        ("return Ok(0u8);", "discard Output.line(&pending[0..used]); return Ok(0u8);", 0),
+    ]:
+        assert source.count(old) == 1
+        driver.write_text(source.replace(old, new) + f"""
+fn main() -> Int {{
+    if installed(2, false) != {code}u8 {{ return 1; }}
+    0
+}}
+""")
+        compare_driver(driver, work)
+        graph = export("installed", driver)
+        mutation.write_text("import SplitSpec\n" + graph + f"""
+example :
+    (match Subject.program.run 640 [.scalar .usize 2, .scalar .bool 0] with
+    | some (.returned (.scalar .u8 {code}) trace) =>
+        decide (trace ≠ (SplitSpec.expected 2 false).history)
+    | _ => false) = true := by decide +kernel
+""")
+        execute("lean", mutation, cwd=work)
+
+
 def check_observations(work, driver, source):
     compile_graph(export("installed", "--machine", driver), "MachineRoot", work)
     audit(work, "Selectors", "Subject.MachineView.indexed", "Subject.MachineView.located",
@@ -453,11 +504,12 @@ def main(work):
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
     storage(work)
     reads(work)
+    split_lines(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 69 cases. "
-          "The wasm32 width check passed. Lean rejected nine mutations, stopped four invalid accesses "
-          "and blocked an oversized read reply.")
+    print("Lean, interpreter and native code agree on 81 cases. "
+          "The wasm32 width check passed. Lean rejected 13 mutations, stopped four invalid accesses "
+          "and blocked two oversized read replies.")
 
 
 if __name__ == "__main__":

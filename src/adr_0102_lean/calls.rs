@@ -2,12 +2,12 @@ use super::*;
 use crate::adr_0042_reusable_indices::Limit;
 use crate::effects::{Effect, Provider};
 
-// A capture-free installation is fully identified by its declaring function
-// and local index. None denotes a provider parameter of the export root.
+// Specialize by installation site. The values of its captures travel
+// with each call. None denotes an unbound provider of the export root.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Instance {
     pub function: usize,
-    providers: Vec<Option<(usize, usize)>>,
+    pub providers: Vec<Option<(usize, usize)>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,7 +62,7 @@ impl<'a> Selection<'a> {
 
 pub(super) fn check_contract(sig: &Signature, installed: bool) -> Result<&'static str> {
     if sig.needs.iter().any(|e| !matches!(e, Effect::User(_)))
-        || !sig.captures.is_empty()
+        || (!installed && !sig.captures.is_empty())
         || !sig.callbacks.is_empty()
         || !sig.predicates.is_empty()
         || sig.result_predicate.is_some()
@@ -71,7 +71,7 @@ pub(super) fn check_contract(sig: &Signature, installed: bool) -> Result<&'stati
     {
         return Err(Error::new(
             sig.span.clone(),
-            "Lean export does not support host effects, captures, callbacks or refinements",
+            "Lean export does not support host effects, unbound captures, callbacks or refinements",
         ));
     }
     let Some((bound, site)) = &sig.result_bound else {
@@ -96,6 +96,23 @@ impl Graph<'_, '_> {
             Provider::Local(index) => Some((self.instance.function, index)),
             Provider::Parameter(i) => self.instance.providers[i],
         }
+    }
+
+    fn pass_captures(
+        &mut self,
+        provider: Provider,
+        args: &mut Vec<usize>,
+        span: &Span,
+    ) -> Result<()> {
+        match provider {
+            Provider::Local(index) => {
+                for &id in &self.body.installations[index].captures {
+                    args.push(self.local(id, span)?);
+                }
+            }
+            Provider::Parameter(i) => args.extend(self.provider_slots[i].clone()),
+        }
+        Ok(())
     }
 
     fn assume(
@@ -181,7 +198,12 @@ impl Graph<'_, '_> {
         Ok(format!("(.assumed {id})"))
     }
 
-    pub(super) fn target(&mut self, target: &Target, span: &Span) -> Result<String> {
+    pub(super) fn target(
+        &mut self,
+        target: &Target,
+        captures: &mut Vec<usize>,
+        span: &Span,
+    ) -> Result<String> {
         let program = self.program;
         match target {
             Target::Abstract(_) | Target::Tail(_) => Err(Error::new(
@@ -195,6 +217,9 @@ impl Graph<'_, '_> {
                     return self.assume(id, Boundary::Function(call.function), sig, span);
                 }
                 check_contract(sig, false)?;
+                for &provider in &call.providers {
+                    self.pass_captures(provider, captures, span)?;
+                }
                 let providers = call.providers.iter().map(|p| self.provider(*p)).collect();
                 let id = self.selection.register(Instance {
                     function: call.function,
@@ -235,15 +260,16 @@ impl Graph<'_, '_> {
                 };
                 let installation = &program.bodies[owner].installations[index];
                 let method = &installation.methods[*slot];
-                if !installation.captures.is_empty() || !method.providers.is_empty() {
+                if !method.providers.is_empty() {
                     return Err(Error::new(
                         span.clone(),
-                        "Lean export requires a capture-free handler without nested providers",
+                        "Lean export requires a handler without nested providers",
                     ));
                 }
                 // Resolution checked the method and operation against the same bound.
                 let sig = &program.signatures[method.function];
                 let bound = check_contract(sig, true)?;
+                self.pass_captures(*provider, captures, span)?;
                 let id = self.selection.register(Instance {
                     function: method.function,
                     providers: vec![],

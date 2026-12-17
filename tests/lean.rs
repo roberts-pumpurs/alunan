@@ -203,3 +203,25 @@ fn installed_read_contract_changes_the_graph_and_rejects_an_overcount() {
         "{error}"
     );
 }
+
+#[test]
+fn graph_identity_tracks_which_counter_an_installed_handler_borrows() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("split.alu");
+    let source = include_str!("../verification/split.alu");
+    let key = |source: &str| {
+        fs::write(&file, source).unwrap();
+        export(&file, "installed")
+            .unwrap()
+            .lines()
+            .find(|line| line.starts_with("-- graph "))
+            .unwrap()
+            .to_owned()
+    };
+    let original = key(source);
+    assert_eq!(original, key(&source.replace("cursor", "position")));
+    assert_ne!(
+        original,
+        key(&source.replace("&mut cursor, &mut split", "&mut split, &mut cursor"))
+    );
+}
