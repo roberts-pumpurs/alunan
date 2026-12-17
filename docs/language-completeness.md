@@ -169,6 +169,7 @@ subset leaves the rest of a proposal open.
 | 0276 | [Nested cursor loans](adr/0276-lending-cursor-reborrow.md) clear both caller slots during the inner pull. Lean checks the restored bytes and offset on each return. | Three inputs within 96 steps. Reborrows require an exclusive parameter. Pointer identity and view lifetimes remain outside the graph. |
 | 0278 | [Guarded cursor induction](adr/0278-guarded-cursor-induction.md) proves termination for both billion-count variants on native and wasm32. Subtracting two with one byte left fails. | Both byte returns must take the same number of steps. The proof checks a valid result and leaves its value unspecified. |
 | 0279 | [Balanced worker partitions](adr/0279-partition-worker-loan.md) divide one buffer without copying. For five bytes and three workers the lengths are 2, 2 and 1. A failed third start skips all callbacks. | The count must fit the CPU grant. Cancellation keeps completed writes. A failed join aborts before the parent can reclaim storage. |
+| 0280 | [The lending cursor caller](adr/0280-lending-cursor-caller.md) retains its argument list. Changing the slice changes the byte and exit status in all three engines. | The argument values and launcher are separate. The empty `pause` call exercises frame restoration. Native suspension has a separate full-pipe test. |
 
 ### What changed after writing the WebSocket pair
 

@@ -20,6 +20,7 @@ or [disjoint ranges](../0197-mutable-ranges.md) exclusively.
 [The full scan](../0270-scan-cleanup.md) checks that cancellation releases the inner buffer before the next read and the outer buffer after the line request.
 [A lending cursor](../0272-lending-cursor.md) returns overlapping byte views. Check the contents and the restored offset together.
 [A nested loan](../0276-lending-cursor-reborrow.md) restores the cursor to `nextOrReset` before the helper decides whether to reset its offset.
+[The original caller](../0280-lending-cursor-caller.md) keeps the argument list and a subslice of the returned view across a call.
 
 [The report prototype](../0139-report-refinement.md) observes requests
 and replies at distinct steps and keeps both sites of a repeated write.

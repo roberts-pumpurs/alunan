@@ -313,6 +313,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0276. Check both returns from a lending cursor reborrow](adr/0276-lending-cursor-reborrow.md) | Accepted for the prototype | Check the reply and offset after the inner pull and again after the helper keeps or discards the view. |
 | [0278. Split on the cursor guard during induction](adr/0278-guarded-cursor-induction.md) | Accepted for the prototype | Check both byte returns and the error path without enumerating the counts below the guard. |
 | [0279. Divide one buffer loan among a chosen number of workers](adr/0279-partition-worker-loan.md) | Accepted for macOS and Linux | Check that every worker changes only its assigned bytes and the parent waits for every join. |
+| [0280. Check the original lending cursor caller](adr/0280-lending-cursor-caller.md) | Accepted for the prototype | Keep the argument list and check the borrowed byte before and after the call. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

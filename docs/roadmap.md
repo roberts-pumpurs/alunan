@@ -171,12 +171,11 @@ claim to its source, tests and counterexamples.
    restores the cursor twice, first to the helper and then to its caller.
    Changing the exhaustion reset to one must fail even though all three
    replies agree. Reject a second pull while the view remains live.
-   Next, export [the caller](../tests/programs/lending-cursor.alu)
-   with its `&[Bytes]` argument. A [manual check](adr/0276-lending-cursor-reborrow.md#the-caller)
-   covers the body without that unused argument. Automate the changed
-   slice and early pull checks with the original signature. The empty
-   `pause` declares `Suspend` and returns immediately. Use
-   [full pipes](../tests/library/task-output.py) to test actual suspension.
+   The [original caller](adr/0280-lending-cursor-caller.md) exports
+   with its `&[Bytes]` argument. Changing the slice from `b` to `a`
+   changes the status from zero to six. Pulling again before the read
+   fails the loan check. The empty `pause` returns immediately. The
+   [full-pipe test](../tests/library/task-output.py) covers native suspension.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run

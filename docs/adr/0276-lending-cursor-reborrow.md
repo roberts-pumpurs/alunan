@@ -75,8 +75,9 @@ compiler correctness outside the proof.
 
 Which byte survives the call to `pause`? Search the [original caller](../../tests/programs/lending-cursor.alu)
 with `rg -n 'argv|first|tail|pause|second' tests/programs/lending-cursor.alu`.
-The exporter rejects the `&[Bytes]` argument. For a separate manual
-check, remove only the unused `argv` parameter in a temporary copy.
+[ADR 0280](0280-lending-cursor-caller.md) now checks the original
+signature. At `997545f` the exporter rejected `&[Bytes]`. To repeat the
+earlier manual check, remove only the unused `argv` parameter in a copy.
 Export `main` with `dump-lean --machine --item main`. With `Alunan` on
 the Lean search path, append this check to the export.
 

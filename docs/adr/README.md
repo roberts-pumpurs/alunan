@@ -310,6 +310,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0270. Check cleanup and output across a fallible scan](0270-scan-cleanup.md)
 * [0272. Check overlapping byte views in a lending cursor](0272-lending-cursor.md)
 * [0276. Check both returns from a lending cursor reborrow](0276-lending-cursor-reborrow.md)
+* [0280. Check the original lending cursor caller](0280-lending-cursor-caller.md)
 * [0105. Abstraction and refinement proofs](0100_formal_verification/0105-refinement.md)
 * [0182. Check two suspended WebSocket connections against the fragment model](0182-native-dispatch.md)
 * [0186. Check a fresh WebSocket session in a reused slot](0186-slot-reuse.md)
