@@ -72,7 +72,7 @@ def moves(alunan, invoke):
           ("label.text", "use of a moved struct"), ("move label", "first moved here"))
     check(LABEL.replace("&mut buf[1..2]", "&mut buf[0..2]"),
           ("&mut buf[0..2]", CONFLICT), ("saved.text", "this use still needs the bytes"),
-          ("&buf[0..1]", "borrow starts here"))
+          ("&buf[0..1]", "borrow starts here"), ("buf", "owner declared here", "let mut "))
 
     copied = LABEL.replace("struct Label", "struct Label implements Copy")
     copied = copied.replace("move label", "copy label")
@@ -81,7 +81,7 @@ def moves(alunan, invoke):
     check(copied.replace(write, f"{read}\n    {write}"), output=b"a\na\ncb\n")
     check(copied.replace(write, f"{write}\n    {read}"),
           ("&mut buf[0..1]", CONFLICT), ("label.text", "this use still needs the bytes"),
-          ("&buf[0..1]", "borrow starts here"))
+          ("&buf[0..1]", "borrow starts here"), ("buf", "owner declared here", "let mut "))
 
     check(BRANCH)
     check(BRANCH.replace(" return 0;", ""),
@@ -119,7 +119,8 @@ def moves(alunan, invoke):
         last = "exercise(data, alloc)"
         check(caller.replace(last, f"log[0] = 0u8;\n    {last}"),
               ("log[0]", CONFLICT), (last, "this use still needs the bytes"),
-              ("&log[0..n]", "borrow starts here"), ("n > log.len()", "guard is false"),
+              ("&log[0..n]", "borrow starts here"), ("log", "owner declared here", "fn main"),
+              ("n > log.len()", "guard is false"),
               package=True)
         check(caller.replace(last, f"let result = {last};\n    log[0] = 0u8;\n    result"),
               package=True)

@@ -11,14 +11,27 @@ struct Report {
     diagnostics: Vec<Diagnostic>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq)]
 struct Diagnostic {
     #[serde(flatten)]
     primary: Location,
     related: Vec<Location>,
 }
 
-#[derive(Debug, Deserialize)]
+impl Diagnostic {
+    fn assert_loan_owner(&self, path: &Path, start: usize, name: &str) {
+        let [last, loan, owner] = &self.related[..] else {
+            panic!("expected last use, borrow and owner: {self:?}");
+        };
+        assert_eq!(last.message, "this use still needs the bytes");
+        assert_eq!(loan.message, "borrow starts here");
+        assert_eq!(owner.message, "owner declared here");
+        assert_eq!(owner.path, path);
+        assert_eq!(owner.start..owner.end, start..start + name.len());
+    }
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
 struct Location {
     path: PathBuf,
     start: usize,
@@ -82,6 +95,85 @@ fn saved_module_ranges_follow_utf8_and_crlf_edits_and_clear_on_repair() {
     }
     fs::write(dir.join(path), clean).unwrap();
     check(dir, &["main.alu"], 0);
+}
+
+#[test]
+fn loan_owner_points_to_claim_in_the_original_schedule_module() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = Path::new("examples/task-graph/src");
+    for file in ["lib.alu", "graph.alu", "schedule.alu"] {
+        fs::copy(src.join(file), dir.join(file)).unwrap();
+    }
+    let root = dir.join("lib.alu");
+    let args = [root.to_str().unwrap()];
+    let path = dir.join("schedule.alu");
+    let original = fs::read_to_string(&path).unwrap();
+    check(dir, &args, 0);
+
+    let view = "&state[0..state.len()]";
+    let branch =
+        format!("if marker == State.Pending.marker() && ready(data, {view}, task, reference)? {{");
+    let condition = branch.replace(view, "saved");
+    let write = "state[task] = State.Running.marker();";
+    let (before, after) = original
+        .split_once(&format!("{branch}\n            {write}"))
+        .unwrap();
+    let saved = format!("{before}let saved = {view};\n        ");
+    let broken = format!("{saved}{write}\n        {condition}{after}");
+    let repaired = format!("{saved}{condition}\n            {write}{after}");
+    fs::write(&path, &broken).unwrap();
+    let errors = check(dir, &args, 1);
+    assert_eq!(errors, check(tempfile::tempdir().unwrap().path(), &args, 1));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let error = &errors[0];
+    error.primary.assert_range(dir, &path, "state[task]");
+    error.related[0].assert_range(dir, &path, "ready(data, saved, task, reference)");
+    error.related[1].assert_range(dir, &path, view);
+
+    fs::write(&path, repaired).unwrap();
+    check(dir, &args, 0);
+    check(tempfile::tempdir().unwrap().path(), &args, 0);
+
+    let prefix = "fn claim(data: Bytes, ";
+    let start = broken.find(prefix).unwrap() + prefix.len();
+    error.assert_loan_owner(&path, start, "state");
+}
+
+#[test]
+fn loan_owner_follows_the_local_binding_across_scopes_and_renames() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let path = Path::new("read.alu");
+    fs::write(
+        dir.join(path),
+        "fn read(buf: Bytes) -> Unit { let mut buf = [0u8; 1]; }",
+    )
+    .unwrap();
+    let shadow = check(dir, &["read.alu"], 1);
+    assert_eq!(shadow[0].primary.message, "shadowing is unsupported");
+    assert!(shadow[0].related.is_empty());
+
+    for (prefix, name) in [("", "buf"), ("// café\n", "storage")] {
+        let source = format!(
+            "{prefix}fn read(first: Bool) -> u8 {{
+    if first {{ let mut buf = [1u8; 1]; return buf[0]; }}
+    let mut {name} = [2u8; 1];
+    let saved = &{name}[0..1];
+    {name}[0] = 3u8;
+    saved[0]
+}}"
+        )
+        .replace('\n', "\r\n");
+        fs::write(dir.join(path), &source).unwrap();
+        let errors = check(dir, &["read.alu"], 1);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        errors[0]
+            .primary
+            .assert_range(dir, path, &format!("{name}[0]"));
+        let start = source.rfind("let mut ").unwrap() + "let mut ".len();
+        errors[0].assert_loan_owner(path, start, name);
+    }
 }
 
 #[test]
