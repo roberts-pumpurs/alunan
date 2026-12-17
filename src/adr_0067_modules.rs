@@ -1,6 +1,7 @@
 //! Collect modules before resolving paths. A binding names its original
 //! declaration, including through aliases and dependency diamonds.
 mod contracts;
+pub mod editor;
 mod lookup;
 pub use contracts::check_exports;
 
@@ -184,7 +185,7 @@ impl Module {
 }
 
 #[derive(Default)]
-struct Tree {
+pub struct Tree {
     binary: bool,
     modules: Vec<Module>,
     libraries: Map<PathBuf, usize>,
@@ -194,6 +195,7 @@ struct Tree {
     facilities: Set<String>,
 }
 pub struct Crate {
+    pub tree: Tree,
     pub bridge: Option<crate::adr_0091_cargo_integration::Bridge>,
     pub rust: rust::Bindings,
     pub exports: Set<String>,
@@ -620,15 +622,22 @@ impl Tree {
         }
         true
     }
+    fn spellings(&self) -> Set<&String> {
+        let mut spellings = Set::new();
+        for m in &self.modules {
+            spellings.extend(m.names.keys());
+            spellings.extend(m.imports.iter().map(|u| &u.alias).filter(|s| *s != "*"));
+        }
+        spellings
+    }
+
     // A public path can cross a private module through a re-export.
     // Ask the normal lookup for each spelling so shadowed and ambiguous
     // globs do not become paths that no caller could actually write.
     fn paths(&self, files: &mut [ResolvedFile]) -> Set<String> {
-        let mut spellings = Set::new();
+        let spellings = self.spellings();
         let mut traits = Set::new();
         for m in &self.modules {
-            spellings.extend(m.names.keys());
-            spellings.extend(m.imports.iter().map(|u| &u.alias).filter(|s| *s != "*"));
             for name in &m.traits {
                 if let Some(Binding {
                     item: Item::Symbol(symbol),
@@ -1037,11 +1046,12 @@ pub fn load(
     }
     Ok(Crate {
         bridge,
-        rust: tree.rust,
+        rust: std::mem::take(&mut tree.rust),
         files,
         trusted,
         package_modules,
-        facilities: tree.facilities,
+        facilities: std::mem::take(&mut tree.facilities),
+        tree,
         exports,
     })
 }
