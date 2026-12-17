@@ -254,6 +254,7 @@ subset leaves the rest of a proposal open.
 | 1102 | [Ordered byte ranges](adr/1102-ordered-bytes.md) store the latest value for each byte key. | The caller must keep the original bytes, live count and sequence together. |
 | 1103 | [Whole-file reads](adr/1103-file-reader-package.md) return an owned buffer through a locked package. | The caller supplies the allocator and directory grant and handles close failure. |
 | 1200 | The [language reference](adr/1200-language-reference.md) pairs integer and short-circuit rules with observable cases. | WASI checks types and widths. The execution comparison covers two native-host engines. |
+| 1300 | [Checked scalar graphs](adr/1300-checked-scalar-mlir.md) lower ordinary calls and branches to MLIR. | Only standalone arm64 Mac cases. Fixed inputs allow constant folding. |
 
 ### What changed after writing the WebSocket pair
 

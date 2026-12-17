@@ -1,0 +1,2055 @@
+{
+  "version": 1,
+  "command": [
+    "python3",
+    "-B",
+    "scripts/mlir/scalar/bench.py",
+    "target/scalar",
+    "--pairs",
+    "6"
+  ],
+  "revision": "6ee7a176055903f7dece4f973d222aa1802b8880",
+  "alunan_sha256": "ef0f3afe09fbff45d8f413770189abc7fbc22c5761b31f1e991270809de82572",
+  "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "cpu": "Apple M5 Max",
+  "cpu_count": 18,
+  "python": "3.14.7",
+  "versions": {
+    "clang": [
+      "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+      "Target: arm64-apple-darwin27.0.0"
+    ],
+    "mlir-opt": [
+      "LLVM (http://llvm.org/):",
+      "  LLVM version 21.1.8"
+    ],
+    "mlir-translate": [
+      "LLVM (http://llvm.org/):",
+      "  LLVM version 21.1.8"
+    ],
+    "opt": [
+      "LLVM (http://llvm.org/):",
+      "  LLVM version 21.1.8"
+    ],
+    "llc": [
+      "LLVM (http://llvm.org/):",
+      "  LLVM version 21.1.8"
+    ],
+    "llvm-objdump": [
+      "LLVM (http://llvm.org/):",
+      "  LLVM version 21.1.8"
+    ]
+  },
+  "sha256": {
+    "examples/tasks/src/lib.alu": "99e0f394b0eb4552f2b0545f371125addecabffdf7795bdaaf75c125250616fc",
+    "scripts/mlir/scalar/fixtures/choose.alu": "f46b8da3e7c945e61760537fa771316b3eeb1b1982783a56823749752fdfde7d",
+    "scripts/mlir/scalar/bench.py": "0c6318e63f182c12c2ea3e8619bb62f8de5874480c1e80d8212e1a0497a82b1d",
+    "scripts/mlir/scalar/lower.py": "6ce84be41ae8204d1320c5e400267996ad84ad6524efd954388305ddd118160d",
+    "scripts/mlir/object.py": "8726f5bba5fc1a762af865706f042b6a84d28c123bdfcdbd2d9dd60a1da85487"
+  },
+  "method": "Each case runs the interpreter first, then builds C and MLIR once each with default proof settings. object.py includes inspection and all nested steps. All statuses and streams must match before and during sampling. Each pair lists two fresh processes in launch order. CPU sums child user and system time. Wall time includes startup, output capture and exit.",
+  "limits": "Fixed inputs permit constant folding. These are process timings only. Filesystem caches are uncontrolled. No allocation or peak memory data.",
+  "pairs_per_case": 6,
+  "cases": {
+    "exit-0": {
+      "source_sha256": "affa0997074e9dd713014c46fc7c62fc098adddee6e20ad300744f7a815f5397",
+      "expected": {
+        "status": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "verified": {
+        "interpreter": [
+          "$ALUNAN",
+          "run",
+          "--target",
+          "aarch64-apple-darwin",
+          "target/scalar/exit-0/source.alu"
+        ],
+        "c": [
+          "target/scalar/exit-0/c"
+        ],
+        "mlir": [
+          "target/scalar/exit-0/mlir"
+        ]
+      },
+      "build": {
+        "c": [
+          {
+            "stage": "dump-c",
+            "command": [
+              "$ALUNAN",
+              "dump-c",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/exit-0/source.alu"
+            ],
+            "stdout": "target/scalar/exit-0/generated.c",
+            "wall_ns": 20425500
+          },
+          {
+            "stage": "compile-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "-std=c11",
+              "-c",
+              "target/scalar/exit-0/generated.c",
+              "-o",
+              "target/scalar/exit-0/c.o"
+            ],
+            "wall_ns": 66520459
+          },
+          {
+            "stage": "link-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/exit-0/c.o",
+              "-o",
+              "target/scalar/exit-0/c"
+            ],
+            "wall_ns": 56088750
+          }
+        ],
+        "mlir": [
+          {
+            "stage": "dump-ir",
+            "command": [
+              "$ALUNAN",
+              "dump-ir",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/exit-0/source.alu"
+            ],
+            "stdout": "target/scalar/exit-0/checked.dump",
+            "wall_ns": 11288292
+          },
+          {
+            "stage": "lower",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/scalar/lower.py",
+              "target/scalar/exit-0/source.alu"
+            ],
+            "stdin": "target/scalar/exit-0/checked.dump",
+            "stdout": "target/scalar/exit-0/scalar.mlir",
+            "wall_ns": 102206125
+          },
+          {
+            "stage": "object.py",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/object.py",
+              "target/scalar/exit-0/scalar.mlir",
+              "target/scalar/exit-0"
+            ],
+            "stdout": "target/scalar/exit-0/object.jsonl",
+            "wall_ns": 470621000,
+            "steps": [
+              {
+                "stage": "control-flow",
+                "wall_ns": 56826000,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-scf-to-cf",
+                  "target/scalar/exit-0/scalar.mlir",
+                  "-o",
+                  "target/scalar/exit-0/mask.cf.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "llvm-dialect",
+                "wall_ns": 66184708,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-vector-to-llvm=use-vector-alignment=false",
+                  "--convert-arith-to-llvm",
+                  "--finalize-memref-to-llvm",
+                  "--convert-func-to-llvm",
+                  "--convert-cf-to-llvm",
+                  "--reconcile-unrealized-casts",
+                  "--ensure-debug-info-scope-on-llvm-func",
+                  "target/scalar/exit-0/mask.cf.mlir",
+                  "-o",
+                  "target/scalar/exit-0/mask.llvm.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "translate",
+                "wall_ns": 50646750,
+                "command": [
+                  "mlir-translate",
+                  "--mlir-to-llvmir",
+                  "target/scalar/exit-0/mask.llvm.mlir",
+                  "-o",
+                  "target/scalar/exit-0/mask.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "optimize",
+                "wall_ns": 83703500,
+                "command": [
+                  "opt",
+                  "-mtriple=arm64-apple-macosx11.0.0",
+                  "-passes=verify,default<O2>,verify",
+                  "-S",
+                  "target/scalar/exit-0/mask.ll",
+                  "-o",
+                  "target/scalar/exit-0/mask.opt.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "object",
+                "wall_ns": 52083333,
+                "command": [
+                  "llc",
+                  "-O2",
+                  "-filetype=obj",
+                  "target/scalar/exit-0/mask.opt.ll",
+                  "-o",
+                  "target/scalar/exit-0/mask.o"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "inspect",
+                "wall_ns": 50284792,
+                "command": [
+                  "llvm-objdump",
+                  "--syms",
+                  "-d",
+                  "--line-numbers",
+                  "target/scalar/exit-0/mask.o"
+                ],
+                "status": 0
+              }
+            ]
+          },
+          {
+            "stage": "link-mlir",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/exit-0/mask.o",
+              "-o",
+              "target/scalar/exit-0/mlir"
+            ],
+            "wall_ns": 101514834
+          }
+        ]
+      },
+      "bytes": {
+        "c.o": 512,
+        "c": 16784,
+        "mask.o": 1648,
+        "mlir": 17064
+      },
+      "pairs": [
+        [
+          {
+            "backend": "c",
+            "wall_ns": 9282833,
+            "cpu_ns": 4052000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 8431875,
+            "cpu_ns": 3545000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 5143000,
+            "cpu_ns": 2550000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 6938416,
+            "cpu_ns": 2601000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 16090375,
+            "cpu_ns": 4476000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 7640167,
+            "cpu_ns": 4450000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 5088042,
+            "cpu_ns": 2958000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 8010958,
+            "cpu_ns": 4286000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 18894292,
+            "cpu_ns": 5728000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 34759666,
+            "cpu_ns": 5976000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 4771708,
+            "cpu_ns": 2442000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 6070959,
+            "cpu_ns": 2967000
+          }
+        ]
+      ]
+    },
+    "exit-255": {
+      "source_sha256": "1dc9ee0c819e912f246fc77d25c0daeb739b04ef645836d8f7c5fd8256fe7d6a",
+      "expected": {
+        "status": 255,
+        "stdout": "",
+        "stderr": ""
+      },
+      "verified": {
+        "interpreter": [
+          "$ALUNAN",
+          "run",
+          "--target",
+          "aarch64-apple-darwin",
+          "target/scalar/exit-255/source.alu"
+        ],
+        "c": [
+          "target/scalar/exit-255/c"
+        ],
+        "mlir": [
+          "target/scalar/exit-255/mlir"
+        ]
+      },
+      "build": {
+        "c": [
+          {
+            "stage": "dump-c",
+            "command": [
+              "$ALUNAN",
+              "dump-c",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/exit-255/source.alu"
+            ],
+            "stdout": "target/scalar/exit-255/generated.c",
+            "wall_ns": 13182333
+          },
+          {
+            "stage": "compile-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "-std=c11",
+              "-c",
+              "target/scalar/exit-255/generated.c",
+              "-o",
+              "target/scalar/exit-255/c.o"
+            ],
+            "wall_ns": 87856834
+          },
+          {
+            "stage": "link-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/exit-255/c.o",
+              "-o",
+              "target/scalar/exit-255/c"
+            ],
+            "wall_ns": 90801875
+          }
+        ],
+        "mlir": [
+          {
+            "stage": "dump-ir",
+            "command": [
+              "$ALUNAN",
+              "dump-ir",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/exit-255/source.alu"
+            ],
+            "stdout": "target/scalar/exit-255/checked.dump",
+            "wall_ns": 13218250
+          },
+          {
+            "stage": "lower",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/scalar/lower.py",
+              "target/scalar/exit-255/source.alu"
+            ],
+            "stdin": "target/scalar/exit-255/checked.dump",
+            "stdout": "target/scalar/exit-255/scalar.mlir",
+            "wall_ns": 78222375
+          },
+          {
+            "stage": "object.py",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/object.py",
+              "target/scalar/exit-255/scalar.mlir",
+              "target/scalar/exit-255"
+            ],
+            "stdout": "target/scalar/exit-255/object.jsonl",
+            "wall_ns": 581543125,
+            "steps": [
+              {
+                "stage": "control-flow",
+                "wall_ns": 72244333,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-scf-to-cf",
+                  "target/scalar/exit-255/scalar.mlir",
+                  "-o",
+                  "target/scalar/exit-255/mask.cf.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "llvm-dialect",
+                "wall_ns": 92238792,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-vector-to-llvm=use-vector-alignment=false",
+                  "--convert-arith-to-llvm",
+                  "--finalize-memref-to-llvm",
+                  "--convert-func-to-llvm",
+                  "--convert-cf-to-llvm",
+                  "--reconcile-unrealized-casts",
+                  "--ensure-debug-info-scope-on-llvm-func",
+                  "target/scalar/exit-255/mask.cf.mlir",
+                  "-o",
+                  "target/scalar/exit-255/mask.llvm.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "translate",
+                "wall_ns": 112972583,
+                "command": [
+                  "mlir-translate",
+                  "--mlir-to-llvmir",
+                  "target/scalar/exit-255/mask.llvm.mlir",
+                  "-o",
+                  "target/scalar/exit-255/mask.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "optimize",
+                "wall_ns": 82902417,
+                "command": [
+                  "opt",
+                  "-mtriple=arm64-apple-macosx11.0.0",
+                  "-passes=verify,default<O2>,verify",
+                  "-S",
+                  "target/scalar/exit-255/mask.ll",
+                  "-o",
+                  "target/scalar/exit-255/mask.opt.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "object",
+                "wall_ns": 96220583,
+                "command": [
+                  "llc",
+                  "-O2",
+                  "-filetype=obj",
+                  "target/scalar/exit-255/mask.opt.ll",
+                  "-o",
+                  "target/scalar/exit-255/mask.o"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "inspect",
+                "wall_ns": 55518542,
+                "command": [
+                  "llvm-objdump",
+                  "--syms",
+                  "-d",
+                  "--line-numbers",
+                  "target/scalar/exit-255/mask.o"
+                ],
+                "status": 0
+              }
+            ]
+          },
+          {
+            "stage": "link-mlir",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/exit-255/mask.o",
+              "-o",
+              "target/scalar/exit-255/mlir"
+            ],
+            "wall_ns": 110600708
+          }
+        ]
+      },
+      "bytes": {
+        "c.o": 512,
+        "c": 16784,
+        "mask.o": 1648,
+        "mlir": 17064
+      },
+      "pairs": [
+        [
+          {
+            "backend": "c",
+            "wall_ns": 8035750,
+            "cpu_ns": 3298000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 11217334,
+            "cpu_ns": 4720000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 5846250,
+            "cpu_ns": 2769000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 5724333,
+            "cpu_ns": 2541000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 8584291,
+            "cpu_ns": 4694000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 9321834,
+            "cpu_ns": 4428000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 9687542,
+            "cpu_ns": 4461000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 8080041,
+            "cpu_ns": 3716000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 19559292,
+            "cpu_ns": 4915000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 18291584,
+            "cpu_ns": 4958000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 4527750,
+            "cpu_ns": 2625000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 4438375,
+            "cpu_ns": 2398000
+          }
+        ]
+      ]
+    },
+    "exit-256": {
+      "source_sha256": "5387a00a4deecf187adb36c67401582fdf04a0f767bbdc720137d4fc6e545f98",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": ""
+      },
+      "verified": {
+        "interpreter": [
+          "$ALUNAN",
+          "run",
+          "--target",
+          "aarch64-apple-darwin",
+          "target/scalar/exit-256/source.alu"
+        ],
+        "c": [
+          "target/scalar/exit-256/c"
+        ],
+        "mlir": [
+          "target/scalar/exit-256/mlir"
+        ]
+      },
+      "build": {
+        "c": [
+          {
+            "stage": "dump-c",
+            "command": [
+              "$ALUNAN",
+              "dump-c",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/exit-256/source.alu"
+            ],
+            "stdout": "target/scalar/exit-256/generated.c",
+            "wall_ns": 12637500
+          },
+          {
+            "stage": "compile-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "-std=c11",
+              "-c",
+              "target/scalar/exit-256/generated.c",
+              "-o",
+              "target/scalar/exit-256/c.o"
+            ],
+            "wall_ns": 70433542
+          },
+          {
+            "stage": "link-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/exit-256/c.o",
+              "-o",
+              "target/scalar/exit-256/c"
+            ],
+            "wall_ns": 84561542
+          }
+        ],
+        "mlir": [
+          {
+            "stage": "dump-ir",
+            "command": [
+              "$ALUNAN",
+              "dump-ir",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/exit-256/source.alu"
+            ],
+            "stdout": "target/scalar/exit-256/checked.dump",
+            "wall_ns": 10207209
+          },
+          {
+            "stage": "lower",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/scalar/lower.py",
+              "target/scalar/exit-256/source.alu"
+            ],
+            "stdin": "target/scalar/exit-256/checked.dump",
+            "stdout": "target/scalar/exit-256/scalar.mlir",
+            "wall_ns": 69771542
+          },
+          {
+            "stage": "object.py",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/object.py",
+              "target/scalar/exit-256/scalar.mlir",
+              "target/scalar/exit-256"
+            ],
+            "stdout": "target/scalar/exit-256/object.jsonl",
+            "wall_ns": 1703015958,
+            "steps": [
+              {
+                "stage": "control-flow",
+                "wall_ns": 825143583,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-scf-to-cf",
+                  "target/scalar/exit-256/scalar.mlir",
+                  "-o",
+                  "target/scalar/exit-256/mask.cf.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "llvm-dialect",
+                "wall_ns": 412639875,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-vector-to-llvm=use-vector-alignment=false",
+                  "--convert-arith-to-llvm",
+                  "--finalize-memref-to-llvm",
+                  "--convert-func-to-llvm",
+                  "--convert-cf-to-llvm",
+                  "--reconcile-unrealized-casts",
+                  "--ensure-debug-info-scope-on-llvm-func",
+                  "target/scalar/exit-256/mask.cf.mlir",
+                  "-o",
+                  "target/scalar/exit-256/mask.llvm.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "translate",
+                "wall_ns": 57301500,
+                "command": [
+                  "mlir-translate",
+                  "--mlir-to-llvmir",
+                  "target/scalar/exit-256/mask.llvm.mlir",
+                  "-o",
+                  "target/scalar/exit-256/mask.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "optimize",
+                "wall_ns": 40167500,
+                "command": [
+                  "opt",
+                  "-mtriple=arm64-apple-macosx11.0.0",
+                  "-passes=verify,default<O2>,verify",
+                  "-S",
+                  "target/scalar/exit-256/mask.ll",
+                  "-o",
+                  "target/scalar/exit-256/mask.opt.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "object",
+                "wall_ns": 54657750,
+                "command": [
+                  "llc",
+                  "-O2",
+                  "-filetype=obj",
+                  "target/scalar/exit-256/mask.opt.ll",
+                  "-o",
+                  "target/scalar/exit-256/mask.o"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "inspect",
+                "wall_ns": 56425083,
+                "command": [
+                  "llvm-objdump",
+                  "--syms",
+                  "-d",
+                  "--line-numbers",
+                  "target/scalar/exit-256/mask.o"
+                ],
+                "status": 0
+              }
+            ]
+          },
+          {
+            "stage": "link-mlir",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/exit-256/mask.o",
+              "-o",
+              "target/scalar/exit-256/mlir"
+            ],
+            "wall_ns": 177182083
+          }
+        ]
+      },
+      "bytes": {
+        "c.o": 512,
+        "c": 16784,
+        "mask.o": 1648,
+        "mlir": 17064
+      },
+      "pairs": [
+        [
+          {
+            "backend": "c",
+            "wall_ns": 6768583,
+            "cpu_ns": 3810000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 6782750,
+            "cpu_ns": 3061000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 5147583,
+            "cpu_ns": 2368000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 6547333,
+            "cpu_ns": 2372000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 12606167,
+            "cpu_ns": 4787000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 15886250,
+            "cpu_ns": 5281000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 6524458,
+            "cpu_ns": 2673000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 5574584,
+            "cpu_ns": 2352000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 10657541,
+            "cpu_ns": 4619000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 24876292,
+            "cpu_ns": 5068000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 9389459,
+            "cpu_ns": 2809000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 6055291,
+            "cpu_ns": 2726000
+          }
+        ]
+      ]
+    },
+    "exit-9223372036854775808": {
+      "source_sha256": "66331408b23e02465b7f411b12caab54d7dfc19d8032c3b1f643787f9165cdc4",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": ""
+      },
+      "verified": {
+        "interpreter": [
+          "$ALUNAN",
+          "run",
+          "--target",
+          "aarch64-apple-darwin",
+          "target/scalar/exit-9223372036854775808/source.alu"
+        ],
+        "c": [
+          "target/scalar/exit-9223372036854775808/c"
+        ],
+        "mlir": [
+          "target/scalar/exit-9223372036854775808/mlir"
+        ]
+      },
+      "build": {
+        "c": [
+          {
+            "stage": "dump-c",
+            "command": [
+              "$ALUNAN",
+              "dump-c",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/exit-9223372036854775808/source.alu"
+            ],
+            "stdout": "target/scalar/exit-9223372036854775808/generated.c",
+            "wall_ns": 11630042
+          },
+          {
+            "stage": "compile-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "-std=c11",
+              "-c",
+              "target/scalar/exit-9223372036854775808/generated.c",
+              "-o",
+              "target/scalar/exit-9223372036854775808/c.o"
+            ],
+            "wall_ns": 62876417
+          },
+          {
+            "stage": "link-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/exit-9223372036854775808/c.o",
+              "-o",
+              "target/scalar/exit-9223372036854775808/c"
+            ],
+            "wall_ns": 56760084
+          }
+        ],
+        "mlir": [
+          {
+            "stage": "dump-ir",
+            "command": [
+              "$ALUNAN",
+              "dump-ir",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/exit-9223372036854775808/source.alu"
+            ],
+            "stdout": "target/scalar/exit-9223372036854775808/checked.dump",
+            "wall_ns": 15387417
+          },
+          {
+            "stage": "lower",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/scalar/lower.py",
+              "target/scalar/exit-9223372036854775808/source.alu"
+            ],
+            "stdin": "target/scalar/exit-9223372036854775808/checked.dump",
+            "stdout": "target/scalar/exit-9223372036854775808/scalar.mlir",
+            "wall_ns": 80667792
+          },
+          {
+            "stage": "object.py",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/object.py",
+              "target/scalar/exit-9223372036854775808/scalar.mlir",
+              "target/scalar/exit-9223372036854775808"
+            ],
+            "stdout": "target/scalar/exit-9223372036854775808/object.jsonl",
+            "wall_ns": 939636667,
+            "steps": [
+              {
+                "stage": "control-flow",
+                "wall_ns": 90976916,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-scf-to-cf",
+                  "target/scalar/exit-9223372036854775808/scalar.mlir",
+                  "-o",
+                  "target/scalar/exit-9223372036854775808/mask.cf.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "llvm-dialect",
+                "wall_ns": 197694000,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-vector-to-llvm=use-vector-alignment=false",
+                  "--convert-arith-to-llvm",
+                  "--finalize-memref-to-llvm",
+                  "--convert-func-to-llvm",
+                  "--convert-cf-to-llvm",
+                  "--reconcile-unrealized-casts",
+                  "--ensure-debug-info-scope-on-llvm-func",
+                  "target/scalar/exit-9223372036854775808/mask.cf.mlir",
+                  "-o",
+                  "target/scalar/exit-9223372036854775808/mask.llvm.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "translate",
+                "wall_ns": 175653625,
+                "command": [
+                  "mlir-translate",
+                  "--mlir-to-llvmir",
+                  "target/scalar/exit-9223372036854775808/mask.llvm.mlir",
+                  "-o",
+                  "target/scalar/exit-9223372036854775808/mask.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "optimize",
+                "wall_ns": 105564917,
+                "command": [
+                  "opt",
+                  "-mtriple=arm64-apple-macosx11.0.0",
+                  "-passes=verify,default<O2>,verify",
+                  "-S",
+                  "target/scalar/exit-9223372036854775808/mask.ll",
+                  "-o",
+                  "target/scalar/exit-9223372036854775808/mask.opt.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "object",
+                "wall_ns": 46733958,
+                "command": [
+                  "llc",
+                  "-O2",
+                  "-filetype=obj",
+                  "target/scalar/exit-9223372036854775808/mask.opt.ll",
+                  "-o",
+                  "target/scalar/exit-9223372036854775808/mask.o"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "inspect",
+                "wall_ns": 34461709,
+                "command": [
+                  "llvm-objdump",
+                  "--syms",
+                  "-d",
+                  "--line-numbers",
+                  "target/scalar/exit-9223372036854775808/mask.o"
+                ],
+                "status": 0
+              }
+            ]
+          },
+          {
+            "stage": "link-mlir",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/exit-9223372036854775808/mask.o",
+              "-o",
+              "target/scalar/exit-9223372036854775808/mlir"
+            ],
+            "wall_ns": 48235583
+          }
+        ]
+      },
+      "bytes": {
+        "c.o": 512,
+        "c": 16784,
+        "mask.o": 1680,
+        "mlir": 17096
+      },
+      "pairs": [
+        [
+          {
+            "backend": "c",
+            "wall_ns": 7292416,
+            "cpu_ns": 2376000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 10342917,
+            "cpu_ns": 2798000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 5444708,
+            "cpu_ns": 2318000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 9174083,
+            "cpu_ns": 2933000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 22400625,
+            "cpu_ns": 5365000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 14615791,
+            "cpu_ns": 4358000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 4140875,
+            "cpu_ns": 2155000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 5578083,
+            "cpu_ns": 2934000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 22652542,
+            "cpu_ns": 5428000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 11397833,
+            "cpu_ns": 3324000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 7864583,
+            "cpu_ns": 2598000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 5888292,
+            "cpu_ns": 2582000
+          }
+        ]
+      ]
+    },
+    "choose-7": {
+      "source_sha256": "f46b8da3e7c945e61760537fa771316b3eeb1b1982783a56823749752fdfde7d",
+      "expected": {
+        "status": 6,
+        "stdout": "",
+        "stderr": ""
+      },
+      "verified": {
+        "interpreter": [
+          "$ALUNAN",
+          "run",
+          "--target",
+          "aarch64-apple-darwin",
+          "target/scalar/choose-7/source.alu"
+        ],
+        "c": [
+          "target/scalar/choose-7/c"
+        ],
+        "mlir": [
+          "target/scalar/choose-7/mlir"
+        ]
+      },
+      "build": {
+        "c": [
+          {
+            "stage": "dump-c",
+            "command": [
+              "$ALUNAN",
+              "dump-c",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/choose-7/source.alu"
+            ],
+            "stdout": "target/scalar/choose-7/generated.c",
+            "wall_ns": 10121583
+          },
+          {
+            "stage": "compile-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "-std=c11",
+              "-c",
+              "target/scalar/choose-7/generated.c",
+              "-o",
+              "target/scalar/choose-7/c.o"
+            ],
+            "wall_ns": 567164041
+          },
+          {
+            "stage": "link-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/choose-7/c.o",
+              "-o",
+              "target/scalar/choose-7/c"
+            ],
+            "wall_ns": 141845416
+          }
+        ],
+        "mlir": [
+          {
+            "stage": "dump-ir",
+            "command": [
+              "$ALUNAN",
+              "dump-ir",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/choose-7/source.alu"
+            ],
+            "stdout": "target/scalar/choose-7/checked.dump",
+            "wall_ns": 48127292
+          },
+          {
+            "stage": "lower",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/scalar/lower.py",
+              "target/scalar/choose-7/source.alu"
+            ],
+            "stdin": "target/scalar/choose-7/checked.dump",
+            "stdout": "target/scalar/choose-7/scalar.mlir",
+            "wall_ns": 92349041
+          },
+          {
+            "stage": "object.py",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/object.py",
+              "target/scalar/choose-7/scalar.mlir",
+              "target/scalar/choose-7"
+            ],
+            "stdout": "target/scalar/choose-7/object.jsonl",
+            "wall_ns": 753776042,
+            "steps": [
+              {
+                "stage": "control-flow",
+                "wall_ns": 72718541,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-scf-to-cf",
+                  "target/scalar/choose-7/scalar.mlir",
+                  "-o",
+                  "target/scalar/choose-7/mask.cf.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "llvm-dialect",
+                "wall_ns": 149296709,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-vector-to-llvm=use-vector-alignment=false",
+                  "--convert-arith-to-llvm",
+                  "--finalize-memref-to-llvm",
+                  "--convert-func-to-llvm",
+                  "--convert-cf-to-llvm",
+                  "--reconcile-unrealized-casts",
+                  "--ensure-debug-info-scope-on-llvm-func",
+                  "target/scalar/choose-7/mask.cf.mlir",
+                  "-o",
+                  "target/scalar/choose-7/mask.llvm.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "translate",
+                "wall_ns": 139082250,
+                "command": [
+                  "mlir-translate",
+                  "--mlir-to-llvmir",
+                  "target/scalar/choose-7/mask.llvm.mlir",
+                  "-o",
+                  "target/scalar/choose-7/mask.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "optimize",
+                "wall_ns": 118155459,
+                "command": [
+                  "opt",
+                  "-mtriple=arm64-apple-macosx11.0.0",
+                  "-passes=verify,default<O2>,verify",
+                  "-S",
+                  "target/scalar/choose-7/mask.ll",
+                  "-o",
+                  "target/scalar/choose-7/mask.opt.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "object",
+                "wall_ns": 104346625,
+                "command": [
+                  "llc",
+                  "-O2",
+                  "-filetype=obj",
+                  "target/scalar/choose-7/mask.opt.ll",
+                  "-o",
+                  "target/scalar/choose-7/mask.o"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "inspect",
+                "wall_ns": 61430625,
+                "command": [
+                  "llvm-objdump",
+                  "--syms",
+                  "-d",
+                  "--line-numbers",
+                  "target/scalar/choose-7/mask.o"
+                ],
+                "status": 0
+              }
+            ]
+          },
+          {
+            "stage": "link-mlir",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/choose-7/mask.o",
+              "-o",
+              "target/scalar/choose-7/mlir"
+            ],
+            "wall_ns": 187015417
+          }
+        ]
+      },
+      "bytes": {
+        "c.o": 512,
+        "c": 16784,
+        "mask.o": 1648,
+        "mlir": 17064
+      },
+      "pairs": [
+        [
+          {
+            "backend": "c",
+            "wall_ns": 4684625,
+            "cpu_ns": 2157000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 6077417,
+            "cpu_ns": 2414000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 6774541,
+            "cpu_ns": 2428000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 7287875,
+            "cpu_ns": 2466000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 12387333,
+            "cpu_ns": 4487000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 9484583,
+            "cpu_ns": 4698000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 4771292,
+            "cpu_ns": 2644000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 4455125,
+            "cpu_ns": 2218000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 21448208,
+            "cpu_ns": 3854000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 6913792,
+            "cpu_ns": 2595000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 5709833,
+            "cpu_ns": 2993000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 5863459,
+            "cpu_ns": 2262000
+          }
+        ]
+      ]
+    },
+    "choose-negative": {
+      "source_sha256": "0f689061ced480cebd88d278f9067b20e5556f421b05eac1a38694fcfa04dca4",
+      "expected": {
+        "status": 3,
+        "stdout": "",
+        "stderr": ""
+      },
+      "verified": {
+        "interpreter": [
+          "$ALUNAN",
+          "run",
+          "--target",
+          "aarch64-apple-darwin",
+          "target/scalar/choose-negative/source.alu"
+        ],
+        "c": [
+          "target/scalar/choose-negative/c"
+        ],
+        "mlir": [
+          "target/scalar/choose-negative/mlir"
+        ]
+      },
+      "build": {
+        "c": [
+          {
+            "stage": "dump-c",
+            "command": [
+              "$ALUNAN",
+              "dump-c",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/choose-negative/source.alu"
+            ],
+            "stdout": "target/scalar/choose-negative/generated.c",
+            "wall_ns": 12300375
+          },
+          {
+            "stage": "compile-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "-std=c11",
+              "-c",
+              "target/scalar/choose-negative/generated.c",
+              "-o",
+              "target/scalar/choose-negative/c.o"
+            ],
+            "wall_ns": 56911208
+          },
+          {
+            "stage": "link-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/choose-negative/c.o",
+              "-o",
+              "target/scalar/choose-negative/c"
+            ],
+            "wall_ns": 295139584
+          }
+        ],
+        "mlir": [
+          {
+            "stage": "dump-ir",
+            "command": [
+              "$ALUNAN",
+              "dump-ir",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/choose-negative/source.alu"
+            ],
+            "stdout": "target/scalar/choose-negative/checked.dump",
+            "wall_ns": 370718417
+          },
+          {
+            "stage": "lower",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/scalar/lower.py",
+              "target/scalar/choose-negative/source.alu"
+            ],
+            "stdin": "target/scalar/choose-negative/checked.dump",
+            "stdout": "target/scalar/choose-negative/scalar.mlir",
+            "wall_ns": 388501875
+          },
+          {
+            "stage": "object.py",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/object.py",
+              "target/scalar/choose-negative/scalar.mlir",
+              "target/scalar/choose-negative"
+            ],
+            "stdout": "target/scalar/choose-negative/object.jsonl",
+            "wall_ns": 654243833,
+            "steps": [
+              {
+                "stage": "control-flow",
+                "wall_ns": 110728209,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-scf-to-cf",
+                  "target/scalar/choose-negative/scalar.mlir",
+                  "-o",
+                  "target/scalar/choose-negative/mask.cf.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "llvm-dialect",
+                "wall_ns": 114553375,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-vector-to-llvm=use-vector-alignment=false",
+                  "--convert-arith-to-llvm",
+                  "--finalize-memref-to-llvm",
+                  "--convert-func-to-llvm",
+                  "--convert-cf-to-llvm",
+                  "--reconcile-unrealized-casts",
+                  "--ensure-debug-info-scope-on-llvm-func",
+                  "target/scalar/choose-negative/mask.cf.mlir",
+                  "-o",
+                  "target/scalar/choose-negative/mask.llvm.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "translate",
+                "wall_ns": 67951875,
+                "command": [
+                  "mlir-translate",
+                  "--mlir-to-llvmir",
+                  "target/scalar/choose-negative/mask.llvm.mlir",
+                  "-o",
+                  "target/scalar/choose-negative/mask.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "optimize",
+                "wall_ns": 39733958,
+                "command": [
+                  "opt",
+                  "-mtriple=arm64-apple-macosx11.0.0",
+                  "-passes=verify,default<O2>,verify",
+                  "-S",
+                  "target/scalar/choose-negative/mask.ll",
+                  "-o",
+                  "target/scalar/choose-negative/mask.opt.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "object",
+                "wall_ns": 123780958,
+                "command": [
+                  "llc",
+                  "-O2",
+                  "-filetype=obj",
+                  "target/scalar/choose-negative/mask.opt.ll",
+                  "-o",
+                  "target/scalar/choose-negative/mask.o"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "inspect",
+                "wall_ns": 45781958,
+                "command": [
+                  "llvm-objdump",
+                  "--syms",
+                  "-d",
+                  "--line-numbers",
+                  "target/scalar/choose-negative/mask.o"
+                ],
+                "status": 0
+              }
+            ]
+          },
+          {
+            "stage": "link-mlir",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/choose-negative/mask.o",
+              "-o",
+              "target/scalar/choose-negative/mlir"
+            ],
+            "wall_ns": 109199209
+          }
+        ]
+      },
+      "bytes": {
+        "c.o": 512,
+        "c": 16784,
+        "mask.o": 1664,
+        "mlir": 17080
+      },
+      "pairs": [
+        [
+          {
+            "backend": "c",
+            "wall_ns": 6621833,
+            "cpu_ns": 2358000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 6752584,
+            "cpu_ns": 2913000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 7086000,
+            "cpu_ns": 2644000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 6448041,
+            "cpu_ns": 2512000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 6987167,
+            "cpu_ns": 4065000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 7319542,
+            "cpu_ns": 4383000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 5406291,
+            "cpu_ns": 3182000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 5603625,
+            "cpu_ns": 2649000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 6084792,
+            "cpu_ns": 2694000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 4235875,
+            "cpu_ns": 2238000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 96485625,
+            "cpu_ns": 2225000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 4959333,
+            "cpu_ns": 2413000
+          }
+        ]
+      ]
+    },
+    "choose-edited": {
+      "source_sha256": "d3001e571e35a9cb2d7a6360b0db63c6045b71dd847bb42ab92cd27bc0aa7dc8",
+      "expected": {
+        "status": 9,
+        "stdout": "",
+        "stderr": ""
+      },
+      "verified": {
+        "interpreter": [
+          "$ALUNAN",
+          "run",
+          "--target",
+          "aarch64-apple-darwin",
+          "target/scalar/choose-edited/source.alu"
+        ],
+        "c": [
+          "target/scalar/choose-edited/c"
+        ],
+        "mlir": [
+          "target/scalar/choose-edited/mlir"
+        ]
+      },
+      "build": {
+        "c": [
+          {
+            "stage": "dump-c",
+            "command": [
+              "$ALUNAN",
+              "dump-c",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/choose-edited/source.alu"
+            ],
+            "stdout": "target/scalar/choose-edited/generated.c",
+            "wall_ns": 18269375
+          },
+          {
+            "stage": "compile-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "-std=c11",
+              "-c",
+              "target/scalar/choose-edited/generated.c",
+              "-o",
+              "target/scalar/choose-edited/c.o"
+            ],
+            "wall_ns": 126679042
+          },
+          {
+            "stage": "link-c",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/choose-edited/c.o",
+              "-o",
+              "target/scalar/choose-edited/c"
+            ],
+            "wall_ns": 150633875
+          }
+        ],
+        "mlir": [
+          {
+            "stage": "dump-ir",
+            "command": [
+              "$ALUNAN",
+              "dump-ir",
+              "--target",
+              "aarch64-apple-darwin",
+              "target/scalar/choose-edited/source.alu"
+            ],
+            "stdout": "target/scalar/choose-edited/checked.dump",
+            "wall_ns": 19749458
+          },
+          {
+            "stage": "lower",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/scalar/lower.py",
+              "target/scalar/choose-edited/source.alu"
+            ],
+            "stdin": "target/scalar/choose-edited/checked.dump",
+            "stdout": "target/scalar/choose-edited/scalar.mlir",
+            "wall_ns": 69557834
+          },
+          {
+            "stage": "object.py",
+            "command": [
+              "python3",
+              "-B",
+              "scripts/mlir/object.py",
+              "target/scalar/choose-edited/scalar.mlir",
+              "target/scalar/choose-edited"
+            ],
+            "stdout": "target/scalar/choose-edited/object.jsonl",
+            "wall_ns": 825301958,
+            "steps": [
+              {
+                "stage": "control-flow",
+                "wall_ns": 99769584,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-scf-to-cf",
+                  "target/scalar/choose-edited/scalar.mlir",
+                  "-o",
+                  "target/scalar/choose-edited/mask.cf.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "llvm-dialect",
+                "wall_ns": 95850375,
+                "command": [
+                  "mlir-opt",
+                  "--verify-each",
+                  "--mlir-print-debuginfo",
+                  "--convert-vector-to-llvm=use-vector-alignment=false",
+                  "--convert-arith-to-llvm",
+                  "--finalize-memref-to-llvm",
+                  "--convert-func-to-llvm",
+                  "--convert-cf-to-llvm",
+                  "--reconcile-unrealized-casts",
+                  "--ensure-debug-info-scope-on-llvm-func",
+                  "target/scalar/choose-edited/mask.cf.mlir",
+                  "-o",
+                  "target/scalar/choose-edited/mask.llvm.mlir"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "translate",
+                "wall_ns": 173442709,
+                "command": [
+                  "mlir-translate",
+                  "--mlir-to-llvmir",
+                  "target/scalar/choose-edited/mask.llvm.mlir",
+                  "-o",
+                  "target/scalar/choose-edited/mask.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "optimize",
+                "wall_ns": 102553250,
+                "command": [
+                  "opt",
+                  "-mtriple=arm64-apple-macosx11.0.0",
+                  "-passes=verify,default<O2>,verify",
+                  "-S",
+                  "target/scalar/choose-edited/mask.ll",
+                  "-o",
+                  "target/scalar/choose-edited/mask.opt.ll"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "object",
+                "wall_ns": 44181666,
+                "command": [
+                  "llc",
+                  "-O2",
+                  "-filetype=obj",
+                  "target/scalar/choose-edited/mask.opt.ll",
+                  "-o",
+                  "target/scalar/choose-edited/mask.o"
+                ],
+                "status": 0
+              },
+              {
+                "stage": "inspect",
+                "wall_ns": 30944000,
+                "command": [
+                  "llvm-objdump",
+                  "--syms",
+                  "-d",
+                  "--line-numbers",
+                  "target/scalar/choose-edited/mask.o"
+                ],
+                "status": 0
+              }
+            ]
+          },
+          {
+            "stage": "link-mlir",
+            "command": [
+              "clang",
+              "-target",
+              "arm64-apple-macosx11.0.0",
+              "-O2",
+              "target/scalar/choose-edited/mask.o",
+              "-o",
+              "target/scalar/choose-edited/mlir"
+            ],
+            "wall_ns": 96407667
+          }
+        ]
+      },
+      "bytes": {
+        "c.o": 512,
+        "c": 16784,
+        "mask.o": 1664,
+        "mlir": 17080
+      },
+      "pairs": [
+        [
+          {
+            "backend": "c",
+            "wall_ns": 6362125,
+            "cpu_ns": 2667000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 6358042,
+            "cpu_ns": 3015000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 6550208,
+            "cpu_ns": 2395000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 113253291,
+            "cpu_ns": 4921000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 6217083,
+            "cpu_ns": 3977000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 4938791,
+            "cpu_ns": 2394000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 5064458,
+            "cpu_ns": 2425000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 40171417,
+            "cpu_ns": 2372000
+          }
+        ],
+        [
+          {
+            "backend": "c",
+            "wall_ns": 4356666,
+            "cpu_ns": 2327000
+          },
+          {
+            "backend": "mlir",
+            "wall_ns": 4925083,
+            "cpu_ns": 2327000
+          }
+        ],
+        [
+          {
+            "backend": "mlir",
+            "wall_ns": 4457083,
+            "cpu_ns": 2174000
+          },
+          {
+            "backend": "c",
+            "wall_ns": 4215792,
+            "cpu_ns": 2079000
+          }
+        ]
+      ]
+    }
+  },
+  "load": [
+    48.958984375,
+    46.37255859375,
+    39.388671875
+  ]
+}

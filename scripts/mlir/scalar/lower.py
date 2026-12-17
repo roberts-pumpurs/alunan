@@ -1,0 +1,269 @@
+"""python3 -B scripts/mlir/scalar/lower.py SOURCE.alu < checked.dump > scalar.mlir
+
+Only a checked, standalone dump supplies code. SOURCE names the file for MLIR
+locations. The target has 64-bit Int and usize, and a 32-bit process status.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+MLIR = {"Int": "i64", "usize": "i64", "Bool": "i1"}
+LIMITS = {"Int": (-(1 << 63), (1 << 63) - 1), "usize": (0, (1 << 64) - 1), "Bool": (0, 1)}
+PREDICATES = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
+NAME = r"[A-Za-z_][A-Za-z_0-9]*"
+
+
+@dataclass
+class Instruction:
+    dest: str
+    op: int | str
+    args: tuple[str, ...]
+    loc: str
+
+
+@dataclass
+class Block:
+    instructions: list[Instruction]
+    value: str | None  # Branch condition or return value.
+    targets: tuple[str, ...]
+    loc: str
+
+
+@dataclass
+class Function:
+    name: str
+    params: tuple[str, ...]
+    result: str
+    types: dict[str, str]
+    blocks: dict[str, Block]
+    loc: str
+
+    @property
+    def symbol(self):
+        return "@alunan_" + self.name.replace("#", "_")
+
+
+def expect(pattern, text):
+    match = re.fullmatch(pattern, text)
+    if not match:
+        raise ValueError(f"unsupported checked IR {text!r}")
+    return match.groups()
+
+
+def located(line, path):
+    op, row, col = expect(r"(.+)  @([1-9][0-9]*):([1-9][0-9]*)", line)
+    return op, f'loc("{path}":{row}:{col})'
+
+
+def instruction(line, types, path):
+    text, loc = located(line, path)
+    dest, ty, rhs = expect(r"  (v[0-9]+): (Int|usize|Bool) = (.+)", text)
+    if types.setdefault(dest, ty) != ty:
+        raise ValueError(f"inconsistent type for {dest} at {loc}")
+    if re.fullmatch(r"-?[0-9]+", rhs):
+        low, high = LIMITS[ty]
+        value = int(rhs)
+        if not low <= value <= high:
+            raise ValueError(f"{rhs} outside {ty} at {loc}")
+        return Instruction(dest, value, (), loc)
+    if m := re.fullmatch(r"copy (v[0-9]+)", rhs):
+        return Instruction(dest, "copy", m.groups(), loc)
+    if m := re.fullmatch(r"toInt\((v[0-9]+)\)", rhs):
+        return Instruction(dest, "toInt", m.groups(), loc)
+    if m := re.fullmatch(r"(v[0-9]+) (<=?|>=?|==|!=) (v[0-9]+)", rhs):
+        return Instruction(dest, m[2], (m[1], m[3]), loc)
+    callee, args = expect(rf"call ({NAME}#[0-9]+)\((.*)\)", rhs)
+    return Instruction(dest, callee, tuple(args.split(", ")) if args else (), loc)
+
+
+def parse_block(lines, types, path):
+    if not lines:
+        raise ValueError("missing block exit")
+    ops = [instruction(line, types, path) for line in lines[:-1]]
+    exit_op, loc = located(lines[-1], path)
+    if exit_op == "  return ()":
+        return Block(ops, None, (), loc)
+    if m := re.fullmatch(r"  return (v[0-9]+)", exit_op):
+        return Block(ops, m[1], (), loc)
+    if m := re.fullmatch(r"  jump (b[0-9]+)", exit_op):
+        return Block(ops, None, m.groups(), loc)
+    test, yes, no = expect(r"  if (v[0-9]+) then (b[0-9]+) else (b[0-9]+)", exit_op)
+    return Block(ops, test, (yes, no), loc)
+
+
+def parse_function(text, index, path):
+    header, *body = re.split(r"\n(?=b[0-9]+:)", text)
+    signature, loc = located(header, path)
+    name, args, result = expect(rf"fn ({NAME}#{index})\((.*)\) -> (Int|usize|Bool)", signature)
+    types = {}
+    if args:
+        for i, param in enumerate(args.split(", ")):
+            local, ty = expect(rf"(v{i}) {NAME}: (Int|usize|Bool)", param)
+            types[local] = ty
+    params = tuple(types)
+    blocks = {}
+    for i, chunk in enumerate(body):
+        label, *lines = chunk.splitlines()
+        key, = expect(rf"(b{i}):", label)
+        blocks[key] = parse_block(lines, types, path)
+    if not blocks:
+        raise ValueError(f"missing entry block in {name}")
+    return Function(name, params, result, types, blocks, loc)
+
+
+def block_arguments(fn):
+    pending = ["b0"]
+    live = {}
+    while pending:
+        label = pending.pop()
+        if label in live:
+            continue
+        block = fn.blocks[label]
+        live[label] = set()
+        for target in block.targets:
+            if target == "b0" or target not in fn.blocks:
+                raise ValueError(f"invalid edge to {target} at {block.loc}")
+            pending.append(target)
+    for label, block in fn.blocks.items():
+        # Both arms can return, leaving an empty, unreachable join.
+        unit = not block.targets and block.value is None
+        if label not in live:
+            if not unit or block.instructions:
+                raise ValueError(f"unsupported dead block {label} in {fn.name}")
+        elif unit:
+            raise ValueError(f"reachable return () in {fn.name}")
+
+    # A local needs a block argument if any path reads it before writing it.
+    changed = True
+    while changed:
+        changed = False
+        for label in reversed(live):
+            block = fn.blocks[label]
+            needed = set().union(*(live[target] for target in block.targets))
+            if block.value:
+                needed.add(block.value)
+            for op in reversed(block.instructions):
+                needed.discard(op.dest)
+                needed.update(op.args)
+            if needed != live[label]:
+                live[label] = needed
+                changed = True
+    missing = live["b0"].difference(fn.params)
+    if missing:
+        raise ValueError(f"undefined locals {sorted(missing)} in {fn.name}")
+    return {label: sorted(args) for label, args in live.items()}
+
+
+def expression(inst, values, types, functions):
+    op = inst.op
+    ty = types[inst.dest]
+    operands = [types[arg] for arg in inst.args]
+    args = ", ".join(values[arg] for arg in inst.args)
+    if isinstance(op, int):
+        return f"arith.constant {op} : {MLIR[ty]}"
+    if op in ("copy", "toInt"):
+        source, result = (ty, ty) if op == "copy" else ("usize", "Int")
+        if operands == [source] and ty == result:
+            # Keep the source site even though neither operation changes bits.
+            return f"arith.bitcast {args} : {MLIR[ty]} to {MLIR[ty]}"
+    elif op in PREDICATES:
+        left, right = operands
+        pred = PREDICATES[op]
+        if pred not in ("eq", "ne"):
+            if left == "Bool":
+                raise ValueError(f"ordered Bool comparison at {inst.loc}")
+            pred = ("s" if left == "Int" else "u") + pred
+        if left == right and ty == "Bool":
+            return f"arith.cmpi {pred}, {args} : {MLIR[left]}"
+    else:
+        if op not in functions:
+            raise ValueError(f"unknown callee {op} at {inst.loc}")
+        callee = functions[op]
+        if operands == [callee.types[p] for p in callee.params] and ty == callee.result:
+            signature = ", ".join(MLIR[t] for t in operands)
+            return f"func.call {callee.symbol}({args}) : ({signature}) -> {MLIR[ty]}"
+    raise ValueError(f"invalid types for {op} at {inst.loc}")
+
+
+def emit_function(fn, functions):
+    types = fn.types
+    inputs = block_arguments(fn)
+    params = ", ".join(f"%{p}: {MLIR[types[p]]}" for p in fn.params)
+    result = MLIR[fn.result]
+    linkage = "attributes {llvm.linkage = #llvm.linkage<internal>}"
+    lines = [f"  func.func private {fn.symbol}({params}) -> {result} {linkage} {{"]
+    for label, block in fn.blocks.items():
+        if label not in inputs:
+            continue
+        if label == "b0":
+            values = {p: f"%{p}" for p in fn.params}
+        else:
+            values = {p: f"%{label}_{p}" for p in inputs[label]}
+            args = ", ".join(f"{v}: {MLIR[types[p]]}" for p, v in values.items())
+            lines.append(f"  ^{label}" + (f"({args})" if args else "") + ":")
+        for i, inst in enumerate(block.instructions):
+            rhs = expression(inst, values, types, functions)
+            dest = f"%{label}_{inst.dest}_{i}"
+            lines.append(f"    {dest} = {rhs} {inst.loc}")
+            values[inst.dest] = dest
+
+        edges = []
+        for target in block.targets:
+            edge = f"^{target}"
+            if inputs[target]:
+                args = ", ".join(values[p] for p in inputs[target])
+                signature = ", ".join(MLIR[types[p]] for p in inputs[target])
+                edge += f"({args} : {signature})"
+            edges.append(edge)
+        if not edges:
+            if types[block.value] != fn.result:
+                raise ValueError(f"wrong return type at {block.loc}")
+            exit_op = f"func.return {values[block.value]} : {result}"
+        elif len(edges) == 1:
+            exit_op = f"cf.br {edges[0]}"
+        else:
+            if types[block.value] != "Bool":
+                raise ValueError(f"expected Bool at {block.loc}")
+            exit_op = f"cf.cond_br {values[block.value]}, {edges[0]}, {edges[1]}"
+        lines.append(f"    {exit_op} {block.loc}")
+    lines.append(f"  }} {fn.loc}")
+    return "\n".join(lines)
+
+
+def lower(dump, source):
+    path = str(Path(source).absolute()).replace("\\", "\\\\").replace('"', '\\"')
+    functions = {}
+    for index, text in enumerate(dump.rstrip("\n").split("\n\n")):
+        fn = parse_function(text, index, path)
+        functions[fn.name] = fn
+    entries = [fn for fn in functions.values() if fn.name.startswith("main#")]
+    if len(entries) != 1 or entries[0].params or entries[0].result != "Int":
+        raise ValueError("expected one fn main() -> Int")
+    main = entries[0]
+    body = "\n".join(emit_function(fn, functions) for fn in functions.values())
+    # One unsigned test also excludes negative Int results.
+    return f"""module {{
+{body}
+  func.func @main() -> i32 {{
+    %status = func.call {main.symbol}() : () -> i64 {main.loc}
+    %max = arith.constant 255 : i64 {main.loc}
+    %valid = arith.cmpi ule, %status, %max : i64 {main.loc}
+    %code = arith.trunci %status : i64 to i32 {main.loc}
+    %invalid = arith.constant 2 : i32 {main.loc}
+    %exit = arith.select %valid, %code, %invalid : i32 {main.loc}
+    func.return %exit : i32 {main.loc}
+  }} {main.loc}
+}}"""
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    try:
+        print(lower(sys.stdin.read(), sys.argv[1]))
+    except ValueError as error:
+        sys.exit(f"unsupported scalar graph: {error}")

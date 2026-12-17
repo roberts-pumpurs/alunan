@@ -401,6 +401,7 @@ driver and interrupt APIs to the rules they depend on.
 | [1102. Separate ordered byte ranges from store replay](adr/1102-ordered-bytes.md) | Verified with store replay | Move sorted lookup, insertion and deletion into a package. Only insertion requires an allocator. |
 | [1103. Read a whole file through a locked package](adr/1103-file-reader-package.md) | Verified in both engines | Test short reads, growth refusal and cleanup with an independently installed caller. |
 | [1200. Pair language rules with executable cases](adr/1200-language-reference.md) | Partial reference | Why can a conversion succeed when the runner rejects the same number as a status? |
+| [1300. Lower checked scalar branches and calls through MLIR](adr/1300-checked-scalar-mlir.md) | Verified for scalar control flow | Compare signed choices and unsigned exit status guards with the interpreter and optimized C. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

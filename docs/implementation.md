@@ -225,6 +225,12 @@ needs one observable result across the service, database and live clients.
       against optimized C. Report application performance and build cost
       alongside MLIR as each [target migrates](post-wave-6.md#wave-11-switch-supported-targets-to-mlir).
 
+- [x] [Compare scalar control flow across three engines](adr/1300-checked-scalar-mlir.md).
+      Test signed and unsigned comparisons, branch joins and calls.
+      Reject operations outside the supported subset.
+- [ ] Measure a program with runtime inputs and verify the target layout
+      before translating a saved graph.
+
 ## Language comparison
 
 - [x] [Freeze ten prompts and check the evaluator](adr/1000-agent-tasks.md).

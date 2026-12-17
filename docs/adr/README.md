@@ -339,6 +339,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0901. Reuse an unchanged Darwin executable](0901-unchanged-native-builds.md)
 * [1000. Freeze ten tasks before comparing agent repairs](1000-agent-tasks.md)
 * [1200. Pair language rules with executable cases](1200-language-reference.md)
+* [1300. Lower checked scalar branches and calls through MLIR](1300-checked-scalar-mlir.md)
 * [0065. Contract narrowing](0065-contract-narrowing.md)
 * [0229. Run built-in and project lints on checked Alunan source](0229-extensible-lints.md)
 * [0231. Warn when a copied operand hides a mistake](0231-default-lints.md)

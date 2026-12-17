@@ -278,6 +278,12 @@ proofs and linked imports. Reading and hashing the toolchain accounts
 for much of the remaining cost. The [50 ms target](post-wave-6.md#build-measurements)
 remains open.
 
+[Scalar MLIR lowering](adr/1300-checked-scalar-mlir.md) now handles
+calls and branches in seven standalone cases, including the task
+runner’s status guard. The interpreter, optimized C and MLIR agree.
+The optimizer folded every case to a constant. These process timings
+cannot establish how fast a live task runner would run.
+
 ### Language comparison
 
 The [benchmark kit](../scripts/ergonomics/README.md) fixes
