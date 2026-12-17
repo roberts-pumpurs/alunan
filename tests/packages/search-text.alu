@@ -1,0 +1,30 @@
+use api::{Match, render};
+use core::bytes::{splitField, equal};
+
+fn main() -> Int {
+    let input = b" \xc3\xa9\t\n\n \xffx\r\n";
+    let mut out = [0u8; 16];
+    let mut start = 0;
+    let mut line = 9;
+    while start <= input.len() && line <= 12 {
+        let field = splitField(&input[start..input.len()], b'\n');
+        let end = start + field.len();
+        let hit = Match { line, start, end };
+        let Ok(n) = render(b"src", input, move hit, &mut out) else { return 1; };
+        let actual = &out[0..n];
+        let correct = match line {
+            9 => equal(actual, b"src:9:\xc3\xa9\n"),
+            10 => equal(actual, b"src:10:\n"),
+            11 => equal(actual, b"src:11:\xffx\n"),
+            _ => equal(actual, b"src:12:\n"),
+        };
+        if !correct { return 2; }
+        if end == input.len() {
+            if line == 12 { return 0; }
+            return 3;
+        }
+        start = end + 1;
+        line += 1;
+    }
+    3
+}
