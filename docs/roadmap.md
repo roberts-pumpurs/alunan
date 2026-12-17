@@ -108,6 +108,10 @@ a change to `check`, which also affects `test`, from an edit to a comment.
 the executable. [Success records](adr/0410-task-cache.md) store the key
 and output digest. The runner must invalidate a previous success before
 launch and check the new outputs after the command succeeds.
+[Cancellation and completion](adr/0408-task-machine.md) agree on 237
+cases across Lean, the interpreter and native code. These checks cover
+the final task bytes. The proof of which job can start next still needs
+the dependency callback.
 The [implementation checklist](implementation.md#task-runner) tracks actual
 launches, filesystem observations and reuse of earlier results.
 

@@ -97,9 +97,16 @@ first caller. Each step below can fail independently.
       command and a fresh check of its declared outputs.
 - [ ] Skip current outputs on an unchanged run. Change an input, the tool
       or one task definition and check exactly which tasks rerun.
-- [ ] Export the scheduler's `cancel`, `finish` and `claim` to Lean.
+- [x] [Extract `cancel` and `finish`](adr/0408-task-machine.md).
       Check pending and running tasks separately. Mutate the state update
       while preserving the return value.
+- [ ] Extract the scheduler's `claim` and `ready` with the dependency
+      callback. Reject a claim after cancellation or a failed prerequisite.
+- [ ] Index task names and dependencies once. Compare planned order and
+      error offsets against the callback implementation. Check duplicate
+      names, forward references, missing names and cycles.
+- [ ] Use the index to exercise typed collections and generic iterators.
+      Compare allocation failures and cleanup across both engines.
 
 ## Check and run grep
 

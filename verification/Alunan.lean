@@ -43,6 +43,7 @@ def Fault.family : Fault → Family
 inductive Ty where
   | bool | int | u8 | u32 | u64 | usize | bytes | arguments | array | unit | allocator | buffer
   | writeError | optionalByte | optionalBytes | cell | boolCell | cursor | cursorRef
+  | tag (name : List Nat) (variants : List (List Nat))
   | result (ok : Ty) (err : Family)
   | capture (localType : Ty)
   deriving BEq, DecidableEq
@@ -54,6 +55,7 @@ def Ty.limit (bits : Nat) : Ty → Nat
   | .u32 => 2^32
   | .u64 => 2^64
   | .usize => 2^bits
+  | .tag _ variants => variants.length
   | .int | .arguments | .optionalByte | .optionalBytes | .cursor | .cursorRef
   | .cell | .boolCell | .writeError | .bytes | .array | .allocator | .buffer | .result .. | .capture .. => 0
 
@@ -350,7 +352,7 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
       match d.locals[x]? with
       | none => false
       | some a => has y a && match op with
-        | .eq | .ne => (a.unsigned || a == .bool) && t == .bool
+        | .eq | .ne => (a.unsigned || a == .bool || (a matches .tag ..)) && t == .bool
         | .lt | .gt | .le | .ge => a.unsigned && t == .bool
         | .add | .sub | .mul | .div | .rem | .wrappingAdd => a.unsigned && t == a
         | .checkedAdd => a.unsigned && t == .result a .overflow
@@ -369,22 +371,20 @@ def Exit.valid (d : Definition) : Exit → Bool
       d.locals[dest]? == some ok && y < d.blocks.length && n < d.blocks.length
     | _ => false
 
--- A cell can enter the root. Only a checked body can borrow it.
+-- Assumptions cannot write back loans. Only checked bodies may borrow them.
 private def Ty.passable : Ty → Bool
   | .cursor | .cursorRef | .cell | .boolCell | .writeError | .array | .buffer | .allocator | .capture _ => false
   | .result t _ => t.passable
   | _ => true
 
-private def Ty.argument (t : Ty) := t.isCell || t == .allocator || t.passable
-
 private def validParams (params : List Ty) : Bool :=
   (params.takeWhile Ty.isCapture).all (fun t => t == .capture .usize || t == .capture .array) &&
     params.count .allocator ≤ 1 &&
-    (params.dropWhile Ty.isCapture).all (fun t => t == .array || t.argument)
+    (params.dropWhile Ty.isCapture).all (fun t => t == .array || t.isCell || t == .allocator || t.passable)
 
 def Program.wellFormed (p : Program) : Bool :=
   (p.bits == 32 || p.bits == 64) &&
-    p.root.params.all Ty.argument &&
+    !p.root.params.any Ty.isCapture && p.root.params.count .array ≤ 1 &&
     (p.assumptions.all fun a => a.params.all Ty.passable && a.result.passable) &&
     (p.root :: p.helpers).all fun d =>
     validParams d.params && d.result.passable &&
@@ -736,7 +736,7 @@ private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
   | _ => pure ()
   let writeReply := d.result == .result .usize .write && (m.callers.head?.bind Continuation.site).isSome
   if !d.params.any Ty.loan && !writeReply then return leave m.callers v
-  if m.callers.isEmpty && d.params.any Ty.isCell then return .finish v
+  if m.callers.isEmpty && m.active.function == 0 then return .finish v
   let c :: rest := m.callers | none
   let parent ← p.lookup c.frame.function
   let block ← parent.blocks[c.frame.block]?

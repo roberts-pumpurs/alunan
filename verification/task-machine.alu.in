@@ -1,0 +1,25 @@
+use std::io::{Stdin, Stdout, readExact, writeAll};
+use task_graph::{Outcome, cancel, finish};
+
+fn main() -> Int needs Stdin, Stdout, Stall {
+    let mut size = [0u8; 1];
+    let mut data = [0u8; 9];
+    loop {
+        let Ok(header) = Stdin.read(&mut size) else { return 2; };
+        if header == 0 { return 0; }
+        let n = widenUsize(size[0]);
+        if n < 2 || n > data.len() { return 2; }
+        let Ok(body) = readExact(&mut data[0..n]) else { return 2; };
+        let task = widenUsize(data[1]);
+        let mut accepted = false;
+        if data[0] == b'C' {
+            cancel(&mut data[2..n]);
+        } else {
+            if data[0] != b'S' && data[0] != b'F' { return 2; }
+            let outcome = if data[0] == b'S' { Outcome.Succeeded } else { Outcome.Failed };
+            accepted = finish(&mut data[2..n], task, outcome);
+        }
+        if accepted { data[1] = 1u8; } else { data[1] = 0u8; }
+        let Ok(sent) = writeAll(&data[1..n]) else { return 3; };
+    }
+}
