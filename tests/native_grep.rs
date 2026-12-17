@@ -398,6 +398,11 @@ fn checked_offsets_preserve_the_failure_through_propagation() {
 }
 
 #[test]
+fn else_if_propagates_a_failed_test_before_running_the_fallback() {
+    check_attempts("tests/programs/else-if-attempt.alu", "else-if-attempt", 3);
+}
+
+#[test]
 fn nested_attempts_release_the_inner_owner_before_resuming() {
     check_attempts("tests/programs/attempt.alu", "attempts", 0);
 }
@@ -2744,6 +2749,20 @@ fn check_guarded_output(name: &str, branches: usize, lines: &[&str]) {
         assert_eq!(Command::new(&exe).args(args).output().unwrap(), reference);
     }
     fs::remove_file(exe).unwrap();
+}
+
+#[test]
+fn else_if_evaluates_only_reached_tests_once_in_source_order() {
+    check_guarded_output(
+        "else-if",
+        11,
+        &[
+            "A\nfirst\nempty\none",
+            "A\nB\nsecond\nx\ntwo",
+            "A\nB\nC\nthird\nx\nthree",
+            "A\nB\nC\nlast\nx\nother",
+        ],
+    );
 }
 
 #[test]

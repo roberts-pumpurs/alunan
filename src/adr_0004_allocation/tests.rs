@@ -412,6 +412,11 @@ fn grep_pilot_reports_failures_after_cleanup_and_stops_writing() {
 }
 
 #[test]
+fn else_if_releases_the_inner_buffer_when_a_test_propagates_an_error() {
+    check_attempts(include_str!("../../tests/programs/else-if-attempt.alu"), 3);
+}
+
+#[test]
 fn nested_attempts_release_only_the_scopes_they_exit() {
     check_attempts(include_str!("../../tests/programs/attempt.alu"), 0);
 }

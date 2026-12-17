@@ -340,14 +340,22 @@ fn diagnostic(issue: Issue<'_>, tokens: &[Spanned<'_>]) -> Error {
         ParseError::User { error } => return Error::new(0..0, error),
     };
     let wants = |s: &str| expected.iter().any(|e| e.trim_matches('"') == s);
-    if wants(";") && !(span.is_empty() && wants("}")) {
+    let missing_else = expected.len() == 1 && wants("else");
+    if missing_else || wants(";") && !(span.is_empty() && wants("}")) {
         // Point to the insertion site, even when a comment precedes the next token.
         let preceding = tokens.partition_point(|(_, _, end)| *end <= span.start);
         let at = tokens[..preceding].last().map_or(span.start, |t| t.2);
-        return Error::new(at..at, "expected `;` after the statement");
+        let message = if missing_else {
+            "expected `else` after the value branch"
+        } else {
+            "expected `;` after the statement"
+        };
+        return Error::new(at..at, message);
     }
     let message = if expected.len() == 1 {
         format!("expected `{}`", expected[0].trim_matches('"'))
+    } else if wants("{") && wants("if") && expected.len() == 2 {
+        "expected `{` or `if` after `else`".into()
     } else if span.is_empty() && wants("}") {
         "expected `}` to close the block".into()
     } else if wants(")") {

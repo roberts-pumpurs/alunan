@@ -107,3 +107,69 @@ fn match_block_recovers_at_a_semicolon_in_each_arm() {
         assert_eq!(error.span, offset..offset + 1);
     }
 }
+
+#[test]
+fn else_if_can_use_only_the_bounds_proved_on_every_incoming_path() {
+    let source = "fn read(data: Bytes, i: usize, skip: Bool) -> u8 {
+        if i >= data.len() { 0u8 }
+        else if !skip { data[i] }
+        else { 1u8 }
+    }";
+    compile(source).unwrap();
+    let weakened = source.replace("i >= data.len()", "i >= data.len() && skip");
+    let error = compile(&weakened).err().unwrap();
+    assert_eq!(&weakened[error.span], "data[i]");
+    assert!(error.message.contains("cannot prove the byte index"));
+}
+
+#[test]
+fn else_if_reports_the_bad_test_or_value_at_its_source() {
+    for (body, site, reason) in [
+        (
+            "if p { 1 } else if 42 { 2 } else { 3 }",
+            "42",
+            "expected Bool",
+        ),
+        (
+            "let n: Int = if p { 1 } else if !p { false } else { 3 }; n",
+            "false",
+            "expected Int",
+        ),
+        (
+            "let n = if p { 1 } else if !p { 2 } else { false }; 0",
+            "false",
+            "expected usize, found Bool",
+        ),
+        ("if p {} else if !p { true } 0", "true", "unused Bool"),
+        ("if p {} else loop {} 0", "loop", "expected `{` or `if`"),
+    ] {
+        let source = format!("fn f(p: Bool) -> Int {{ {body} }}");
+        let error = compile(&source).err().unwrap();
+        assert_eq!(&source[error.span.clone()], site, "{error:?}");
+        assert!(error.message.contains(reason), "{error:?}");
+    }
+}
+
+#[test]
+fn else_if_checks_the_effect_even_when_the_first_test_succeeds() {
+    let source = "effect Probe { fn ready() -> Bool; }
+        fn f() -> Int { if true { 1 } else if Probe.ready() { 2 } else { 3 } }";
+    let error = compile(source).err().unwrap();
+    assert_eq!(&source[error.span], "Probe.ready()");
+    assert!(error.message.contains("requires Probe"));
+}
+
+#[test]
+fn else_if_requires_a_final_else_only_for_a_value() {
+    compile("fn f(p: Bool) -> Int { if p { return 1; } else if !p { return 2; } 3 }").unwrap();
+    for body in [
+        "if p { 1 } else if !p { 2 }",
+        "let n: Int = if p { 1 } else if !p { 2 } // missing\n; n",
+    ] {
+        let source = format!("fn f(p: Bool) -> Int {{ {body} }}");
+        let at = source.find("{ 2 }").unwrap() + "{ 2 }".len();
+        let error = compile(&source).err().unwrap();
+        assert_eq!(error.span, at..at, "{error:?}");
+        assert!(error.message.contains("expected `else`"), "{error:?}");
+    }
+}
