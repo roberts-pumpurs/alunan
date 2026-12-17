@@ -419,6 +419,22 @@ slot 0 holds readable bytes again. For each cleanup order, change
 `saved` to borrow `a` just before either append. The compiler must
 identify that borrow, the conflicting append and `Stdout.line(saved)`.
 
+#### What happens after any number of growth attempts?
+
+Run `python3 -Bu tests/buffer_history.py` with Lean 4.36.0. The
+[history proof](../verification/BufferHistory.lean) covers any finite
+sequence of grows and clears on one local buffer. The second buffer
+keeps its bytes, capacity and request. Clear keeps the allocation.
+A refused request or a length overflow leaves the owner intact.
+A successful replacement preserves the prefix and takes a fresh
+request number. The machine records no physical address.
+
+For each request, count releases in both growth and cleanup events
+and add the number of live owners. The sum stays one for a successful
+request and zero otherwise. After both frees in either order, only
+the releases remain. [ADR 0289](adr/0289-buffer-histories.md) gives
+the machine and slot assumptions.
+
 #### Which owner reaches the join?
 
 Run `cargo test --locked ownership_model_joins`. Each arm can keep
@@ -470,14 +486,15 @@ For a separate comparison across the whole [program corpus](research/pilot/corpu
 run `cargo build --locked --release` then
 `python3 docs/research/pilot/corpus.py` on arm64 macOS.
 
-The preservation proof covers at most two logical blocks, two owner
+The finite model covers at most two logical blocks, two owner
 bindings and two shared views. The logical model treats successful
 growth as one version change. The physical model starts with two live
 one-byte buffers. It checks one replacement attempt in separate arenas
 or two attempts on the same owner with one shared allocator. The shared
-allocator reuses one address after two successes. The model excludes
-longer sequences, growth of both owners and other reuse policies.
-Neither model establishes source-to-graph correspondence for arbitrary
+allocator reuses one address after two successes. Longer physical
+sequences, growth of both owners and other reuse policies remain open.
+The Lean history proof counts logical requests. It does not model
+addresses or establish source-to-graph correspondence for arbitrary
 programs.
 Concurrency, suspension, cancellation and foreign calls need their
 own execution rules.
