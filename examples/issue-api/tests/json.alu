@@ -1,0 +1,103 @@
+use core::bytes::equal;
+use issue_api::{JsonError, editJson, issueJson};
+
+fn exactIssue(title: Bytes, expected: Bytes) -> Bool {
+    let mut dest = [b'!'; 256];
+    let size = expected.len();
+    if size > dest.len() { return false; }
+    let Ok(n) = issueJson(1, 23, title, true, &mut dest[0..size]) else { return false; };
+    n == size && equal(&dest[0..n], expected)
+}
+
+fn testIssueTitle() -> Bool {
+    exactIssue(b"", b"{\"id\":1,\"version\":23,\"title\":\"\",\"open\":true}") &&
+        exactIssue(b"\"\\/\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80",
+        b"{\"id\":1,\"version\":23,\"title\":\"\\\"\\\\/\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80\",\"open\":true}")
+}
+
+fn testEveryControlByte() -> Bool {
+    exactIssue(b"\0\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\x0c\r\x0e\x0f",
+        b"{\"id\":1,\"version\":23,\"title\":\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\u0008\\u0009\\u000a\\u000b\\u000c\\u000d\\u000e\\u000f\",\"open\":true}") &&
+        exactIssue(b"\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f ",
+        b"{\"id\":1,\"version\":23,\"title\":\"\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f \",\"open\":true}")
+}
+
+fn testShortIssueBuffer() -> Bool {
+    let mut dest = [b'!'; 8];
+    match issueJson(1, 1, b"", false, &mut dest) {
+        Err(JsonError.Full) => equal(&dest[0..8], b"!!!!!!!!"),
+        Err(_) => false,
+        Ok(_) => false,
+    }
+}
+
+fn testEdit() -> Bool {
+    let mut dest = [b'!'; 96];
+    let Ok(n) = editJson(42, 1, b"a\0b", false, 300, &mut dest) else { return false; };
+    equal(&dest[0..n], b"{\"id\":42,\"version\":1,\"title\":\"a\\u0000b\",\"open\":false,\"eventId\":300}") &&
+        n < dest.len() && dest[n] == b'!'
+}
+
+fn rejects(id: usize, version: usize, title: Bytes, eventId: usize, expected: JsonError) -> Bool {
+    let mut dest = [b'!'; 80];
+    let matched = match editJson(id, version, title, false, eventId, &mut dest) {
+        Ok(_) => { return false; },
+        Err(JsonError.InvalidId) => expected == JsonError.InvalidId,
+        Err(JsonError.InvalidVersion) => expected == JsonError.InvalidVersion,
+        Err(JsonError.InvalidEventId) => expected == JsonError.InvalidEventId,
+        Err(JsonError.TitleTooLong) => expected == JsonError.TitleTooLong,
+        Err(JsonError.InvalidUtf8) => expected == JsonError.InvalidUtf8,
+        Err(JsonError.Full) => false,
+    };
+    let untouched = [b'!'; 80];
+    matched && equal(&dest[0..80], &untouched[0..80])
+}
+
+fn testIntegerLimits() -> Bool {
+    let large = 9223372036854775808;
+    rejects(0, 1, b"", 1, JsonError.InvalidId) &&
+        rejects(large, 1, b"", 1, JsonError.InvalidId) &&
+        rejects(1, 0, b"", 1, JsonError.InvalidVersion) &&
+        rejects(1, large, b"", 1, JsonError.InvalidVersion) &&
+        rejects(1, 1, b"", 0, JsonError.InvalidEventId) &&
+        rejects(1, 1, b"", large, JsonError.InvalidEventId)
+}
+
+fn testInvalidUtf8() -> Bool {
+    rejects(1, 1, b"\xff", 1, JsonError.InvalidUtf8) &&
+        rejects(1, 1, b"\xc0\x80", 1, JsonError.InvalidUtf8) &&
+        rejects(1, 1, b"\xed\xa0\x80", 1, JsonError.InvalidUtf8) &&
+        rejects(1, 1, b"x\xf0\x9f\x98", 1, JsonError.InvalidUtf8)
+}
+
+fn testTitleByteLimit() -> Bool {
+    let mut title = [b'x'; 1025];
+    title[1023] = 0xc3u8;
+    title[1024] = 0xa9u8;
+    rejects(1, 1, &title[0..1025], 1, JsonError.TitleTooLong) &&
+        rejects(1, 1, &title[0..1024], 1, JsonError.InvalidUtf8)
+}
+
+fn testLargestEdit() -> Bool {
+    let max = 9223372036854775807;
+    let title = [0u8; 1024];
+    let mut dest = [b'!'; 6254];
+    let matched = match editJson(max, max, &title[0..1024], false, max, &mut dest[0..6253]) {
+        Ok(_) => { return false; },
+        Err(JsonError.Full) => true,
+        Err(_) => false,
+    };
+    let untouched = [b'!'; 6254];
+    if !matched || !equal(&dest[0..6254], &untouched[0..6254]) { return false; }
+    let Ok(n) = editJson(max, max, &title[0..1024], false, max, &mut dest) else { return false; };
+    let prefix = b"{\"id\":9223372036854775807,\"version\":9223372036854775807,\"title\":\"";
+    let suffix = b"\",\"open\":false,\"eventId\":9223372036854775807}";
+    if n != dest.len() || !equal(&dest[0..prefix.len()], prefix) { return false; }
+    let end = n - suffix.len();
+    let mut i = prefix.len();
+    while i + 6 <= end {
+        if !equal(&dest[i..i + 6], b"\\u0000") { return false; }
+        i += 6;
+    }
+    i == end && equal(&dest[end..n], suffix)
+}
