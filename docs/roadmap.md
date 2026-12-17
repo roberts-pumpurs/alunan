@@ -39,6 +39,24 @@ The [MLIR proposal](#evaluate-mlir-on-the-websocket-masking-loop)
 and deferred extensions have separate decision criteria. Neither blocks
 the reference programs.
 
+## General-purpose language milestones
+
+The next application is a recursive search command written in Alunan.
+Keep the [reference programs](#p0-keep-the-reference-programs-working)
+working as the library grows. The [delivery plan](general-purpose.md)
+lists the first wave of parallel work, dependencies and acceptance tests.
+These are planned deliverables. The evidence tables below track what
+already works.
+
+| Wave | Deliverable | How to decide when to move on |
+| --- | --- | --- |
+| 1 | Search the repository. Add generic data types, text and filesystem APIs, Rust imports, tests and formatting. | Compare the search CLI with ripgrep on the same files. Run the new test and formatting commands on real packages. |
+| 2 | Run the project's build and verification tasks from a TOML file. | Detect cycles, skip current outputs and keep dependents from starting after failure or cancellation. |
+| 3 | Fetch and stream HTTP and HTTPS responses. | Exercise independent peers, explicit trust, redirects, deadlines and cancellation. |
+| 4 | Store key-value transactions durably. | Recover after interrupted commits and compaction without exposing a partial transaction. |
+| 5 | Run a collaborative issue tracker. Build developer tools in Alunan. | Exercise authenticated HTTP, SQLite and live updates. Use the tools on this repository. |
+| 6 | Evaluate compiler performance and proof coverage. | Publish clean and incremental measurements and apply the [backend decision criteria](#evaluate-mlir-on-the-websocket-masking-loop). |
+
 ## Implementation order
 
 Keep P0 green throughout. The following five priorities link each
