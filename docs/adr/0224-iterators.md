@@ -340,6 +340,9 @@ checks one call for empty input, one for a single zero and two for
 `Some(b'b')`. A stored [option](../../src/adr_0059_compiler_data.rs)
 can also pass through a function and a `match`. The native backend
 uses a 16-bit integer for `Option<u8>` and reserves 256 for `None`.
+In `lastByte`, [let-else](0227-let-else.md#prototype-checks) must bind
+255 after the loop stops at zero. Only the following pull may take
+the exhaustion branch.
 
 For a repeating loop, the [checker](../../src/adr_0045_termination.rs)
 excludes fields the body can write on a path back to the header.

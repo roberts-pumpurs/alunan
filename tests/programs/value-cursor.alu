@@ -40,6 +40,17 @@ fn isB(value: Option<u8>) -> Bool {
     match move value { Some(byte) => byte == b'b', None => false }
 }
 
+fn lastByte() -> Bool {
+    let mut cur = byteIter(b"\0\xff");
+    for byte from cur.next() {
+        if byte == 0u8 { break; }
+    }
+    let Some(last) = cur.next() else { return false; };
+    if last != 255u8 { return false; }
+    let Some(extra) = cur.next() else { return true; };
+    false
+}
+
 fn main(argv: &[Bytes]) -> Int {
     if !scan(b"", 1) { return 1; }
     if !scan(b"\0", 1) { return 2; }
@@ -56,5 +67,6 @@ fn main(argv: &[Bytes]) -> Int {
         match cur.next() { Some(_) => {}, None => { break; } };
     }
     if cur.calls != 4 { return 7; }
+    if !lastByte() { return 10; }
     match Some(255u8) { Some(byte) => { if byte == 255u8 { return 0; } 8 }, None => 9 }
 }
