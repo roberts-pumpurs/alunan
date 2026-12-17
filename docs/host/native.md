@@ -93,6 +93,29 @@ an offloaded copy. An ordinary loop needs only the two transfer effects.
 A stdout grant routed to a pipe still authorizes Stdout only. A program
 that can select an arbitrary pipe must hold PipeWrite instead.
 
+## Read-only shared memory
+
+[std::shared::readShared](../adr/0219-read-only-shared-memory.md)
+reads one byte from an existing System V segment. The launcher supplies
+three environment variables. Use unsigned decimal numbers and the same
+segment identifier `N` in each grant.
+
+| Grant | Authority |
+| --- | --- |
+| `ALUNAN_SHARED_ATTACH=sysv:N` | Attach the entire segment read-only and detach it on return |
+| `ALUNAN_SHARED_INSPECT=sysv:N` | Check the attached segment's size |
+| `ALUNAN_SHARED_READ=sysv:N:offset:length` | Read a nonempty range starting at byte `offset` |
+
+For example, with `ALUNAN_SHARED_READ=sysv:42:2:3`, `readShared(0)`
+reads segment byte 2. `readShared(2)` reads byte 4. Index 3 or greater
+returns `SharedError.Range`. A stop request yields `SharedError.Cancelled`.
+Each successful read copies one byte. Consecutive reads can disagree
+if another process updates the segment.
+
+A missing or mismatched grant, an inaccessible segment or a range outside
+the segment fails launch with status 2. The [fixture](../../tests/library/shared.py)
+creates a segment and runs the [reader](../../tests/library/shared.alu).
+
 ## Read-only descriptor transfer
 
 For [readTransferred](../adr/0205-read-only-descriptor-transfer.md),

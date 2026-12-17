@@ -1,0 +1,12 @@
+enum zzAluHostSharedError { Range, Cancelled }
+effect zzAluHostSharedInspect { fn size() -> Unit; }
+effect zzAluHostSharedAttach { fn readOnly() -> Unit; }
+effect zzAluHostSharedDetach { fn release() -> Unit; }
+effect zzAluHostSharedRead {
+    fn byte(offset: usize) -> Result<u8, zzAluHostSharedError>;
+}
+
+fn zzAluHostReadShared(offset: usize) -> Result<u8, zzAluHostSharedError>
+    needs zzAluHostSharedInspect, zzAluHostSharedAttach, zzAluHostSharedRead, zzAluHostSharedDetach {
+    zzAluHostSharedRead.byte(offset)
+}

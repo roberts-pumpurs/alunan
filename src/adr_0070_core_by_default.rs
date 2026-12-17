@@ -168,6 +168,17 @@ const LIBRARIES: &[(&str, &[&str])] = &[
         &["Threads", "parallel", "consumeOnWorker", "mutateOnWorker"],
     ),
     (
+        "std::shared",
+        &[
+            "SharedInspect",
+            "SharedAttach",
+            "SharedRead",
+            "SharedDetach",
+            "SharedError",
+            "readShared",
+        ],
+    ),
+    (
         "std::process",
         &["Spawn", "ChildWait", "SignalSend", "ChildError", "runChild"],
     ),
@@ -295,6 +306,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
             | "replaceFile"
             | "readDir"
             | "walkEntries"
+            | "readShared"
             | "runChild"
             | "serve"
             | "withConnection"
@@ -315,6 +327,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::fs::publish", "replaceFile") => crate::host::REPLACE_FILE.into(),
                 ("std::fs::walk", "walkEntries") => crate::host::WALK_ENTRIES.into(),
                 ("std::fs", "readDir") => crate::host::READ_DIR.into(),
+                ("std::shared", "readShared") => crate::host::READ_SHARED.into(),
                 ("std::process", "runChild") => crate::host::RUN_CHILD.into(),
                 ("std::thread", "parallel") => crate::host::PARALLEL.into(),
                 ("std::thread", "consumeOnWorker") => crate::host::CONSUME.into(),
@@ -325,7 +338,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 | ("std::io", "Stdout" | "Stderr")
                 | (
                     "std::board::chipA" | "std::net" | "std::thread" | "std::process"
-                    | "std::random" | "std::time",
+                    | "std::random" | "std::time" | "std::shared",
                     _,
                 ) => {
                     format!("{}{name}", crate::host::PREFIX)

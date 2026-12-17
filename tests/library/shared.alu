@@ -1,0 +1,19 @@
+use std::shared::*;
+
+fn main() -> Int needs SharedInspect, SharedAttach, SharedRead, SharedDetach {
+    match readShared(0) {
+        Ok(first) => { if first != 97u8 { return 1; } },
+        Err(SharedError.Cancelled) => { return 3; },
+        Err(SharedError.Range) => { return 4; },
+    };
+    match readShared(2) {
+        Ok(last) => { if last != 255u8 { return 5; } },
+        Err(SharedError.Cancelled) => { return 3; },
+        Err(SharedError.Range) => { return 6; },
+    };
+    match readShared(3) {
+        Err(SharedError.Range) => 0,
+        Err(SharedError.Cancelled) => 3,
+        Ok(_) => 7,
+    }
+}

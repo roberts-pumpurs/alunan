@@ -61,6 +61,17 @@ fn publication_service(symbol: &str) -> bool {
 }
 pub const WALK_ENTRIES: &str = "zzAluHostWalkEntries";
 pub const READ_DIR: &str = "zzAluHostReadDir";
+pub const READ_SHARED: &str = "zzAluHostReadShared";
+const SHARED: &[(&str, &str)] = &[
+    ("SharedInspect", "size"),
+    ("SharedAttach", "readOnly"),
+    ("SharedDetach", "release"),
+];
+fn shared_service(symbol: &str) -> bool {
+    symbol
+        .strip_prefix(PREFIX)
+        .is_some_and(|s| s == "SharedRead" || SHARED.iter().any(|&(service, _)| service == s))
+}
 pub const RUN_CHILD: &str = "zzAluHostRunChild";
 pub const MUTATE: &str = "zzAluHostMutateOnWorker";
 pub const CONSUME: &str = "zzAluHostConsumeOnWorker";
@@ -118,6 +129,12 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
         .any(|s| chip_service(s) || matches!(s.as_str(), EVENTS | IRQ0 | LINE))
     {
         select!("chip_a.alu");
+    }
+    if items
+        .iter()
+        .any(|s| shared_service(s) || matches!(s.as_str(), READ_SHARED | "zzAluHostSharedError"))
+    {
+        select!("shared.alu");
     }
     if items.contains(SERVE) {
         select!("serve.alu");
@@ -249,6 +266,8 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         ]),
         "zzAluHostFsList" => any(&[READ_DIR, WALK_ENTRIES]),
         "zzAluHostFsInspect" | "zzAluHostFsOpenRead" => items.contains(WALK_ENTRIES),
+        "zzAluHostSharedError" => any(&[READ_SHARED, "zzAluHostSharedRead"]),
+        s if shared_service(s) => items.contains(READ_SHARED),
         "zzAluHostChildError" => any(&[RUN_CHILD, "zzAluHostSpawn"]),
         "zzAluHostSpawn" | "zzAluHostChildWait" | "zzAluHostSignalSend" => {
             items.contains(RUN_CHILD)
@@ -385,6 +404,15 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                     return Err(crate::diagnostic::Error::new(
                         body.sites[inst.site].clone(),
                         "preopened file operations require readPreopened",
+                    ));
+                }
+                if shared_service(&svc.name)
+                    && visibility.toolchain(&svc.operations[0].span)
+                    && !(sig.name == READ_SHARED && visibility.toolchain(&sig.span))
+                {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "shared memory operations require readShared",
                     ));
                 }
                 if transfer_service(&svc.name)
@@ -661,6 +689,7 @@ pub fn emit(
         if !matches!(
             family,
             "zzAluHostRandomError"
+                | "zzAluHostSharedError"
                 | "zzAluHostTransferError"
                 | "zzAluHostWasiFileError"
                 | "zzAluHostListError"
@@ -748,6 +777,7 @@ pub fn emit(
         ("NetAccept", "LISTEN"),
         ("NetConnect", "CONNECT"),
         ("Resolve", "RESOLVE"),
+        ("SharedRead", "SHARED"),
         ("Spawn", "CHILD"),
         ("FsList", "LIST_DIR"),
         ("FsInspect", "WALK_DIR"),
@@ -796,6 +826,9 @@ pub fn emit(
     }
     if names.contains("FsInspect") {
         c.push_str(include_str!("walk.c"));
+    }
+    if names.contains("SharedRead") {
+        c.push_str(include_str!("shared.c"));
     }
     if names.contains("Spawn") {
         c.push_str(include_str!("child.c"));
@@ -1040,6 +1073,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                 if host {
                     let scoped = match service {
                         "Spawn" => &[("ChildWait", "wait"), ("SignalSend", "cancel")][..],
+                        "SharedRead" => SHARED,
                         "HandleExport" => TRANSFER,
                         "FsOpenWrite" => PUBLICATION,
                         "FsInspect" => &[("FsList", "scan"), ("FsOpenRead", "descend")],

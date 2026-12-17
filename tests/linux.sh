@@ -36,6 +36,10 @@ for cpu in aarch64 x86_64; do
     "$alu" dump-c --target "$target" tests/library/descriptor.alu > "$dir/descriptor.c"
     compile -include "$PWD/tests/library/descriptor-errors.c" "$dir/descriptor.c" -o "$dir/descriptor-errors"
     cp tests/library/descriptor.py "$dir/"
+    "$alu" build --target "$target" tests/library/shared.alu -o "$dir/shared"
+    "$alu" dump-c --target "$target" tests/library/shared.alu > "$dir/shared.c"
+    compile -include "$PWD/tests/library/shared-errors.c" "$dir/shared.c" -o "$dir/shared-errors"
+    cp tests/library/shared.py "$dir/"
     "$alu" build --target "$target" tests/library/publish.alu -o "$dir/publish"
     "$alu" dump-c --target "$target" tests/library/publish.alu > "$dir/publish.c"
     compile -include "$PWD/tests/library/publication-errors.c" "$dir/publish.c" -o "$dir/publication-errors"
@@ -63,6 +67,7 @@ for cpu in aarch64 x86_64; do
     docker run --rm --platform "linux/$arch" --network none \
         -v "$dir:/checks:ro" python:3.12-slim sh -ec '
             cd /checks
+            python3 shared.py ./shared ./shared-errors
             python3 descriptor.py ./descriptor ./descriptor-errors
             python3 publication.py ./publish ./publication-errors
             python3 list.py ./list ./list-errors ./visit

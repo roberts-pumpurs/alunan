@@ -33,6 +33,10 @@ const NATIVE: &[Binding] = bindings! {
     Entropy.fill => Entropy_fill in "adr_0071_host_environments/native.c", "system random source";
     MonoNow.now => MonoNow_now in "adr_0071_host_environments/native.c", "monotonic clock";
     WallNow.now => WallNow_now in "adr_0071_host_environments/native.c", "wall clock";
+    SharedInspect.size => shared_range in "adr_0071_host_environments/shared.c", "ALUNAN_SHARED_INSPECT=sysv:N";
+    SharedAttach.readOnly => attach_shared in "adr_0071_host_environments/shared.c", "ALUNAN_SHARED_ATTACH=sysv:N";
+    SharedRead.byte => SharedRead_byte in "adr_0071_host_environments/shared.c", "ALUNAN_SHARED_READ=sysv:N:offset:length";
+    SharedDetach.release => detach_shared in "adr_0071_host_environments/shared.c", "owned read-only attachment";
     Spawn.run => Spawn_run in "adr_0071_host_environments/child.c", "ALUNAN_SPAWN=absolute executable path";
     ChildWait.wait => wait_child in "adr_0071_host_environments/child.c", "owned child";
     SignalSend.cancel => cancel_child in "adr_0071_host_environments/child.c", "owned child on shutdown";
@@ -154,6 +158,9 @@ impl Binding {
         }
         match (self.service, self.method) {
             ("Stdin", _) => "src/adr_0036_compiler_architecture/lower.rs",
+            ("SharedInspect" | "SharedAttach" | "SharedRead" | "SharedDetach", _) => {
+                "src/adr_0071_host_environments/shared.alu"
+            }
             ("Spawn" | "ChildWait" | "SignalSend", _) => "src/adr_0071_host_environments/child.alu",
             ("Threads", "parallel" | "consumeOnWorker" | "mutateOnWorker") => {
                 "src/adr_0071_host_environments/parallel.alu"
