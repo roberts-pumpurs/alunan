@@ -759,7 +759,7 @@ fn induction(
             } else {
                 include_str!("update.lean")
             },
-            progress = format!(include_str!("progress.lean"), depth = depth)
+            progress = format_args!(include_str!("progress.lean"), depth = depth)
         )
     };
     let last = levels.iter().rfind(|l| l.parent.is_none())?;
