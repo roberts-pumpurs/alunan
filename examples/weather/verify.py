@@ -65,7 +65,59 @@ os.execv(os.environ["REAL_ZIG"], ["zig", *args])
     print("4 invalid linked layouts rejected before installation")
 
 
-def emulate(image, code, events, injection, loss=0, lamp_fault=False, *, budget=10000):
+class EventDma:
+    """Each status read advances the virtual transfer one step."""
+
+    def __init__(self, cpu, slot, events, race):
+        self.cpu = cpu
+        self.slot = slot
+        self.events = bytes([events])
+        self.race = race
+        self.dest = None
+        self.pending = None
+        cpu.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, self.access, begin=slot, end=slot)
+
+    def access(self, machine, access, addr, size, value, _):
+        assert self.dest is None, "CPU accessed the DMA destination before acknowledgement"
+
+    def write(self, offset, value):
+        if offset == 48:
+            assert self.dest is None and value == self.slot
+            self.dest = value
+        elif value == 1:  # START
+            assert self.dest is not None and self.pending is None
+            expected = b"\0" if self.race else b"\xff"
+            assert self.cpu.mem_read(self.dest, 1) == expected, "missing initialization or reuse"
+            self.pending = "running"
+            if self.race == "late-cancel":
+                self.cpu.mem_write(self.dest, self.events)
+                self.pending = "complete"
+        else:
+            assert value == 2 and self.pending in ("running", "complete")
+            if self.pending == "running":
+                self.pending = "cancelling"
+
+    def status(self):
+        match self.pending:
+            case "running":
+                self.cpu.mem_write(self.dest, self.events)
+                self.pending = "complete"
+            case "cancelling":
+                if self.race == "in-flight":
+                    self.cpu.mem_write(self.dest, self.events)
+                self.pending = "cancelled"
+            case "complete" | "cancelled":
+                result = 1 if self.pending == "complete" else 2
+                self.dest = None
+                self.pending = None
+                self.race = None
+                return result
+            case _:
+                raise AssertionError("DMA status without START")
+        return 0
+
+
+def emulate(image, code, events, injection, loss=0, lamp_fault=False, *, budget=10000, dma_race=None):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     cpu.mem_map(FLASH, 128 * 1024)
     cpu.mem_map(RAM, 32 * 1024)
@@ -87,6 +139,8 @@ def emulate(image, code, events, injection, loss=0, lamp_fault=False, *, budget=
     vector = struct.unpack("<I", cpu.mem_read(FLASH + 16 * 4, 4))[0]
     if "irq0" in symbols:
         assert vector == symbols["irq0"] and vector & 1 and FLASH <= vector < FLASH + 131072
+    if dma_race:
+        dma = EventDma(cpu, symbols["arrays"], events, dma_race)
     enabled = False
     takes = 0
 
@@ -117,7 +171,9 @@ def emulate(image, code, events, injection, loss=0, lamp_fault=False, *, budget=
         assert size == 4 and addr % 4 == 0
         offset = addr - IO
         if access == UC_MEM_READ:
-            if offset == 36:
+            if dma_race and offset == 56:
+                value = dma.status()
+            elif offset == 36:
                 phase += 1
                 value = int(phase == loss)
             else:
@@ -126,6 +182,8 @@ def emulate(image, code, events, injection, loss=0, lamp_fault=False, *, budget=
             trace.append(("read", offset, value))
         else:
             trace.append(("write", offset, value))
+            if dma_race and offset in (48, 52):
+                dma.write(offset, value)
             if offset == 16:
                 remaining &= ~value
             if offset == 20:
@@ -214,6 +272,39 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False, retry=Fals
     assert trace == expected, (trace, expected)
 
 
+def check_dma(work):
+    source = Path("dma.alu").read_text()
+    invalid = work / "invalid.alu"
+    for target, changed, expected in [
+        (arm, source.replace(" needs EventDma", ""), "EventDma.capture requires EventDma"),
+        (arm, source.replace("Events, EventDma", "Events"), "explicit use of std::board::chipA::EventDma"),
+        (arm, source.replace("slot, true", "slot, slot[0] == 0u8"), "`slot` is already borrowed"),
+        ("wasm32-wasip2", source, "no binding for EventDma"),
+    ]:
+        invalid.write_text(changed)
+        for command in ("check", "build", "run"):
+            result = subprocess.run(
+                [ALU, command, "--target", target, invalid], text=True, capture_output=True
+            )
+            assert result.returncode and expected in result.stderr, result.stderr
+    core = subprocess.check_output(
+        [ALU, "explain", "--host", "--locked", "--target", arm, "-p", "simulation"], text=True
+    )
+    assert "provider " not in core and "EventDma" not in core, core
+    image = work / "dma"
+    subprocess.run([ALU, "build", "--target", arm, "dma.alu", "-o", image], check=True)
+    for race, status in [("early-cancel", 1), ("in-flight", 2), ("late-cancel", 0)]:
+        trace, _, _ = emulate(image, 0, 3, "disabled", dma_race=race)
+        start = [("write", 48, trace[0][2]), ("write", 52, 1)]
+        expected = start + [("write", 52, 2)]
+        if race != "late-cancel":
+            expected.append(("read", 56, 0))
+        expected.append(("read", 56, 1 if race == "late-cancel" else 2))
+        expected += start + [("read", 56, 0), ("read", 56, 1), ("write", 28, status)]
+        assert trace == expected, (race, trace, expected)
+    print("Linked ARM DMA released the same byte after early, in-flight and late cancellation")
+
+
 for target in ["wasm32-wasip2", "wasm32-wasip3"]:
     subprocess.run([ALU, "run", "--locked", "-p", "simulation", "--target", target], check=True)
     component = Path("target") / target / "simulation/simulation"
@@ -225,6 +316,7 @@ subprocess.run([ALU, "build", "--locked", "-p", "firmware", "--target", arm], ch
 image = Path("target") / arm / "firmware/firmware"
 check_layout(image)
 with TemporaryDirectory() as work:
+    check_dma(Path(work))
     hal = Path(work) / "hal"
     subprocess.run([ALU, "build", "--target", arm, "../../tests/library/board-hal.alu",
                     "-o", hal], check=True)

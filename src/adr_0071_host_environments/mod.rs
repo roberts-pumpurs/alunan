@@ -213,7 +213,12 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
             any(&[SERVE, CONNECT, RESOLVED_CONNECT])
                 || items.iter().any(|s| s.starts_with("zzAluHostNet"))
         }
-        EVENTS => any(&[LINE, "zzAluHostEventsQuery", "zzAluHostOverrunAck"]),
+        EVENTS => any(&[
+            LINE,
+            "zzAluHostEventsQuery",
+            "zzAluHostEventDma",
+            "zzAluHostOverrunAck",
+        ]),
         IRQ0 => any(&[LINE, "zzAluHostLineConfigure"]),
         "zzAluHostReadDeadline" => items.contains("zzAluHostNetReceive"),
         "zzAluHostWriteDeadline" => items.contains("zzAluHostNetSend"),

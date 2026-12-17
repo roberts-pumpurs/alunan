@@ -72,6 +72,13 @@ state before the foreground reads it. One run latches another event
 during that read. Only the next binding sees the new flag. The
 other run delivers a stale interrupt and expects no second write.
 
+[dma.alu](dma.alu) requests cancellation and then lends the same byte
+to a second capture. The emulator schedules a write before the request,
+a write during cancellation, or no first write. It rejects CPU access
+to the byte until the [device acknowledges](../../docs/adr/0223-scoped-event-dma.md)
+completion or cancellation. The second capture must succeed in all
+three runs.
+
 The [driver program](../../tests/library/board-hal.alu) runs serial
 loopback, I²C and SPI transactions and an ADC to PWM control loop.
 It signals success through the virtual lamp. Both bus simulations

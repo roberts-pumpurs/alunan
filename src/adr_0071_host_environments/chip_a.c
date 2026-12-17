@@ -26,6 +26,23 @@ static _Bool LampWrite_set(void *ctx, Lamp *lamp, _Bool on) {
 }
 #endif
 #ifdef ALU_EVENTS
+static _Bool EventDma_capture(void *ctx, Events *events, Array dest, _Bool cancel) {
+  if (dest.len != 1)
+    return 0;
+  enum { START = 1, CANCEL = 2 };
+  enum { COMPLETE = 1, CANCELLED = 2 };
+  REG32(0x40000030) = (uintptr_t)dest.data;
+  __asm__ volatile("dmb" ::: "memory");
+  REG32(0x40000034) = START;
+  if (cancel)
+    REG32(0x40000034) = CANCEL;
+  uint32_t status;
+  do {
+    status = REG32(0x40000038);
+  } while (status != COMPLETE && status != CANCELLED);
+  __asm__ volatile("dmb" ::: "memory");
+  return status == COMPLETE;
+}
 static _Bool EventsQuery_overrun(void *ctx, const Events *events) {
   return (REG32(0x40000010) & 2) != 0;
 }

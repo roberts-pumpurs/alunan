@@ -91,7 +91,7 @@ whether a particular read can wait.
 
 ## Host names
 
-429 entries comprise 19 service effects, 382 scoped effects,
+430 entries comprise 19 service effects, 383 scoped effects,
 12 dispatch rules and 16 private actions. Contract links identify
 semantics, including any refusal. They do not imply target availability.
 
@@ -143,6 +143,7 @@ semantics, including any refusal. They do not imply target availability.
 | `DyldNotifyPorts` | LoaderView | Scoped | [Mach](mach-contracts.md#port-rights-and-notifications) |
 | `Entropy` | SecureSource | Service | [Initial](contracts.md#operation-list), [Native](native-operations.md#clocks-randomness-and-timers), [WASI](wasi-contracts.md#clocks-and-randomness), [Snapshot](wasi-contracts.md#historical-snapshot-01) |
 | `Environment` | LaunchEnvironment | Service | [WASI](wasi-contracts.md#commands-and-standard-handles), [Snapshot](wasi-contracts.md#historical-snapshot-01) |
+| `EventDma` | Device | Scoped | [Virtual Chip A](../adr/0223-scoped-event-dma.md) |
 | `EventSignal` | EventLink | Scoped | [Native](native-operations.md#pipes-messages-and-synchronization) |
 | `EventWait` | EventLink | Scoped | [Native](native-operations.md#pipes-messages-and-synchronization) |
 | `EventsQuery` | Device | Scoped | [Virtual Chip A](../adr/0124-device-loans.md) |
@@ -571,7 +572,7 @@ The language-only allocator, arena and handler values appear above.
 | Counter | CounterAdd, CounterTake |
 | DebugTarget | DebugControl |
 | Descriptor | HandleClose, HandleControl, HandleExport, HandleInspect, HandleStatusSet, InheritSet, ProtectionSelect |
-| Device | DeviceCommand, DeviceConfigure, DeviceFlush, DeviceQuery, DeviceRead, DeviceWrite, EventsQuery, LampWrite, LineConfigure, OverrunAck, ProbeRead, ProbeWrite |
+| Device | DeviceCommand, DeviceConfigure, DeviceFlush, DeviceQuery, DeviceRead, DeviceWrite, EventDma, EventsQuery, LampWrite, LineConfigure, OverrunAck, ProbeRead, ProbeWrite |
 | DeviceDirectory | FsNodeCreate |
 | Directory | FsCheck, FsCreate, FsExportId, FsFifoCreate, FsMkdir, FsOpen, FsOpenAppend, FsOpenRead, FsOpenWrite, FsRemove, FsRestore, FsRmdir, FsSymlink |
 | DirectoryCursor | FsList |
