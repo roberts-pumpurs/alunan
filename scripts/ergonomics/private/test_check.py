@@ -60,7 +60,10 @@ class Checks(unittest.TestCase):
         ])
 
     def test_transform(self):
-        self.controls("04", [("missing", 1, "missing title")])
+        self.controls("04", [
+            ("missing", 1, "missing title"),
+            ("range", 1, "large id"),
+        ])
 
     def test_schedule(self):
         self.controls("05", [
@@ -74,6 +77,7 @@ class Checks(unittest.TestCase):
         self.controls("06", [
             ("redirect", 1, "redirect origin"),
             ("buffer", 2, "stream"),
+            ("eof", 2, "stream"),
             ("stall", 2, "stall"),
         ])
 

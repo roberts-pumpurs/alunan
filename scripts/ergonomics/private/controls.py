@@ -83,6 +83,8 @@ def transform():
             row.setdefault("title", "")
         if type(row.get("id")) is not int or not isinstance(row.get("title"), str):
             return 2
+        if fault != "range" and not 0 <= row["id"] <= 65535:
+            return 2
     print("id,title")
     writer = csv.writer(sys.stdout, quoting=csv.QUOTE_NONNUMERIC, lineterminator="\n")
     for row in rows:
@@ -134,6 +136,8 @@ def fetch():
         except socket.timeout:
             return 2
         while (line := stream.readline()) != b"\r\n":
+            if line.startswith(b"Content-Length:"):
+                remaining = int(line.split()[1])
             if line.startswith(b"Location:") and fault == "redirect":
                 origin = line.decode().split("/")[2]
                 with socket.create_connection(endpoint(origin)) as target:
@@ -141,7 +145,9 @@ def fetch():
         if b"302" in status:
             return 2
         peer.settimeout(None)
-        while data := stream.read1(8192):
+        while remaining or fault == "eof":
+            data = stream.read1(remaining or 1)
+            remaining -= len(data)
             stdout.write(data)
             if fault != "buffer":
                 stdout.flush()

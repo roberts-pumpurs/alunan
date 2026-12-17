@@ -152,6 +152,8 @@ def transform(exe):
         ("missing id", b'{"title":"here"}'),
         ("string id", b'{"id":"7","title":"here"}'),
         ("boolean id", b'{"id":true,"title":"here"}'),
+        ("large id", b'{"id":65536,"title":"here"}'),
+        ("negative id", b'{"id":-1,"title":"here"}'),
         ("numeric title", b'{"id":42,"title":9}'),
     ):
         batch(exe, case, b'[{"id":5,"title":"ok"},' + invalid + b']', status=2)
@@ -302,10 +304,9 @@ def fetch(exe):
                     last = bytes(range(256)) * 8
                     length = str(len(first) + len(last)).encode()
                     peer.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: " + length +
-                                 b"\r\nConnection: close\r\n\r\n" + first)
+                                 b"\r\n\r\n" + first)
                     expect(child, first, "first body chunk mismatch")
                     peer.sendall(last)
-                    peer.shutdown(socket.SHUT_WR)
                     finish(child, last)
                 elif case == "redirect":
                     peer.sendall(b"HTTP/1.1 302 Found\r\nLocation: http://" +

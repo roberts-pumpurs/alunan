@@ -14,4 +14,4 @@ Sort by path bytes, then by numeric line number. Exit 0 for matches or
 1 for no matches. If any included file is unreadable, exit 2 with empty
 stdout, even if you found matches.
 
-Run with `rain` in `examples/tree`. Compare stdout with `examples/results.txt`.
+Run with `rain` in `examples/tree`. Stdout should match `examples/results.txt`.
