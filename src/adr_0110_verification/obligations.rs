@@ -105,11 +105,8 @@ fn generate(
         )
     } else if let Some(proof) = counted::prove(program, export, &args, bits) {
         (include_str!("induction.lean").to_owned(), proof)
-    } else if let Some(lemmas) = cursor::prove(program, index) {
-        (
-            lemmas,
-            "  exact ⟨scanFuel, (boundedScan x0).2⟩\nend Obligations\n".into(),
-        )
+    } else if let Some(scan) = cursor::prove(program, &export.layouts[0]) {
+        scan
     } else {
         (String::new(), "  -- Supply an invariant and a decreasing measure for the repeated path.\nend Obligations\n".into())
     };

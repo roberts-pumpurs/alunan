@@ -46,12 +46,11 @@ example : ∀ n : Nat, n < 2^{bits} → ∃ fuel,
 """
 
 
-def check_open_scan(bits, options):
-    unbounded = work / "Unbounded.alu"
-    guard = "if self.left > 2 { return Err(Fault.Broken); }"
-    unbounded.write_text(SOURCE.read_text().replace(guard, "").replace("left == 1", "left != 0"))
+def check_open_scan(bits, options, source):
+    scan = work / "Open.alu"
+    scan.write_text(source)
     result = subprocess.run(
-        [ALUNAN, "prove-lean", "--item", "scan", *options, unbounded],
+        [ALUNAN, "prove-lean", "--item", "scan", *options, scan],
         capture_output=True, text=True, check=False,
     )
     assert result.returncode == 2, result.stderr
@@ -61,7 +60,7 @@ def check_open_scan(bits, options):
         "Value.cell x0", "∃ fuel", "fn scan(src: &mut Counter)",
     ]:
         assert expected in result.stderr, result.stderr
-    source = unbounded.read_bytes()
+    source = scan.read_bytes()
     call = b"src.next()"
     for start in [source.index(call), source.rindex(call)]:
         assert any(
@@ -70,34 +69,53 @@ def check_open_scan(bits, options):
         ), result.stderr
 
 
-def check_scan(bits, options):
-    total = prove("scan", SOURCE, options)
+def check_scan(bits, options, source, mutations):
+    total = prove("scan", source, options)
     graph = subprocess.check_output(
-        [ALUNAN, "dump-lean", "--item", "scan", *options, SOURCE], text=True,
+        [ALUNAN, "dump-lean", "--item", "scan", *options, source], text=True,
     )
     subject(graph)
     proof = work / "Obligations.lean"
     proof.write_text(total + full_range(bits))
     lean(proof.name)
     proof.write_text(total)
-    for old, new, failed in [
+    for old, new, expected in mutations:
+        assert graph.count(old) == 1
+        subject(graph.replace(old, new))
+        failure = lean(proof.name, status=1)
+        assert expected in failure and "timeout" not in failure, failure
+
+
+def check_scans(bits, options):
+    check_scan(bits, options, SOURCE, [
         # Store the old count. The first call can still return a valid result.
         (".storeField 0 12", ".storeField 0 11", "advances"),
         # Store one forever, so the loop keeps receiving Some(255).
         (".storeField 0 12", ".storeField 0 10", "explore"),
         # The second move reads a slot the first move cleared.
         ("⟨11, .take 4⟩", "⟨11, .take 4⟩, ⟨11, .take 4⟩", "explore"),
-    ]:
-        assert graph.count(old) == 1
-        subject(graph.replace(old, new))
-        failure = lean(proof.name, status=1)
-        assert failed in failure and "rfl" in failure, failure
+    ])
 
     longer = work / "Longer.alu"
     longer.write_text(SOURCE.read_text().replace("scan", "consume").replace("Counter", "Stream")
                       .replace("left > 2", "left > 4").replace("left == 1", "left == 3"))
     prove("consume", longer, options)
-    check_open_scan(bits, options)
+
+    unbounded = work / "Unbounded.alu"
+    guard = "if self.left > 2 { return Err(Fault.Broken); }"
+    source = SOURCE.read_text().replace(guard, "").replace("left == 1", "left != 0")
+    unbounded.write_text(source)
+    check_scan(bits, options, unbounded, [
+        # Restore the pre-subtraction count, even for the first pull.
+        (".storeField 0 8", ".storeField 0 7", "advances"),
+        # Reset the receiver to one on every successful pull.
+        (".storeField 0 8", ".storeField 0 6", "advances"),
+        # Read the payload on exhaustion.
+        (".branch 24 14 15", ".branch 24 15 14", "State.stuck"),
+    ])
+
+    check_open_scan(bits, options, source.replace("left != 0", "left != 3"))
+    check_open_scan(bits, options, SOURCE.read_text().replace("left > 2", "left > 1000000000"))
 
 
 with tempfile.TemporaryDirectory() as directory:
@@ -132,8 +150,8 @@ example : program.run 32 [.cell (2^{bits})] = none := by decide +kernel
         subject(graphs[32 if bits == 64 else 64])
         failure = lean(proof.name, status=1)
         assert f"program.bits = {bits}" in failure, failure
-        check_scan(bits, options)
-        print(f"Checked {bits}-bit next, finite scans, mutations and open unbounded scan")
+        check_scans(bits, options)
+        print(f"Checked {bits}-bit next, finite scans, induction, mutations and open goals")
 
     step = work / "Step.alu"
     step.write_text("""struct Gauge { remaining: usize }
