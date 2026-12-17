@@ -1,0 +1,24 @@
+use crate::json::writeJson;
+use crate::terminal::writeColor;
+use core::fmt::formatInto;
+use std::io::*;
+
+pub enum Output { Plain, Json, Color }
+
+pub fn writeMatch(output: Output, path: Bytes, number: usize, line: Bytes)
+    -> Result<Unit, WriteFailure | Full> needs Stdout, Stall {
+    let mut location = [b':'; 22];
+    let n = formatInto(number, &mut location[1..21])?;
+    let digits = &location[1..n + 1];
+    match output {
+        Output.Json => { writeJson(path, digits, line)?; },
+        Output.Color => { writeColor(path, digits, line)?; },
+        Output.Plain => {
+            writeAll(path)?;
+            writeAll(&location[0..n + 2])?;
+            writeAll(line)?;
+            writeAll(b"\n")?;
+        },
+    };
+    Ok(())
+}
