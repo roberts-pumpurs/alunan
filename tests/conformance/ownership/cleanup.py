@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 import sys
 
@@ -25,7 +24,7 @@ int main(int argc, char **argv) {{
 }}
 """)
     cc = ["zig", "cc"] if sys.platform == "linux" else ["cc"]
-    invoke(*cc, "probe.c", "-o", "probe")
+    invoke(*cc, "-UNDEBUG", "probe.c", "-o", "probe")
 
 
 def cleanup(alunan, invoke):
@@ -33,6 +32,8 @@ def cleanup(alunan, invoke):
     first = "    defer String.free(move first, alloc);\n"
     second = "    defer String.free(move second, alloc);\n"
     mutant = source.replace(first + second, second + first)
+    if mutant == source:
+        raise AssertionError("expected adjacent releases in show")
     for name, program, order in [("original", source, "21"), ("mutant", mutant, "12")]:
         Path("cleanup.alu").write_text(program)
         invoke(alunan, "build", "cleanup.alu", "-o", "native")
@@ -49,16 +50,3 @@ def cleanup(alunan, invoke):
             if (interpreted, native, probe) != (expected, expected, expected):
                 raise AssertionError((name, args, expected, interpreted, native, probe))
             print(f"cleanup {name} {args} exit {status}, stdout {expected!r}, native frees {releases}")
-
-    moved = TESTS / "programs/deferred-owner-moved.alu"
-    report = json.loads(invoke(alunan, "check", "--json", moved, status=1))
-    data = moved.read_bytes()
-
-    def label(expression, message):
-        start = data.rindex(expression)
-        return dict(path=str(moved), start=start, end=start + len(expression), message=message)
-
-    expected = label(b"move message", "owner already reserved by defer")
-    expected["related"] = [label(b"release(move message, alloc)", "scheduled release")]
-    if report["version"] != 1 or report["diagnostics"] != [expected]:
-        raise AssertionError((expected, report))

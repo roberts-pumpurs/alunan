@@ -88,7 +88,20 @@ def moves(alunan, invoke):
     check(BRANCH.replace(" return 0;", ""),
           ("item.value", "use of a moved struct"), ("move item", "first moved here"))
 
-    examples = Path(__file__).resolve().parents[3] / "examples"
+    tests = Path(__file__).resolve().parents[2]
+    moved = (tests / "programs/deferred-owner-moved.alu").read_text()
+    unit = moved.replace("-> Message<A> needs", "-> Unit needs")
+    check(unit.replace("\n    move message", "\n    ()"))
+    release = "release(move message, alloc)"
+    check(moved, ("move message", "owner already reserved by defer", release),
+          (release, "scheduled release"))
+
+    leak = (tests / "programs/errdefer-leak.alu").read_text()
+    check(leak.replace("errdefer", "defer"))
+    check(leak, ("Ok(())", "owner may leave scope without Buffer.free"),
+          ("Buffer.empty()", "owner created here"))
+
+    examples = tests.parent / "examples"
     growth = "store-index/tests/growth"
     for package in ("store-index", "store-log", "ordered-bytes", growth):
         shutil.copytree(examples / package / "src", Path(package) / "src")
@@ -113,3 +126,4 @@ def moves(alunan, invoke):
               package=True)
     finally:
         os.chdir(work)
+    print("ownership diagnostics matched. Both engines passed the move, copy and store growth cases.")
