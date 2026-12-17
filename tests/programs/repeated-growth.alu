@@ -1,0 +1,22 @@
+use alloc::*;
+use std::io::*;
+
+fn grow<A>(mut a: Buffer<A>, b: Buffer<A>, alloc: &mut Allocator<A>) -> Unit
+    needs Alloc<A>, Free<A>, Stdout {
+    defer Buffer.free(move a, alloc);
+    defer Buffer.free(move b, alloc);
+    let saved = b.bytes();
+    discard appendGrowing(&mut a, b"+", alloc);
+    discard appendGrowing(&mut a, b"!", alloc);
+    discard Stdout.line(a.bytes());
+    discard Stdout.line(saved);
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut a: Buffer<A> = Buffer.empty();
+    let mut b: Buffer<A> = Buffer.empty();
+    discard appendGrowing(&mut a, b"a", alloc);
+    discard appendGrowing(&mut b, b"b", alloc);
+    grow(move a, move b, alloc);
+    0
+}

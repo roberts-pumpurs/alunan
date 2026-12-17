@@ -34,6 +34,7 @@ macOS with Clang's AddressSanitizer and UndefinedBehaviorSanitizer.
 | [Nested slice aliases](../tests/support/nested_ranges.rs) | 84 | 21 | 84 function calls |
 | [Two arenas and a swap](../tests/programs/arena-swap.alu) | 2 | 8 | 4 command runs |
 | [Growth across a join](../tests/programs/arena-join.alu) | 4 | 12 | 8 command runs |
+| [Two growth attempts](../tests/programs/repeated-growth.alu) | 2 | 4 | 8 command runs |
 | [Two files in one grant](../tests/programs/grant-transfer.alu) | 1 | 9 | 19 command runs |
 | [Nested catches and cleanup](../tests/support/exit_scopes.rs) | 2 | 6 | 8 command runs |
 
@@ -372,6 +373,47 @@ The compiler rejects those during lowering, before graph comparison.
 Four more edits try to read or grow either buffer after `main`
 moves both into `grow`. Each must identify the use of the moved buffer.
 
+#### Can a new request reuse the first address?
+
+Run `cargo test --locked ownership_model_growth`. In
+[repeated-growth](../tests/programs/repeated-growth.alu), `grow` saves
+a view of `b`, then tries to append `+` and `!` to `a`. Both buffers
+use the same allocator. Requests 1 and 2 each hold one byte. Request 3
+asks for two bytes. Request 4 asks for four bytes if request 3 succeeded
+and two if it failed. The second line must always print `b`.
+
+| Request 3 | Request 4 | First line | Release order in the fixture | With defers reversed |
+| --- | --- | --- | --- | --- |
+| Success | Success | `a+!` | 1, 3, 2, 4 | 1, 3, 4, 2 |
+| Success | Failure | `a+` | 1, 2, 3 | 1, 3, 2 |
+| Failure | Success | `a!` | 1, 2, 4 | 1, 4, 2 |
+| Failure | Failure | `a` | 2, 1 | 1, 2 |
+
+Search for `Storage` and `owed` in the [physical model](../tests/support/arena_join.rs).
+Three slots hold up to three live requests. At each step the model
+tries 11 actions. It can allocate in either pool, copy or release any
+of four requests in either pool. Both owners use pool 0, so the model
+must reject every action on pool 1. Each successful request requires
+one release. A failed attempt leaves both owners, all slots and their
+bytes intact. If only request 4 fails, `a` still owns request 3.
+
+The [interpreter test](../src/adr_0014_explicit_cleanup/model.rs) maps
+live pointers to slots. The [native test allocator](../tests/native_growth.c)
+returns the address of the first free slot and checks the copied bytes
+before releasing the old block. Both tests compare request sizes,
+outcomes, slots and release order with the model. Swap the final two
+releases in the generated C for the original fixture and let both
+requests succeed. The program still prints the same bytes and exits
+with zero. The test fails because the trace shows request 4 before
+request 2.
+
+After two successes, request 4 occupies slot 0 at the original address
+of request 1 in native code. A pointer alone cannot distinguish the
+two lifetimes. The model rejects a read through request 1 even though
+slot 0 holds readable bytes again. For each cleanup order, change
+`saved` to borrow `a` just before either append. The compiler must
+identify that borrow, the conflicting append and `Stdout.line(saved)`.
+
 #### Which owner reaches the join?
 
 Run `cargo test --locked ownership_model_joins`. Each arm can keep
@@ -425,9 +467,11 @@ run `cargo build --locked --release` then
 
 The preservation proof covers at most two logical blocks, two owner
 bindings and two shared views. The logical model treats successful
-growth as one version change. The physical model checks the temporary
-third allocation for one growth attempt with two live one-byte buffers
-in separate arenas. It excludes repeated growth and address reuse.
+growth as one version change. The physical model starts with two live
+one-byte buffers. It checks one replacement attempt in separate arenas
+or two attempts on the same owner with one shared allocator. The shared
+allocator reuses one address after two successes. The model excludes
+longer sequences, growth of both owners and other reuse policies.
 Neither model establishes source-to-graph correspondence for arbitrary
 programs.
 Concurrency, suspension, cancellation and foreign calls need their
