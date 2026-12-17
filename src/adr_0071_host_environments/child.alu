@@ -1,8 +1,15 @@
 enum zzAluHostChildError {
-    Start(usize), Signalled(usize), Cancelled, Wait(usize), Signal(usize)
+    Start(usize), Signalled(usize), Cancelled, Wait(usize), Signal(usize),
+    Denied, Invalid, Capture(usize)
+}
+struct zzAluHostToolOutput implements Copy {
+    pub status: usize, pub outLen: usize, pub errLen: usize,
+    pub outTruncated: Bool, pub errTruncated: Bool
 }
 effect zzAluHostSpawn {
     fn run() -> Result<usize, zzAluHostChildError>;
+    fn capture(tool: Bytes, args: Bytes, env: Bytes, out: &mut [u8], err: &mut [u8])
+        -> Result<zzAluHostToolOutput, zzAluHostChildError>;
 }
 effect zzAluHostChildWait {
     fn wait() -> Unit;
@@ -14,4 +21,25 @@ effect zzAluHostSignalSend {
 fn zzAluHostRunChild() -> Result<usize, zzAluHostChildError>
     needs zzAluHostSpawn, zzAluHostChildWait, zzAluHostSignalSend, Stall {
     zzAluHostSpawn.run()
+}
+
+fn zzAluHostRunTool(tool: Bytes, args: Bytes, env: Bytes, out: &mut [u8], err: &mut [u8])
+    -> Result<zzAluHostToolOutput, zzAluHostChildError>
+    needs zzAluHostSpawn, zzAluHostChildWait, zzAluHostSignalSend, Stall {
+    zzAluHostSpawn.capture(tool, args, env, &mut out, &mut err)
+}
+
+fn zzAluHostAppendToolEntry(dest: &mut [u8], used: usize, entry: Bytes)
+    -> Result<{ n: usize | n <= dest.len() }, zzAluHostChildError> {
+    if used > 16384 || entry.len() > 16384 { return Err(zzAluHostChildError.Invalid); }
+    let end = used + 2 + entry.len();
+    if end > dest.len() || end > 16384 { return Err(zzAluHostChildError.Invalid); }
+    dest[used] = lowByte(entry.len());
+    dest[used + 1] = lowByte(shiftRight(entry.len(), 8));
+    let mut i = 0;
+    while i < entry.len() {
+        dest[used + 2 + i] = entry[i];
+        i += 1;
+    }
+    Ok(end)
 }

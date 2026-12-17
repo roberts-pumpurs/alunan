@@ -203,7 +203,16 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     ),
     (
         "std::process",
-        &["Spawn", "ChildWait", "SignalSend", "ChildError", "runChild"],
+        &[
+            "Spawn",
+            "ChildWait",
+            "SignalSend",
+            "ChildError",
+            "ToolOutput",
+            "runChild",
+            "runTool",
+            "appendToolEntry",
+        ],
     ),
     (
         "std::time",
@@ -344,6 +353,8 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
             | "walkEntries"
             | "readShared"
             | "runChild"
+            | "runTool"
+            | "appendToolEntry"
             | "serve"
             | "withConnection"
             | "withResolvedConnection"
@@ -365,6 +376,8 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::fs::walk", "walkEntries") => crate::host::WALK_ENTRIES.into(),
                 ("std::fs", "readDir") => crate::host::READ_DIR.into(),
                 ("std::shared", "readShared") => crate::host::READ_SHARED.into(),
+                ("std::process", "appendToolEntry") => crate::host::APPEND_TOOL_ENTRY.into(),
+                ("std::process", "runTool") => crate::host::RUN_TOOL.into(),
                 ("std::process", "runChild") => crate::host::RUN_CHILD.into(),
                 ("std::thread", "parallel") => crate::host::PARALLEL.into(),
                 ("std::thread", "consumeOnWorker") => crate::host::CONSUME.into(),

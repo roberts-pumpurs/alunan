@@ -5028,17 +5028,6 @@ fn supervised_child_needs_all_permissions_and_the_launch_thread() {
             .contains("ALUNAN_SPAWN")
     );
     ok(dir, &["check", "--target", "wasm32-wasip2", "unused.alu"]);
-    for effect in ["Spawn", "ChildWait", "SignalSend", "Stall"] {
-        let needs = "Spawn, ChildWait, SignalSend, Stall";
-        let remaining = needs
-            .split(", ")
-            .filter(|name| *name != effect)
-            .collect::<Vec<_>>()
-            .join(", ");
-        let missing = source.replace(needs, &remaining);
-        write(dir, "child.alu", &missing);
-        err(dir, &["check", "child.alu"], effect);
-    }
     for op in ["Spawn.run()", "ChildWait.wait()", "SignalSend.cancel()"] {
         write(
             dir,
@@ -5054,10 +5043,60 @@ fn supervised_child_needs_all_permissions_and_the_launch_thread() {
             "child operations require runChild",
         );
     }
+    check_child_permissions(dir, source);
+}
+
+#[test]
+fn supervised_child_capture_needs_all_permissions_and_the_launch_thread() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/tool.alu");
+    write(dir, "child.alu", source);
+    ok(dir, &["check", "child.alu"]);
+    err(
+        dir,
+        &["check", "child.alu", "--target", "wasm32-wasip2"],
+        "has no binding",
+    );
+    write(
+        dir,
+        "child.alu",
+        &source.replace("match runTool(", "match Spawn.capture("),
+    );
+    err(
+        dir,
+        &["check", "child.alu"],
+        "child operations require runChild or runTool",
+    );
+    write(
+        dir,
+        "child.alu",
+        &source.replace("&mut out, &mut err", "&mut out, &mut out"),
+    );
+    err(dir, &["check", "child.alu"], "already borrowed");
+    check_child_permissions(dir, source);
+}
+
+fn check_child_permissions(dir: &Path, source: &str) {
+    for effect in ["Spawn", "ChildWait", "SignalSend", "Stall"] {
+        let needs = "Spawn, ChildWait, SignalSend, Stall";
+        let remaining = needs
+            .split(", ")
+            .filter(|name| *name != effect)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let missing = source.replace(needs, &remaining);
+        write(dir, "child.alu", &missing);
+        err(dir, &["check", "child.alu"], &format!("requires {effect}"));
+    }
     let worker = source.replace("fn main()", "fn helper()");
     write(dir, "child.alu", &format!("use std::thread::{{Threads,parallel}};\n{worker}
         fn work(i: usize, total: usize) -> Int needs Spawn, ChildWait, SignalSend, Stall {{ helper() }}
         fn main() -> Int needs Threads, Spawn, ChildWait, SignalSend, Stall {{ parallel(work) }}"));
+    err(dir, &["check", "child.alu"], "worker cannot supervise");
+    write(dir, "child.alu", &format!("use std::net::{{TcpStream, NetAccept, NetClose, serve}};\n{worker}
+        fn connection(stream: &TcpStream) -> Unit needs Spawn, ChildWait, SignalSend, Stall {{ discard helper(); }}
+        fn main() -> Int needs NetAccept, NetClose, Spawn, ChildWait, SignalSend, Stall, Suspend {{ serve(connection) }}"));
     err(dir, &["check", "child.alu"], "worker cannot supervise");
 }
 
