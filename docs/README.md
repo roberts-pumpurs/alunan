@@ -293,6 +293,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0253. Check split UTF-8 across workers and slot reuse](adr/0253-split-utf8-slot-reuse.md) | Accepted for the prototype | Keep independent validator offsets on two workers. Start the replacement connection at zero even when it takes the retired slot. |
 | [0254. Test staged MLIR lowering on checked byte loops](adr/0254-mlir-backend.md) | Proposed | Compare specialized C, direct LLVM and MLIR on the WebSocket mask and a byte copy. Keep the existing backend throughout the experiment. |
 | [0255. Inspect a named Option with if let](adr/0255-borrowed-option-conditions.md) | Proposed | Test `&opt` in more than one branch, then consume the same saved value with `move opt`. |
+| [0258. Pin local Rust inputs for native entropy](adr/0258-rust-entropy-sources.md) | Accepted on native targets | Require a new source review when a local manifest, compiled module or included file changes under an entropy graph grant. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

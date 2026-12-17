@@ -27,7 +27,9 @@ exercises [native std](../0179-native-rust-std.md). The
 [entropy grant](../0232-rust-native-entropy.md) to seed the default hasher.
 The [duplicate key check](../../../examples/rust-json-keys/README.md)
 uses a [graph grant](../0251-rust-entropy-graph.md) because the Rust
-library also depends on a JSON parser.
+library also depends on a JSON parser. Its [source digest](../0258-rust-entropy-sources.md)
+covers the local library inputs. Run `alunan explain --host --locked`
+in that example to see each file and its hash.
 
 ## Decisions in this series
 

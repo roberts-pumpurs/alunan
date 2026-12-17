@@ -50,8 +50,10 @@ only. No new function or build script gains review.
 [ADR 0232](0232-rust-native-entropy.md) checks std imports in a second
 link without Alunan host adapters. It adds a separate grant for one
 Rust crate that seeds a hash map. [ADR 0251](0251-rust-entropy-graph.md)
-extends that check to a separately approved dependency graph. A
-single-crate grant still rejects a crate with dependencies.
+extends that check to a separately approved dependency graph.
+[ADR 0258](0258-rust-entropy-sources.md) binds that approval to the
+local library manifests and files rustc used. A single-crate grant
+still rejects a crate with dependencies.
 
 ## Checks
 

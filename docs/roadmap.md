@@ -29,9 +29,14 @@ the remaining P2 extensions.
    Cargo dependencies. The [JSON key checker](../examples/rust-json-keys/README.md)
    uses a separate [graph grant](adr/0251-rust-entropy-graph.md).
    Enable `std` on `hifijson` without changing `Cargo.lock` and require
-   rejection. The grant pins the selection, features and edges. Review
-   local source edits separately. The import check cannot restrict
-   how foreign code uses the process.
+   rejection. The grant pins the selection, features and edges.
+   A separate [source digest](adr/0258-rust-entropy-sources.md) covers
+   local library manifests, modules and included data. Change
+   `duplicates += 1` to `duplicates += 2` and preserve the timestamp.
+   Locked check, build and run must reject the edit. Moving the checkout
+   or adding an unused file must still work. The check assumes stable
+   inputs during compilation. It cannot restrict how foreign code uses
+   the process.
 2. **Partial.** [Automatic totality](adr/0180-automatic-totality.md)
    handles acyclic graphs and [counting loops](adr/0184-counted-loops.md).
    Run `python3 -Bu tests/obligations.py` for changed guards, byte reads,

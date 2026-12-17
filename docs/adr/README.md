@@ -217,6 +217,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0179. Admit Rust std for a native executable](0179-native-rust-std.md)
 * [0232. Grant native entropy to one Rust std crate](0232-rust-native-entropy.md)
 * [0251. Grant native entropy to one locked Rust dependency graph](0251-rust-entropy-graph.md)
+* [0258. Pin local Rust inputs for native entropy](0258-rust-entropy-sources.md)
 
 ## Compiler and tooling
 
