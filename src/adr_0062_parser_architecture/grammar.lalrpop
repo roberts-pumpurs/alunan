@@ -1,4 +1,4 @@
-use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, FieldInit, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, StateParam, Statement, Stmt, StructField, Token, TypeName};
+use super::{binary, Constant, Parameter, Arm, Pattern, RangeEnd, Bound, Declaration, Expr, FieldInit, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, StateParam, Statement, Stmt, StructField, Token, TypeName};
 use crate::data::{Binary, Ty};
 use crate::adr_0021_typed_remainders::Selection;
 use super::names::{Names, Space};
@@ -354,12 +354,19 @@ Arm: Arm = <arm:MatchArm> <end:@R> => {
     if let Some(p) = positions { p.arm(&arm.pattern, arm.span.end..end); }
     arm
 };
+Endpoint: Expr = <l:@L> <kind:IntegerLiteral> <r:@R> => Expr { kind, span: l..r };
+RangeEnd: RangeEnd = {
+    ".." <end:Endpoint> => RangeEnd { end, inclusive: false },
+    "..=" <end:Endpoint> => RangeEnd { end, inclusive: true },
+};
 MatchArm: Arm = {
+    <l:@L> <start:Endpoint> <end:RangeEnd?> <r:@R> "=>" <body:ArmBody> =>
+        Arm { variant: None, pattern: Pattern::Integer(Box::new((start, end))), body, span: l..r },
     <l:@L> <pattern:VariantPattern> <r:@R> "=>" <body:ArmBody> =>
         Arm { variant: None, pattern, body, span: l..r },
     <l:@L> <name:Name> ":" <member:TypeRef> <r:@R> "=>" <body:ArmBody> =>
         Arm { variant: None, pattern: Pattern::Binding(name, Some(member)), body, span: l..r },
-    <l:@L> <variant:Name> "=>" <body:ArmBody> <r:@R> =>
+    <l:@L> <variant:Name> <r:@R> "=>" <body:ArmBody> =>
         Arm { variant: Some(variant), pattern: Pattern::Empty, body, span: l..r },
     <l:@L> <variant:Name> "(" <pattern:Pattern> ")" <r:@R> "=>" <body:ArmBody> =>
         Arm { variant: Some(variant), pattern, body, span: l..r },
@@ -444,9 +451,12 @@ PostfixKind: Kind = {
     "false" => Kind::Constant(0, Ty::Bool),
     <s:"text"> => Kind::Text(s),
     <s:"bytes"> => Kind::Bytes(s),
-    <n:"byte"> => Kind::Constant(n.into(), Ty::U8),
     <n:"float literal"> => Kind::Constant(n.to_bits() as usize, Ty::Float),
     "-" <n:"float literal"> => Kind::Constant((-n).to_bits() as usize, Ty::Float),
+    IntegerLiteral,
+};
+IntegerLiteral: Kind = {
+    <n:"byte"> => Kind::Constant(n.into(), Ty::U8),
     <n:"u32 literal"> => Kind::Constant(n as usize, Ty::U32),
     <n:"i64 literal"> => Kind::Constant(n as usize, Ty::I64),
     "-" <n:"i64 literal"> => Kind::Constant((-n) as usize, Ty::I64),
@@ -519,6 +529,7 @@ extern {
         "if" => Token::Fixed("if"),
         "|" => Token::Fixed("|"),
         ".." => Token::Fixed(".."),
+        "..=" => Token::Fixed("..="),
         "break" => Token::Fixed("break"),
         "loop" => Token::Fixed("loop"),
         "while" => Token::Fixed("while"),

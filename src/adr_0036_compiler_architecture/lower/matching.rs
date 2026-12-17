@@ -4,6 +4,8 @@ use crate::{
     syntax::{Arm, Pattern},
 };
 
+mod integers;
+
 impl Builder<'_> {
     fn borrowed_payload(
         &mut self,
@@ -89,7 +91,12 @@ impl Builder<'_> {
         } else {
             self.expr(input)?
         };
-        let cases = patterns::coverage(self.ty(value), arms, &self.defs.aliases, span)?;
+        let ty = self.ty(value);
+        let cases = if let Some(domain) = integers::Domain::of(ty) {
+            domain.coverage(arms, &self.defs.aliases, span, &mut self.match_gaps)?
+        } else {
+            patterns::coverage(ty, arms, &self.defs.aliases, span)?
+        };
         let join = self.new_block(span);
         let mut result = None;
         for (i, (case, arm)) in cases.into_iter().zip(arms).enumerate() {
@@ -112,10 +119,32 @@ impl Builder<'_> {
                         next,
                         current,
                     ),
-                    Test::Enum(tag) => {
-                        let literal = self.emit(self.ty(value), Op::Constant(tag), &arm.span);
+                    Test::Range(low, high) => {
+                        let upper = self.new_block(&arm.span);
+                        let lower = self.emit(ty, Op::Constant(low), &arm.span);
+                        let test =
+                            self.emit(Ty::Bool, Op::Binary(Binary::Ge, value, lower), &arm.span);
+                        self.exit(
+                            Exit::Branch {
+                                test,
+                                yes: upper,
+                                no: next,
+                            },
+                            &arm.span,
+                        );
+                        self.current = upper;
+                        let end = self.emit(ty, Op::Constant(high), &arm.span);
                         (
-                            self.emit(Ty::Bool, Op::Binary(Binary::Eq, value, literal), &arm.span),
+                            self.emit(Ty::Bool, Op::Binary(Binary::Le, value, end), &arm.span),
+                            current,
+                            next,
+                        )
+                    }
+                    Test::Wildcard => unreachable!("coverage requires a final wildcard"),
+                    Test::Compare(op, n) => {
+                        let literal = self.emit(ty, Op::Constant(n), &arm.span);
+                        (
+                            self.emit(Ty::Bool, Op::Binary(op, value, literal), &arm.span),
                             current,
                             next,
                         )
@@ -367,7 +396,9 @@ impl Builder<'_> {
                     }
                     Test::Some(ty) => self.emit(ty, Op::Payload(value), &arm.span),
                     Test::None
-                    | Test::Enum(_)
+                    | Test::Compare(..)
+                    | Test::Range(..)
+                    | Test::Wildcard
                     | Test::Bool(_)
                     | Test::Result(Case::Variant(..) | Case::Io(_), _) => {
                         unreachable!("literal pattern has no binding")

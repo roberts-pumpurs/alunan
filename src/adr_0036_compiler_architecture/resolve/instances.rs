@@ -772,6 +772,13 @@ pub fn lower_all(
                 && instances[i].source == i
                 && !instances[i].library
             {
+                for (site, value) in &lowered.match_gaps {
+                    let line = 1 + diagnostics.sources.text[..site.start].matches('\n').count();
+                    let location = defs.aliases.visibility.location(site, line);
+                    eprintln!(
+                        "note: {value} reaches `_` because the range at {location} excludes it"
+                    );
+                }
                 crate::adr_0065_contract_narrowing::suggest(
                     diagnostics.sources,
                     defs,
