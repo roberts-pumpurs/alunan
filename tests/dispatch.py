@@ -134,8 +134,8 @@ def observe_admission(source, fail_first):
     )
     source = once(
         source,
-        "return close(listener);",
-        'fprintf(stderr, "final %ld\\n", atomic_load(&admission_slots)); return close(listener);',
+        "close(listener)",
+        '(fprintf(stderr, "final %ld\\n", atomic_load(&admission_slots)), close(listener))',
     )
     source = once(source, "reserve_admission(void)", "reserve_admission(Task *slot)")
     source = once(source, "reserve_admission())", "reserve_admission(free_slot))")
