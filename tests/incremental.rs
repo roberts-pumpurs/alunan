@@ -6285,12 +6285,9 @@ fn comptime_matches_follow_dependencies_inputs_and_rebuilds() {
         let ir = invoke(home, &file, "dump-ir", &[]);
         let ir = String::from_utf8(ir.stdout).unwrap();
         let main = ir
-            .split_once(
-                "
-fn ",
-            )
-            .unwrap()
-            .0;
+            .split("\nfn ")
+            .find(|body| body.starts_with("main#"))
+            .unwrap();
         assert_eq!(main.matches("call ").count(), 1, "{main}");
         assert!(!main.contains("call saved#"), "{main}");
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]

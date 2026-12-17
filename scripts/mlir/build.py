@@ -22,5 +22,5 @@ if __name__ == "__main__":
     (out / "checked.dump").write_bytes(graph)
     lower = Path(__file__).with_name("lower.py")
     mlir = out / "mask.mlir"
-    mlir.write_bytes(run("lower", sys.executable, lower, data=graph))
+    mlir.write_bytes(run("lower", sys.executable, "-B", lower, data=graph))
     build(mlir, out)

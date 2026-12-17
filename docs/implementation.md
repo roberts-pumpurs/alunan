@@ -230,8 +230,9 @@ needs one observable result across the service, database and live clients.
 - [x] [Compare scalar control flow across three engines](adr/1300-checked-scalar-mlir.md).
       Test signed and unsigned comparisons, branch joins and calls.
       Reject operations outside the supported subset.
-- [ ] Measure a program with runtime inputs and verify the target layout
-      before translating a saved graph.
+- [x] Check the [target and word width](adr/1300-checked-scalar-mlir.md)
+      before either MLIR reader translates a saved graph.
+- [ ] Measure a program with runtime inputs against optimized C.
 
 ## Language comparison
 

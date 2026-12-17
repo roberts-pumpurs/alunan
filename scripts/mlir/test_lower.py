@@ -14,6 +14,15 @@ def reject(dump):
     raise AssertionError("lowered an unsupported graph")
 
 
+def test_target(dump):
+    header, _, graph = dump.partition("\n")
+    reject(graph)
+    reject(header + "\n" + dump)
+    reject(dump.replace("word-bits 64", "word-bits 32", 1))
+    reject(dump.replace("aarch64-apple-darwin", "aarch64-unknown-linux-gnu", 1))
+    reject(dump.replace("alunan-ir 1", "alunan-ir 2", 1))
+
+
 def test_graph(dump):
     prefix, start, body = dump.partition("fn zzAluLib_core_bytes_xorCycle#")
     assert start
@@ -80,6 +89,7 @@ def test_locations(dump):
 
 if __name__ == "__main__":
     graph = sys.stdin.read()
+    test_target(graph)
     test_graph(graph)
     test_call(graph)
     test_locations(graph)

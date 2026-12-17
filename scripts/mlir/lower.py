@@ -9,6 +9,8 @@ import re
 import sys
 from pathlib import Path
 
+from checked_ir import darwin_arm64_graph
+
 NAME = "zzAluLib_core_bytes_xorCycle"
 
 # Each named site supplies a source location for the specialized loop.
@@ -112,7 +114,7 @@ def checked_call(dump, symbol):
 
 
 def lower(dump):
-    caller, sites = checked_sites(dump)
+    caller, sites = checked_sites(darwin_arm64_graph(dump))
     locations = [f"#caller = loc({caller})"]
     locations += [f"#{name} = loc(callsite({origin} at #caller))" for name, origin in sites.items()]
 

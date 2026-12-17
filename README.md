@@ -156,7 +156,8 @@ target/debug/alunan dump-ir examples/grep.alu > target/grep.ir
 rg -n 'fn search|call report|try |Buffer.free' target/grep.ir
 ```
 
-Find `call report` inside `search`. The next instruction names the
+Each root starts with the dump format version, compilation target and
+word width. Find `call report` inside `search`. The next instruction names the
 success and error blocks. Follow the `err` block to `Buffer.free`.
 The release points to the deferred call and the return points to
 the `?` that propagated the error. Locations use `@line:column`,

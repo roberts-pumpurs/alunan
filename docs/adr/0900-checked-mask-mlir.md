@@ -75,7 +75,8 @@ Nix cache closure for LLVM and MLIR 21.1.8 into `target/mlir-21.1.8`.
 Each wrapper sets the library path for its own process. The private
 store took 930 MiB here. The script changes no profile or shared store.
 
-The build runs `alunan dump-ir tests/library/codecs.alu`. Inspect
+The build runs `alunan dump-ir tests/library/codecs.alu`. The reader
+requires [one checked arm64 macOS graph](1300-checked-scalar-mlir.md). Inspect
 `target/mask/checked.dump` for the call and the six blocks of the helper.
 The codec, locked WebSocket client and locked server dumps at
 `190c12071b3458d2682846592020a9ac6922f2f4` gave identical helper text

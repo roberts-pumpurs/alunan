@@ -838,7 +838,14 @@ pub fn command() -> Result<u8, String> {
                     output(include_str!("adr_0102_lean/machine.lean"))?;
                 }
             }
-            "dump-ir" => output(&program.dump(&sources.text))?,
+            "dump-ir" => {
+                let target = targets::current();
+                output(&format!(
+                    "alunan-ir 1 target {} word-bits {}\n",
+                    target.name, target.bits
+                ))?;
+                output(&program.dump(&sources.text))?;
+            }
             "dump-c" => output(&native::emit(program, &sources.text)?)?,
             _ => unreachable!(),
         }

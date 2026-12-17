@@ -571,6 +571,41 @@ fn slice_results_diagnose_an_unused_overlapping_return_before_execution() {
 }
 
 #[test]
+fn graph_identifies_the_selected_target_even_for_identical_instructions() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("constant.alu");
+    std::fs::write(&source, "fn main() -> Int { 7 }").unwrap();
+    let mut previous = None;
+    for (target, bits) in [
+        ("aarch64-apple-darwin", 64),
+        ("aarch64-unknown-linux-gnu", 64),
+        ("wasm32-wasip2", 32),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_alunan"))
+            .args(["dump-ir", "--target", target])
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let dump = String::from_utf8(out.stdout).unwrap();
+        let (header, body) = dump.split_once('\n').unwrap();
+        assert_eq!(
+            header,
+            format!("alunan-ir 1 target {target} word-bits {bits}")
+        );
+        assert!(body.contains("fn main#"));
+        assert_eq!(
+            body,
+            previous.get_or_insert_with(|| body.to_owned()).as_str()
+        );
+    }
+}
+
+#[test]
 fn graph_cleanup_names_forwarding_handlers_and_rejects_unchecked_graphs() {
     let invoke = |command: &str, path: &str| {
         Command::new(env!("CARGO_BIN_EXE_alunan"))

@@ -56,12 +56,19 @@ supplies the filename. A diagnostic for the extracted helper points into
 the generated input, so follow the source search above to find the
 original declaration.
 
-The dump omits the target. For `fn main() -> Int { 7 }`, both
-`--target aarch64-apple-darwin` and `--target wasm32-wasip2` produce
-identical text. Use only a fresh dump checked for the selected target.
-The text alone cannot establish the word size or prove a conversion
-safe. A consumer of saved graphs would need that information from the
-compiler.
+At `6020f728`, the same source produced identical dumps for arm64
+macOS and 32-bit WASI. A saved graph could lose the word width used
+to check a conversion. The [command](../../src/adr_0058_tooling_defaults.rs)
+now starts each root with the format version, target and word width.
+For this backend the first line must be
+`alunan-ir 1 target aarch64-apple-darwin word-bits 64`.
+
+Both lowerers [check the header](../../scripts/mlir/checked_ir.py)
+before translating any operations. They reject missing headers, a second
+root, 32-bit WASI and even 64-bit Linux. The [object driver](../../scripts/mlir/object.py)
+uses the macOS ABI. Regenerate older dumps from source. The header records
+the compiler's selection. Anyone editing the graph can also edit its
+header, so only use dumps from a trusted check.
 
 ## Translation rules
 

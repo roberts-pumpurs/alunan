@@ -283,7 +283,8 @@ remains open.
 
 [Scalar MLIR lowering](adr/1300-checked-scalar-mlir.md) now handles
 calls and branches in seven standalone cases, including the task
-runner’s status guard. The interpreter, optimized C and MLIR agree.
+runner’s status guard. Both MLIR readers require a single checked
+64-bit arm64 macOS graph. The interpreter, optimized C and MLIR agree.
 The optimizer folded every case to a constant. These process timings
 cannot establish how fast a live task runner would run.
 

@@ -22,11 +22,11 @@ fn pick(x: Int, y: usize) -> Int {
 """
 
 
-def checked(source):
+def checked(source, *options):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "program.alu"
         path.write_text(source)
-        return subprocess.check_output([os.environ["ALUNAN"], "dump-ir", path], text=True)
+        return subprocess.check_output([os.environ["ALUNAN"], "dump-ir", *options, path], text=True)
 
 
 class Scalar(unittest.TestCase):
@@ -66,14 +66,24 @@ class Scalar(unittest.TestCase):
         mlir = lower(dump, source)
         self.assertIn(r'absent \"file\".alu":81:17', mlir)
 
+    def test_foreign_target(self):
+        for target in ["wasm32-wasip2", "aarch64-unknown-linux-gnu"]:
+            with self.subTest(target=target):
+                graph = checked(CHOOSE, "--target", target)
+                self.assertEqual(graph.partition("\n")[2], self.choose.partition("\n")[2])
+                self.assert_rejected(graph, target)
+
     def test_unsupported_program(self):
         graph = checked("fn main() -> Int { toInt(1 + 2) }")
+        self.assert_rejected(graph, "v0 + v1")
+
+    def assert_rejected(self, graph, reason):
         result = subprocess.run(
             [sys.executable, "-B", MLIR / "scalar/lower.py", "program.alu"],
             input=graph, text=True, capture_output=True, check=False,
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("v0 + v1", result.stderr)
+        self.assertIn(reason, result.stderr)
         self.assertEqual(result.stdout, "")
 
     def test_reject(self):

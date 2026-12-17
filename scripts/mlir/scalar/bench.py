@@ -145,7 +145,10 @@ def main():
     out = Path(os.path.relpath(args.out))
     out.mkdir(parents=True)
     tools = ("clang", "mlir-opt", "mlir-translate", "opt", "llc", "llvm-objdump")
-    inputs = (TASKS, CHOOSE, HERE / "bench.py", HERE / "lower.py", HERE.parent / "object.py")
+    inputs = (
+        TASKS, CHOOSE, HERE / "bench.py", HERE / "lower.py",
+        HERE.parent / "checked_ir.py", HERE.parent / "object.py",
+    )
     report = {
         "version": 1,
         "command": ["python3", "-B", HERE / "bench.py", out, "--pairs", str(args.pairs)],

@@ -11,6 +11,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from checked_ir import darwin_arm64_graph
+
 MLIR = {"Int": "i64", "usize": "i64", "Bool": "i1"}
 LIMITS = {"Int": (-(1 << 63), (1 << 63) - 1), "usize": (0, (1 << 64) - 1), "Bool": (0, 1)}
 PREDICATES = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
@@ -235,6 +238,7 @@ def emit_function(fn, functions):
 
 
 def lower(dump, source):
+    dump = darwin_arm64_graph(dump)
     path = str(Path(source).absolute()).replace("\\", "\\\\").replace('"', '\\"')
     functions = {}
     for index, text in enumerate(dump.rstrip("\n").split("\n\n")):
