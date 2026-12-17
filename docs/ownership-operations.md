@@ -26,14 +26,13 @@ name there, then for `Op::Name` or `Exit::Name` in `src`. The two
 exhaustive matches make a new variant a test compilation error until
 it has a source case.
 
-The test loads 25 distinct sources with their imports. For each listed
-variant it requires an occurrence just before erasure. It checks that
+The test loads 30 distinct sources with their imports. It finds each
+of the 96 operations and five exits before erasure. It checks that
 the 19 proof operations disappear, that `Comptime` becomes a constant
-and that each other listed variant
-keeps its function and source spans in its example. Local numbers can
-change. This checks which instructions reach the engines. It cannot
-tell whether a particular input executes an instruction or whether
-lowering chose the right operands. See the [roadmap](ownership-correctness.md)
+and that each other listed variant keeps its function and source spans
+in its example. Local numbers can change. This checks which instructions
+reach the engines. It cannot tell whether a particular input executes
+an instruction or whether lowering chose the right operands. See the [roadmap](ownership-correctness.md)
 for independent predictions of verdicts, traces and output.
 
 Follow [compile_observed](../src/adr_0036_compiler_architecture/mod.rs)
@@ -67,7 +66,8 @@ the main file. The last two columns describe the
 | `Pair`, `Part` | `lower.rs` and `slices.rs` preserve the sources and length contracts of returned slices. Result pairs also use these operations. | Save or project ranges or result values. | Construct or project the two components. |
 | `Bytes`, `Len`, `Index`, `GetByte` | `lower.rs` distinguishes a literal from a read of live storage. Prove an index in bounds or use the fallible lookup. | Read literal bytes, length or an element from the selected value. | Use a literal, length, indexed load or `get_byte`. |
 | `NoView`, `IsSome`, `SliceText`, `FindText`, `Utf8`, `Utf8Offset`, `Utf8Incomplete` | `lower.rs` retains the source loan through a successful view. Search borrows the result from the haystack. Error details are scalars. | Validate boundaries or encoding, search and return a subview, absence or error. | Call text helpers and inspect the optional pointer or error fields. |
-| `TextParts`, `Concat` | `lower.rs` and `buffers.rs` track the temporary list and its input views. Concatenation creates a new owner on success. | Resolve the source slots and allocate through `Buffer::concat`. | Pass an array of byte views to `concat_text`. |
+| `SliceLiteral` | `lower.rs` checks text views or records that implement `Copy`. Loan analysis follows the input views. | Save the frame base and element slots. | Build a temporary array and length. An empty slice uses a null pointer and length zero. |
+| `Concat` | `buffers.rs` checks the text parts and allocator. Success creates a new owner. | Resolve the source slots and allocate through `Buffer::concat`. | Pass the views and allocator to `concat_text`. |
 
 ## Results, effects and control flow
 
@@ -78,8 +78,11 @@ the main file. The last two columns describe the
 | `ScalarError`, `WrapError`, `Recovery`, `PairError`, `UnwrapError` | `errors.rs` and `matching.rs` distinguish a reason from a retry owner. Cleanup follows the owner through wrapping, combining and extraction. | Save causes and move owned fields into or out of a failure. | Populate and project the error, cause and payload fields. |
 | `Comptime` | `lower.rs` checks the effect set and literal inputs. [Evaluation](../src/adr_0003_compile_time_evaluation.rs) folds the call after proof erasure. No owner crosses the call. | Read a scalar constant. | Emit the constant. |
 | `Call` | `lower.rs` checks arguments and captures. [Bound byte views](adr/0088-bound-callbacks.md#local-byte-views) stay live through the call. Cleanup transfers consuming arguments. Loans follow the signature's return sources. | Enter a frame, transfer arguments or dispatch through a provider. | Pass arguments and providers to a function, tail call or callback. |
+| `Rust` | [Lowering](../src/adr_0036_compiler_architecture/lower/rust.rs) checks arguments against the imported signature. The [checksum](../examples/rust-checksum/src/main.alu) lends bytes for the call. | Requires native execution. | Call the generated entry, pass a visitor and its context or release a foreign owner. |
 | `Read`, `Write` | `lower.rs` checks exclusive access to input storage and a live output view. The input count must satisfy the read contract. | Dispatch to the input or output service. | Call the host with its context and view. |
 | `MatchesPath`, `OpenFile`, `LendFile`, `FileAppend`, `CloseFile` | `lower.rs` and `append.rs` check path and data loans, policy, grant and owner. Close consumes the file even on failure. | Match bytes, open a handle, lend it for append and take it for close. | Check a raw path, open the file and call its writer or close function. |
+| `FileRead` | `append.rs` requires the read effect and exclusive access to the file and destination. [The caller](../tests/read-file.alu) uses the returned count to slice the buffer. | Reject a count beyond the destination. | Pass the mutable view to the reader callback. |
+| `FileAppendSome`, `SyncFile` | [The writer](../tests/sync-file.alu) needs separate append and sync effects. It retains the obligation to close after either failure. | Check short-write progress and map sync errors. | Call `append_some` or `sync_file` on the borrowed file. |
 | `SetInfoExit`, `IsInfoExit`, `PanicCode` | `lower.rs` and `raises.rs` distinguish panic and raise. Cleanup follows the selected edge. The code carries no owner. | Save and inspect a fault and its code. | Set or test the exit tag and read the code. |
 | `Jump`, `Branch` | `lower.rs` connects blocks. Reaching edges must agree on owners. Loans keep the guards that distinguish alternatives. | Select the next block. | Jump to a label directly or after a test. |
 | `Propagate` | `lower.rs` splits `?`. Failure keeps the original result. Success transfers its payload to the destination. | Inspect the result and fill the success slot only on success. | Jump on error, otherwise project the payload and jump to success. |
@@ -88,7 +91,11 @@ the main file. The last two columns describe the
 
 The remaining operations compute values and guards. `Constant`, `Not`,
 `Binary`, `FloatBinary`, `CheckedAdd` and `WrappingAdd` use scalar
-operands. `Inject` and `IsMember` construct and inspect a scalar union.
+operands. [Unsigned operations](../tests/programs/unsigned-bits.alu)
+use `Bits` for logic, shifts and rotation, and `Convert` for widening
+and low-byte extraction. Both engines use the target width. The checker
+requires a shift count below that width. Rotation wraps the count.
+`Inject` and `IsMember` construct and inspect a scalar union.
 The move check still applies to a tag read. Both engines use values
 and tags for these operations.
 

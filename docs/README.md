@@ -316,6 +316,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0280. Check the original lending cursor caller](adr/0280-lending-cursor-caller.md) | Accepted for the prototype | Keep the argument list and check the borrowed byte before and after the call. |
 | [0281. Check both byte returns during cursor induction](adr/0281-cursor-byte-paths.md) | Accepted for the prototype | Check that either return restores a smaller count, even when one path needs another step. |
 | [0282. Enforce the loopback grant in the WASI host](adr/0282-wasi-loopback-host.md) | Accepted for the optional Wasmtime host | Restrict TCP connections to one granted port even when a component ignores the guest check. |
+| [0283. Keep two file grants through an owned record](adr/0283-record-grants.md) | Accepted for two direct append files | Check which grant authorizes each append and close after a split. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

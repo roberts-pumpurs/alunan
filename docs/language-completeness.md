@@ -172,6 +172,7 @@ subset leaves the rest of a proposal open.
 | 0280 | [The lending cursor caller](adr/0280-lending-cursor-caller.md) retains its argument list. Changing the slice changes the byte and exit status in all three engines. | The argument values and launcher are separate. The empty `pause` call exercises frame restoration. Native suspension has a separate full-pipe test. |
 | 0281 | [Both byte returns](adr/0281-cursor-byte-paths.md) preserve progress across reversed comparisons and a one-step difference in path length. Invalid reads fail on either path. | A loan still outstanding at the segment boundary can leave the proof open. Three byte paths require the finite fallback. |
 | 0282 | The [optional Wasmtime host](adr/0282-wasi-loopback-host.md) enforces one IPv4 loopback endpoint for both WASI profiles. Even a component without an environment import cannot connect to a different port. | Select the [host executable](../hosts/wasi-loopback/README.md) separately. It allows repeated connections to that port and imposes no deadline. |
+| 0283 | [Two file grants](adr/0283-record-grants.md) survive construction, helper calls, callbacks and splits. The interpreter and native host agree on the order of appends and closes in 19 cases with identical policies and paths. | Two direct append files. Nested owners still share one scope. Native command arguments need distinct policy names to select different directories. |
 
 ### What changed after writing the WebSocket pair
 

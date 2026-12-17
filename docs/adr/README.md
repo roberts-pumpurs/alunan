@@ -112,6 +112,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0028. Resource effects](0028-resource-effects.md)
 * [0030. Generic scopes](0030-generic-scopes.md)
 * [0031. Grant identity](0031-grant-identity.md)
+* [0283. Keep two file grants through an owned record](0283-record-grants.md)
 * [0066. Resource restrictions](0066-resource-restrictions.md)
 
 ### Results and control flow

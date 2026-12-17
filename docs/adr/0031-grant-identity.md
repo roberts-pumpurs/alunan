@@ -157,7 +157,12 @@ that also writes through a second grant must declare both writes.
 The interpreter and the sanitized native host use [the same expected
 traces](../../tests/support/grants.rs). If the second open fails,
 the first file closes. If either append fails, both files close.
-A failed close consumes the owner. The [loop](../../tests/programs/grant-loop.alu)
+A failed close consumes the owner. The [two-grant record](0283-record-grants.md)
+uses the same path under two handles. Run `cargo test --locked record_grants`
+to check the grant of each field after a split and the effect required
+to close it.
+
+The [loop](../../tests/programs/grant-loop.alu)
 makes one open, 100 appends and one close. The compiler emits zero
 path matcher calls for that literal. Removing the grant annotations
 produces identical C after stripping source line comments.

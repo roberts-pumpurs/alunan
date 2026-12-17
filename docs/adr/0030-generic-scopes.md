@@ -252,10 +252,13 @@ two parameters. Borrowing the open result to inspect the count leaves
 the obligation with the result. Follow `save` back to `finishJob` at
 the call site to find the append and close permissions.
 
-The compiler supports one policy and one optional grant per struct.
-Declare them in that order on each file field. A remainder with no
-file drops both parameters. Structs that combine file ownership with
-an allocator or multiple independent policies still need work.
+Nested file owners share one policy and one optional grant. A struct
+with [two direct append files](0283-record-grants.md) can give each
+field its own policy and grant. Search for `pack` and `deliver` in
+[record-grants.alu](../../tests/programs/record-grants.alu). After the
+first split, `rest` retains the first file's grant. A remainder with
+no files drops all file parameters. A struct still cannot combine
+file ownership with an allocator.
 
 Run `cargo test --locked file_record`. The host records opens, bytes
 and close attempts on success and each failure path. The checker

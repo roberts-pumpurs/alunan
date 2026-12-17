@@ -44,9 +44,9 @@ for every legal case. The [finite model](#two-blocks-and-two-bindings)
 checks the compiler's verdict and graph for 154 straight-line functions
 and 74 functions with a branch. Another 54 functions take two views
 of one block, and 200 start with two blocks. The
-[operation inventory](ownership-operations.md) traces all 89 operations
-and five exits through the compiler. Only the fragment below has a
-proof of preservation.
+[operation inventory](ownership-operations.md) traces each graph operation
+and exit through the compiler. Only the fragment below has a proof of
+preservation.
 
 ## What counts as a failure
 
@@ -192,6 +192,10 @@ Only successful allocations create a block for the host to release.
   Try all 16 combinations of append and close failures, plus three
   paths where an open fails. Reject a second close in every arm of
   `finish` and a pair returned outside the grant.
+- [x] Run the same 19 cases with [independent grants](../tests/programs/record-grants.alu)
+  for identical paths. `cargo test --locked --bin alunan --test native_grep --test packages -- record_grants grant_identity`
+  checks both traces. Swapping the two arguments of `pack` must fail
+  at the annotated result even though both policies are `Logs`.
 - [x] Check a [handler capture](adr/0063-stateful-handlers.md) across
   callbacks and nested [panic](adr/0048-panic-recovery.md) and
   [raise](adr/0049-typed-raise.md) catches. In
@@ -219,7 +223,8 @@ open wherever the model still excludes an operation.
 - [x] Trace each [operation and exit](ownership-operations.md) from
   lowering through checks and erasure to both engines.
   `cargo test --locked ownership_model_inventory` checks source
-  sites in 25 programs. Loading imports covers the success read in
+  sites in the [source cases](../src/adr_0036_compiler_architecture/inventory.rs).
+  Loading imports covers the success read in
   [recovery-value](../tests/programs/recovery-value.alu). The
   [branch example](../tests/programs/branch-owner.alu) covers a legal
   escape check alongside the rejected edit below.

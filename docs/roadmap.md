@@ -289,7 +289,8 @@ claim to its source, tests and counterexamples.
 | Verified | [Vendored dependencies](adr/0217-vendored-sources.md) pin local copies of Alunan libraries and their dependencies. Ordinary path dependencies stay editable. | Run `cargo test --locked --offline --test packages vendored`. Use two versions offline, relocate the project, reject changed bytes and reject redirected paths. |
 | Deferred | Registry resolution and remote downloads need a source policy. | Select two versions from an index. Require the lock to reproduce both from the cache offline and reject changed downloads. |
 | Deferred | TLS, negotiated extensions and subprotocols require decisions beyond the [plain WebSocket pair](../examples/websocket/README.md). | Before enabling TLS, require explicit trust inputs and reject a wrong peer name before sending an upgrade. Keep rejecting unsolicited extensions and protocols. |
-| Deferred | General closures, independent file grants in one record and public foreign layouts need contracts beyond the [existing examples](../IDEAS.md). | Start with two separately granted fields. Reject swapping their grants through a helper. For a foreign owner specify who releases it on each exit before adding a new layout. |
+| Verified | [Two direct append files](adr/0283-record-grants.md) retain independent grants in one record. A nested file record still uses a single scope. | Run `cargo test --locked --bin alunan --test native_grep --test packages -- record_grants grant_identity`. Reject swapped grants through `pack`. If the second open fails, close only the first file. When both open, attempt each close exactly once. |
+| Deferred | General closures and public foreign layouts need contracts beyond the [existing examples](../IDEAS.md). | For a foreign owner specify who releases it on each exit before adding a new layout. |
 
 ## Language and tooling proposals
 
