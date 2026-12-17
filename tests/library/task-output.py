@@ -24,11 +24,11 @@ def fill(sink):
             return size
 
 
-def connect(tag):
+def connect(data):
     for _ in range(200):
         try:
             peer = stack.enter_context(socket.create_connection(address, timeout=3))
-            peer.sendall(tag)
+            peer.sendall(data)
             return peer
         except ConnectionRefusedError:
             time.sleep(.01)
@@ -60,11 +60,11 @@ with ExitStack() as stack:
     assert size and fill(stderr)
     proc = subprocess.Popen([sys.argv[1]], stdout=stdout, stderr=stderr, env=env)
     try:
-        first = connect(b"a")
+        first = connect(b"a12")
         expect(first, b"ready")
-        second = connect(b"e")
+        second = connect(b"e34")
         expect(second, b"ready")
-        expect(connect(b"b"), b"done")
+        expect(connect(b"b56"), b"556done")
         assert not select.select([first, second], [], [], 0)[0]
 
         while size:
@@ -72,17 +72,17 @@ with ExitStack() as stack:
             chunk = out.read(size)
             assert chunk and not any(chunk)
             size -= len(chunk)
-        expect(first, b"done")
-        assert select.select([out], [], [], 3)[0] and out.read(1) == b"a"
+        expect(first, b"112done")
+        assert select.select([out], [], [], 3)[0] and out.read(1) == b"1"
         assert not select.select([second], [], [], 0)[0]
 
         assert fill(stdout)
-        third = connect(b"a")
+        third = connect(b"a78")
         expect(third, b"ready")
         out.close()
         expect(third, b"pipe")
         proc.terminate()
-        expect(second, b"stop")
+        expect(second, b"334stop")
         assert second.recv(1) == b""
         assert proc.wait(timeout=3) == 0
         assert not any(os.get_blocking(f.fileno()) for f in [stdout, stderr])

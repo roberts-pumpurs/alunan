@@ -1636,7 +1636,15 @@ fn standard_streams_cannot_rebind_to_a_new_socket() {
 fn task_output_waits_without_blocking_other_connections() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    write(dir, "caller.alu", include_str!("library/task-output.alu"));
+    let source = include_str!("library/task-output.alu");
+    let early_step = source.replace(
+        r#"Err(WriteError.Cancelled) => b"stop","#,
+        r#"Err(WriteError.Cancelled) => { discard pairs.next(); b"stop" },"#,
+    );
+    write(dir, "early.alu", &early_step);
+    err(dir, &["check", "early.alu"], "invalidate borrowed bytes");
+
+    write(dir, "caller.alu", source);
     let report = String::from_utf8(ok(dir, &["explain", "--host", "caller.alu"]).stdout).unwrap();
     for service in ["Stdout", "Stderr"] {
         assert!(

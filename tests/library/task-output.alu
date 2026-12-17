@@ -1,19 +1,35 @@
 use std::io::{Stdout, Stderr, WriteError, WriteFailure, writeAllWhenReady};
 use std::net::{TcpStream, NetAccept, NetReceive, NetSend, NetClose, serve, readExact, sendAll};
 
+struct Pairs { data: Bytes, at: usize }
+
+impl Pairs {
+    fn next(&mut self) -> Option<Bytes> from self {
+        let i = self.at;
+        let data = self.data;
+        if i >= data.len() { return None; }
+        if data.len() - i < 2 { return None; }
+        self.at = i + 1;
+        Some(&data[i..i + 2])
+    }
+}
+
 fn connection(s: &TcpStream) -> Unit needs NetReceive, NetSend, Stdout, Stderr, Suspend, Stall {
-    let mut tag = [0u8; 1];
-    match readExact(s, &mut tag) { Ok(_) => {}, Err(_) => { return (); }, };
-    let data = &tag[0..1];
-    if tag[0] == b'a' {
-        match Stdout.write(data) {
+    let mut input = [0u8; 3];
+    match readExact(s, &mut input) { Ok(_) => {}, Err(_) => { return (); }, };
+    let mut pairs = Pairs { data: &input[0..3], at: 0 };
+    let Some(first) = pairs.next() else { return (); };
+    if first.len() != 2 { return (); }
+    let tail = &first[1..2];
+    if first[0] == b'a' {
+        match Stdout.write(tail) {
             Err(WriteError.WouldBlock) => {}, Err(_) => { return (); }, Ok(_) => { return (); },
         };
         match Stdout.writeWhenReady(b"") {
             Ok(n) => { if n != 0 { return (); } }, Err(_) => { return (); },
         };
         discard sendAll(s, b"ready");
-        match writeAllWhenReady(data) {
+        match writeAllWhenReady(tail) {
             Ok(_) => {},
             Err(WriteFailure.Uncertain(n, cause)) => {
                 match move cause {
@@ -25,15 +41,21 @@ fn connection(s: &TcpStream) -> Unit needs NetReceive, NetSend, Stdout, Stderr, 
             Err(_) => { return (); },
         };
     }
-    if tag[0] == b'e' {
-        discard sendAll(s, b"ready");
-        match Stderr.writeWhenReady(data) {
-            Err(WriteError.Cancelled) => { discard sendAll(s, b"stop"); return (); },
-            Err(_) => { return (); },
-            Ok(_) => {},
+    let status = if first[0] == b'e' {
+        match Stderr.write(tail) {
+            Err(WriteError.WouldBlock) => {}, Err(_) => { return (); }, Ok(_) => { return (); },
         };
-    }
-    discard sendAll(s, b"done");
+        discard sendAll(s, b"ready");
+        match Stderr.writeWhenReady(tail) {
+            Err(WriteError.Cancelled) => b"stop",
+            Err(_) => { return (); },
+            Ok(_) => b"done",
+        }
+    } else { b"done" };
+    discard sendAll(s, tail);
+    let Some(second) = pairs.next() else { return (); };
+    discard sendAll(s, second);
+    discard sendAll(s, status);
 }
 
 fn main() -> Int needs NetAccept, NetReceive, NetSend, NetClose, Stdout, Stderr, Suspend, Stall {
