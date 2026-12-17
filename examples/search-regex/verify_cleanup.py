@@ -70,16 +70,30 @@ def build_probe(alunan, work):
     return binary
 
 
-def check_counts(binary, root, args, expected, data=b"", releases=1):
+def check_counts(
+    binary,
+    root,
+    args,
+    expected,
+    data=None,
+    *,
+    releases=1,
+    stdin=None,
+    stdout=subprocess.PIPE,
+):
     result = subprocess.run(
         [binary, *args],
         input=data,
         env=grant(root),
-        capture_output=True,
+        stderr=subprocess.PIPE,
+        stdin=stdin,
+        stdout=stdout,
         timeout=TIMEOUT,
         check=False,
     )
-    compare(f"{args} {result.stderr!r}", expected, result.returncode, result.stdout)
+    compare(
+        f"{args} {result.stderr!r}", expected, result.returncode, result.stdout or b""
+    )
     lines = result.stderr.splitlines()
     counts = lines.count(b"probe: compile"), lines.count(b"probe: release")
     if counts != (1, releases):
@@ -100,6 +114,10 @@ def check_cleanup(binary, root):
     check_counts(binary, root, ("x",), (0, b"<stdin>:2:x\n"), b"no\nx")
     overflow = b"x\n" + b"y" * 256 + b"x"
     check_counts(binary, root, ("x",), (2, b"<stdin>:1:x\n"), overflow)
+    with open(os.devnull, "wb") as write_only:
+        check_counts(binary, root, ("x",), (2, b""), stdin=write_only)
+    with open(os.devnull, "rb") as read_only:
+        check_counts(binary, root, ("x", "a"), (2, b""), stdout=read_only)
 
 
 if __name__ == "__main__":
@@ -110,4 +128,6 @@ if __name__ == "__main__":
         root = Path(work).resolve()
         binary = build_probe(Path(sys.argv[1]).resolve(strict=True), root)
         check_cleanup(binary, root / "inputs")
-    print("Import checks passed. Compile and release counts matched on all six paths.")
+    print(
+        "Import checks passed. Compile and release counts matched on all eight paths."
+    )

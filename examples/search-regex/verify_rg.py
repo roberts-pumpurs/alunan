@@ -6,13 +6,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "search"))
-from verify import RG, TIMEOUT, check
-from verify_output import first_record
+from verify import RG, SNAPSHOT, TIMEOUT, check, snapshot_groups
+from verify_output import check_pipe, first_record
 
 REGEX_RG = [arg for arg in RG if arg != "-F"]
 
 
-def compare_rg(binary, root, pattern, *files, data=b"", status=0):
+def compare_rg(binary, root, pattern, *files, data=b"", statuses=(0,)):
     reference = subprocess.run(
         [*REGEX_RG, pattern, *(files or ["-"])],
         check=False,
@@ -21,19 +21,34 @@ def compare_rg(binary, root, pattern, *files, data=b"", status=0):
         capture_output=True,
         timeout=TIMEOUT,
     )
-    if reference.returncode != status:
+    if reference.returncode not in statuses:
         raise AssertionError(
             f"rg {pattern!r} {files}: {reference.returncode}, {reference.stderr!r}"
         )
-    check(binary, root, (pattern, *files), data, (status, reference.stdout))
+    return check(
+        binary, root, (pattern, *files), data, (reference.returncode, reference.stdout)
+    )
+
+
+def check_snapshot(binary, tree):
+    count = lines = 0
+    for root, files in snapshot_groups(tree):
+        count += len(files)
+        output = compare_rg(binary, root, "openC[he]+cked", *files, statuses=(0, 1))
+        lines += output.count(b"\n")
+        compare_rg(binary, root, "absent-pattern-296955[4]-zz", *files, statuses=(1,))
+    if (count, lines) != (1652, 41):
+        raise AssertionError(f"{SNAPSHOT}: got {count} files and {lines} matches")
+    print(f"{SNAPSHOT}: {count} files and {lines} matching lines.")
 
 
 def check_matches(binary, root):
     compare_rg(binary, root, "^hit[0-9]+$", data=b"hit0\nmiss\nhit23")
-    compare_rg(binary, root, "^hit$", data=b"hit!\nno\n", status=1)
-    compare_rg(binary, root, "^$", data=b"", status=1)
+    compare_rg(binary, root, "^hit$", data=b"hit!\nno\n", statuses=(1,))
+    compare_rg(binary, root, "^$", data=b"", statuses=(1,))
     compare_rg(binary, root, "^$", data=b"first\n\nlast\n")
-    compare_rg(binary, root, "(", data=b"(\n", status=2)
+    compare_rg(binary, root, "", data=b"\n\nlast\n")
+    compare_rg(binary, root, "(", data=b"(\n", statuses=(2,))
 
     scalars = "é\n🦀\n".encode() + b"\xff\nab\nx"
     for pattern in ("^.$", "^(?u:.)$", "^(?-u:.)$", r"(?-u:\xFF)"):
@@ -47,9 +62,9 @@ def check_matches(binary, root):
     (root / "empty").touch()
     files = ("first", "empty", "long", "first")
     compare_rg(binary, root, "hit[0-9]+", *files)
-    compare_rg(binary, root, "^none$", *files, status=1)
+    compare_rg(binary, root, "^none$", *files, statuses=(1,))
     compare_rg(binary, root, r"(?-u:\xFF)", *files)
-    compare_rg(binary, root, "hit[0-9]+", "first", "missing", status=2)
+    compare_rg(binary, root, "hit[0-9]+", "first", "missing", statuses=(2,))
 
 
 def check_contract(binary, root):
@@ -82,4 +97,6 @@ if __name__ == "__main__":
         root.mkdir()
         check_matches(binary, root)
         check_contract(binary, root)
+        check_pipe(binary, root)
+        check_snapshot(binary, root.parent / "snapshot")
     print("Regex search matches rg. Output and directory grant checks passed.")
