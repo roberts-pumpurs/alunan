@@ -1,0 +1,21 @@
+use std::io::{Stdout, WriteError, WriteFailure, writeAll};
+
+fn send(data: Bytes) -> Result<Unit, WriteFailure> needs Stdout, Stall {
+    writeAll(data)
+}
+
+fn main() -> Int needs Stdout, Stall {
+    let result = send(b"abcd");
+    match move result {
+        Ok(_) => 10,
+        Err(WriteFailure.Uncertain(n, e)) => {
+            if n != 2 { return 1; }
+            match move e {
+                WriteError.BrokenPipe => 11,
+                WriteError.BindingError => 12,
+                _: WriteError => 2,
+            }
+        },
+        Err(WriteFailure.WriteZero(n)) => { if n != 2 { return 3; } 13 },
+    }
+}

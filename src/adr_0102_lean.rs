@@ -23,7 +23,27 @@ fn io_variant(io: crate::recover::IoVariant) -> String {
     format!("(.{family} .{})", io.name().1)
 }
 
-fn ty(t: Ty) -> Option<String> {
+fn write_failure(aliases: &crate::aliases::Aliases, errors: Errors) -> bool {
+    use crate::recover::{CompletedValue, Field, Payload};
+    let count = Field::Value(CompletedValue::Scalars(crate::unions::Scalars::one(
+        Scalar::Usize,
+    )));
+    let payload = |second| {
+        Some(Payload {
+            first: count,
+            second,
+        })
+    };
+    aliases.enums().any(|(member, name, variants)| {
+        member == errors
+            && crate::adr_0067_modules::readable(name) == "WriteFailure"
+            && variants == ["Uncertain", "WriteZero"]
+            && aliases.payload(member, 0) == payload(Some(Errors::WRITE))
+            && aliases.payload(member, 1) == payload(None)
+    })
+}
+
+fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
     match t {
         Ty::Bool => Some(".bool"),
         Ty::U8 => Some(".u8"),
@@ -40,9 +60,13 @@ fn ty(t: Ty) -> Option<String> {
                 e if e == Errors::READ.union(Errors::WRITE).union(Errors::MEMORY) => "stream",
                 Errors::BOUNDS => "bounds",
                 Errors::OVERFLOW => "overflow",
+                e if payload == Scalar::Unit && write_failure(aliases, e) => "writeFailure",
                 _ => return None,
             };
-            return Some(format!("(.result {} .{family})", ty(payload.ty())?));
+            return Some(format!(
+                "(.result {} .{family})",
+                ty(payload.ty(), aliases)?
+            ));
         }
         Ty::RustOwner(..)
         | Ty::Enum(..)
@@ -118,7 +142,7 @@ struct Graph<'a, 's> {
 
 impl Graph<'_, '_> {
     fn checked_type(&self, t: Ty, span: &Span) -> Result<String> {
-        ty(t).ok_or_else(|| {
+        ty(t, &self.program.aliases).ok_or_else(|| {
             Error::new(
                 span.clone(),
                 format!(
@@ -139,6 +163,7 @@ impl Graph<'_, '_> {
         let ty = self.body.locals[id].0;
         self.types.push(match ty {
             Ty::ByteArray => ".array".into(),
+            Ty::Error(Errors::WRITE) => ".writeError".into(),
             Ty::Buffer(storage) if storage.view == View::Bytes => ".buffer".into(),
             Ty::Allocator(_) => ".allocator".into(),
             _ => self.checked_type(ty, span)?,
@@ -157,7 +182,8 @@ impl Graph<'_, '_> {
         n
     }
 
-    fn op(&mut self, op: &Op, span: &Span) -> Result<String> {
+    fn op(&mut self, op: &Op, dest: Ty, span: &Span) -> Result<String> {
+        let program = self.program;
         let locals = &self.body.locals;
         let mut slot = |id| self.local(id, span);
         let unsupported =
@@ -165,6 +191,20 @@ impl Graph<'_, '_> {
         Ok(match *op {
             Op::Constant(n) => format!(".constant {n}"),
             Op::Bytes(ref xs) => format!(".bytes {xs:?}"),
+            Op::Copy(x)
+                if dest == Ty::Error(Errors::WRITE)
+                    && matches!(locals[x].0, Ty::Result(_, Errors::WRITE)) =>
+            {
+                format!(".writeCause {}", slot(x)?)
+            }
+            Op::PairError([n, e], c)
+                if c.index == 0 && write_failure(&program.aliases, c.member) =>
+            {
+                format!(".uncertain {} {}", slot(n)?, slot(e)?)
+            }
+            Op::ScalarError(n, c) if c.index == 1 && write_failure(&program.aliases, c.member) => {
+                format!(".writeZero {}", slot(n)?)
+            }
             Op::Copy(x) => format!(".copy {}", slot(x)?),
             Op::Take(x) => format!(".take {}", slot(x)?),
             Op::Len(x) => format!(".len {}", slot(x)?),
@@ -186,6 +226,19 @@ impl Graph<'_, '_> {
                     Binary::Ne => "ne",
                 };
                 format!(".binary .{name} {} {}", slot(x)?, slot(y)?)
+            }
+            Op::Call(
+                Target::Operation {
+                    service,
+                    slot: method,
+                    ..
+                },
+                ref args,
+                _,
+            ) if calls::host_stdout(program, service)
+                && program.interfaces[service].operations[method].name == "write" =>
+            {
+                format!(".writePrefix {}", slot(args[0])?)
             }
             Op::Call(ref target, ref args, _) => {
                 let mut operands = Vec::new();
@@ -408,7 +461,7 @@ impl Graph<'_, '_> {
                         "Lean export does not support mutable array aliases",
                     ));
                 }
-                let op = self.op(&inst.op, span)?;
+                let op = self.op(&inst.op, body.locals[inst.dest].0, span)?;
                 let dest = self.local(inst.dest, span)?;
                 self.sites
                     .push((Origin::Instruction { block, offset }, span.clone()));
