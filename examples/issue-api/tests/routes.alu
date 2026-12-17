@@ -1,0 +1,123 @@
+use issue_api::{Route, RequestError, decode};
+
+fn rejects(result: Result<Route, RequestError>, expected: RequestError) -> Bool {
+    match move result {
+        Ok(_) => false,
+        Err(RequestError.UnsupportedMethod) => expected == RequestError.UnsupportedMethod,
+        Err(RequestError.InvalidPath) => expected == RequestError.InvalidPath,
+        Err(RequestError.InvalidId) => expected == RequestError.InvalidId,
+        Err(RequestError.UnexpectedField) => expected == RequestError.UnexpectedField,
+        Err(RequestError.MissingVersion) => expected == RequestError.MissingVersion,
+        Err(RequestError.InvalidVersion) => expected == RequestError.InvalidVersion,
+        Err(RequestError.MissingOpen) => expected == RequestError.MissingOpen,
+        Err(RequestError.InvalidOpen) => expected == RequestError.InvalidOpen,
+        Err(RequestError.TitleTooLong) => expected == RequestError.TitleTooLong,
+        Err(RequestError.InvalidUtf8) => expected == RequestError.InvalidUtf8,
+    }
+}
+
+fn creates(title: Bytes, issueOpen: Bytes, expected: Bool) -> Bool {
+    let Ok(route) = decode(b"POST", b"/issues", b"", issueOpen, title) else { return false; };
+    match move route {
+        Route.Create(open) => open == expected,
+        Route.Fetch(_) => false,
+        Route.Edit(_) => false,
+    }
+}
+
+fn testCreateEmptyAndEmbeddedNul() -> Bool {
+    creates(b"", b"false", false) && creates(b"a\x00\xc3\xa9", b"true", true)
+}
+
+fn testFetchMaximumId() -> Bool {
+    let Ok(route) = decode(b"GET", b"/issues/9223372036854775807", b"", b"", b"") else { return false; };
+    match move route {
+        Route.Create(_) => false,
+        Route.Fetch(id) => id == 9223372036854775807,
+        Route.Edit(_) => false,
+    }
+}
+
+fn edits(result: Result<Route, RequestError>, id: usize, expected: usize, open: Bool) -> Bool {
+    let Ok(route) = move result else { return false; };
+    match move route {
+        Route.Create(_) => false,
+        Route.Fetch(_) => false,
+        Route.Edit(edit) => edit.id == id && edit.expected == expected && edit.open == open,
+    }
+}
+
+fn testEditMaximumVersion() -> Bool {
+    let result = decode(b"PUT", b"/issues/1", b"\"9223372036854775807\"", b"false", b"x\x00y");
+    edits(move result, 1, 9223372036854775807, false)
+}
+
+fn testEditEmptyTitle() -> Bool {
+    edits(decode(b"PUT", b"/issues/42", b"\"1\"", b"true", b""), 42, 1, true)
+}
+
+fn testExactMethodsAndPaths() -> Bool {
+    rejects(decode(b"get", b"/issues/1", b"", b"", b""), RequestError.UnsupportedMethod) &&
+        rejects(decode(b"PATCH", b"/issues/1", b"\"1\"", b"true", b""), RequestError.UnsupportedMethod) &&
+        rejects(decode(b"POST", b"/issues/1", b"", b"true", b""), RequestError.InvalidPath) &&
+        rejects(decode(b"GET", b"/issues", b"", b"", b""), RequestError.InvalidPath) &&
+        rejects(decode(b"PUT", b"/Issues/1", b"\"1\"", b"true", b""), RequestError.InvalidPath)
+}
+
+fn invalidId(path: Bytes) -> Bool {
+    rejects(decode(b"GET", path, b"", b"", b""), RequestError.InvalidId)
+}
+
+fn testCanonicalId() -> Bool {
+    rejects(decode(b"PUT", b"/issues/0", b"\"1\"", b"true", b""), RequestError.InvalidId) &&
+        invalidId(b"/issues/") && invalidId(b"/issues/0") && invalidId(b"/issues/01") &&
+        invalidId(b"/issues/-1") && invalidId(b"/issues/+1") && invalidId(b"/issues/ 1") &&
+        invalidId(b"/issues/1/") && invalidId(b"/issues/1?x") && invalidId(b"/issues/1\x00") &&
+        invalidId(b"/issues/9223372036854775808") && invalidId(b"/issues/18446744073709551617")
+}
+
+fn invalidVersion(value: Bytes) -> Bool {
+    rejects(decode(b"PUT", b"/issues/1", value, b"true", b""), RequestError.InvalidVersion)
+}
+
+fn testMissingAndMalformedIfMatch() -> Bool {
+    rejects(decode(b"PUT", b"/issues/1", b"", b"true", b""), RequestError.MissingVersion) &&
+        invalidVersion(b"*") && invalidVersion(b"1") && invalidVersion(b"\"\"") &&
+        invalidVersion(b"W/\"1\"") && invalidVersion(b"\"1\", \"2\"") &&
+        invalidVersion(b" \"1\"") && invalidVersion(b"\"1\" ") &&
+        invalidVersion(b"\"12") && invalidVersion(b"12\"")
+}
+
+fn testCanonicalVersion() -> Bool {
+    invalidVersion(b"\"0\"") && invalidVersion(b"\"01\"") && invalidVersion(b"\"+1\"") &&
+        invalidVersion(b"\" 1\"") && invalidVersion(b"\"9223372036854775808\"") &&
+        invalidVersion(b"\"18446744073709551617\"")
+}
+
+fn testRejectExtraneousFields() -> Bool {
+    rejects(decode(b"POST", b"/issues", b"\"1\"", b"true", b""), RequestError.UnexpectedField) &&
+        rejects(decode(b"GET", b"/issues/1", b"\"1\"", b"", b""), RequestError.UnexpectedField) &&
+        rejects(decode(b"GET", b"/issues/1", b"", b"false", b""), RequestError.UnexpectedField) &&
+        rejects(decode(b"GET", b"/issues/1", b"", b"", b"\x00"), RequestError.UnexpectedField)
+}
+
+fn testRequireExactIssueOpen() -> Bool {
+    rejects(decode(b"POST", b"/issues", b"", b"", b""), RequestError.MissingOpen) &&
+        rejects(decode(b"PUT", b"/issues/1", b"\"1\"", b"", b""), RequestError.MissingOpen) &&
+        rejects(decode(b"POST", b"/issues", b"", b"TRUE", b""), RequestError.InvalidOpen) &&
+        rejects(decode(b"PUT", b"/issues/1", b"\"1\"", b"false ", b""), RequestError.InvalidOpen)
+}
+
+fn testTitleByteLimit() -> Bool {
+    let mut title = [b'a'; 1025];
+    title[1022] = 0xc3u8;
+    title[1023] = 0xa9u8;
+    creates(&title[0..1024], b"true", true) &&
+        rejects(decode(b"POST", b"/issues", b"", b"true", &title[0..1025]), RequestError.TitleTooLong) &&
+        rejects(decode(b"PUT", b"/issues/1", b"\"1\"", b"false", &title[0..1025]), RequestError.TitleTooLong)
+}
+
+fn testRejectInvalidUtf8() -> Bool {
+    rejects(decode(b"POST", b"/issues", b"", b"true", b"a\x00\xff"), RequestError.InvalidUtf8) &&
+        rejects(decode(b"PUT", b"/issues/1", b"\"1\"", b"true", b"\xe2\x82"), RequestError.InvalidUtf8)
+}
