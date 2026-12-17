@@ -4,17 +4,6 @@ use std::io::{Stdout, ReadError, WriteFailure, writeAll};
 
 struct Repo implements PathPolicy { const pattern: Bytes = b"**" }
 
-fn hidden(path: Bytes) -> Bool {
-    let mut start = true;
-    let mut i = 0;
-    while i < path.len() {
-        if start && path[i] == b'.' { return true; }
-        start = path[i] == b'/';
-        i += 1;
-    }
-    false
-}
-
 fn emit(path: Bytes, file: &mut ReadFile<Repo>)
     -> Result<Unit, ReadError | WriteFailure> needs FsRead<Repo>, Stdout, Stall {
     let end = [0u8; 1];
@@ -30,7 +19,7 @@ fn emit(path: Bytes, file: &mut ReadFile<Repo>)
 
 fn visit(input: &ReadDir<Repo>, path: Bytes, kind: EntryKind) -> Bool
     needs FsOpenRead<Repo>, FsRead<Repo>, FsClose<Repo>, Stdout, Stall {
-    if kind != EntryKind.File || hidden(path) { return true; }
+    if kind != EntryKind.File { return true; }
     let mut file = match input.openRead(path) {
         Ok(f) => move f,
         Err(_) => -> ReadFile<Repo> { return false; },

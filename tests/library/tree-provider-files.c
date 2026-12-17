@@ -26,11 +26,16 @@ int main(void) {
   Bytes denied[] = {
       NAME(""), NAME("/a/b/leaf"), NAME("a//b/leaf"), NAME("a/b/leaf/"),
       NAME("a/b/leaf\0suffix"), NAME("a/./b/leaf"), NAME("a/b/../b/leaf"),
-      NAME("a/.hidden/leaf"), NAME("a/b/.leaf"), NAME("a/link/leaf"),
+      NAME("a/link/leaf"),
       NAME("a/b/alias"), NAME("a/b"),
   };
   for (size_t i = 0; i < sizeof denied / sizeof *denied; i++)
     assert(grant_read(&root, denied[i], &file));
+  assert(!grant_read(&root, NAME("a/.hidden/leaf"), &file));
+  assert(!file.close(file.reader.context));
+  assert(!grant_read(&root, NAME("a/b/.leaf"), &file));
+  assert(!file.close(file.reader.context));
+  assert(grant_append(&root, NAME("a/.hidden"), &file));
   assert(grant_append(&root, NAME("a/b/leaf"), &file));
   assert(!grant_append(&root, NAME("a/log"), &file));
   assert(!file.close(file.writer.context));

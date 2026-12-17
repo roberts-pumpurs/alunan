@@ -74,9 +74,13 @@ static int open_regular(int root, Bytes name, int access, int *out) {
   path[name.len] = 0;
   const char *component = path;
   for (;;) {
-    if (!*component || *component == '.' || *component == '/')
-      return OPEN_FAILURE(Denied);
     const char *slash = strchr(component, '/');
+    if (!*component || slash == component)
+      return OPEN_FAILURE(Denied);
+    if (*component == '.' &&
+        (access != O_RDONLY || component[1] == '/' || !component[1] ||
+         (component[1] == '.' && (component[2] == '/' || !component[2]))))
+      return OPEN_FAILURE(Denied);
     if (!slash)
       break;
     if (component != path && access != O_RDONLY)

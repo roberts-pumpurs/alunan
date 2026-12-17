@@ -15,6 +15,26 @@ def run(command, env, status, *args):
     return result.stdout
 
 
+def supports_lookup():
+    if sys.platform != "linux":
+        return True
+    import ctypes
+    import errno
+
+    # Both Linux targets use syscall 437. Some x86-64 emulators lack openat2.
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.syscall(437, -100, b".", bytes(24), 24)
+    if fd < 0:
+        assert ctypes.get_errno() == errno.ENOSYS, ctypes.get_errno()
+        print("openat2 unavailable, checking that recursive reads fail closed")
+        return False
+    os.close(fd)
+    return True
+
+
+lookup = supports_lookup()
+
+
 def check_tree(root, grants, read_grants):
     expected = {}
     files = {}
@@ -29,8 +49,7 @@ def check_tree(root, grants, read_grants):
                 expected[key] = b"d"
             elif path.is_file():
                 expected[key] = b"f"
-                if not any(part.startswith(".") for part in relative.parts):
-                    files[key] = path.read_bytes()
+                files[key] = path.read_bytes()
             else:
                 expected[key] = b"o"
 
@@ -48,6 +67,9 @@ def check_tree(root, grants, read_grants):
             ancestors.append(path)
     assert not expected, expected
 
+    if files and not lookup:
+        assert not run(tree_read, read_grants, 1)
+        return
     data = run(tree_read, read_grants, 0)
     while data:
         path, separator, data = data.partition(b"\0")

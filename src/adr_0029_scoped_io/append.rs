@@ -90,6 +90,12 @@ pub fn matches(pattern: &[u8], path: &[u8]) -> bool {
             && name.starts_with(&rule[..star])
             && name.ends_with(suffix)
     }
+    if pattern == b"**" {
+        return !path.contains(&0)
+            && path
+                .split(|&b| b == b'/')
+                .all(|part| !matches!(part, b"" | b"." | b".."));
+    }
     if !pattern.contains(&b'/') {
         return component(pattern, path);
     }

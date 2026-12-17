@@ -15,6 +15,17 @@ static int name_component(Bytes rule, Bytes name) {
 
 static int path_matches(Bytes rule, Bytes path) {
     if (!rule.len || !path.len) return 0;
+    if (rule.len == 2 && !memcmp(rule.data, "**", 2)) {
+        if (memchr(path.data, 0, path.len)) return 0;
+        size_t start = 0;
+        for (size_t i = 0; i <= path.len; i++) {
+            if (i != path.len && path.data[i] != '/') continue;
+            if (i == start || (i - start == 1 && path.data[start] == '.') ||
+                (i - start == 2 && !memcmp(path.data + start, "..", 2))) return 0;
+            start = i + 1;
+        }
+        return 1;
+    }
     const uint8_t *p = memchr(rule.data, '/', rule.len);
     const uint8_t *s = memchr(path.data, '/', path.len);
     if (!p) return name_component(rule, path);
