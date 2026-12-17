@@ -99,7 +99,7 @@ def observation(row):
     return f".{kind} " + " ".join(args)
 
 
-def run(work, name, source, *, split=False, replacement=None):
+def run(work, name, source, *, split=False, replacement=None, schedule=None):
     log, storage = [], []
     records = trace(
         work / name,
@@ -108,14 +108,20 @@ def run(work, name, source, *, split=False, replacement=None):
         storage=storage,
         split=split,
         replacement=replacement,
+        schedule=schedule,
     )
     observed = accounting(log, parallel=replacement is not None)
     bindings = {}
     definitions = []
+    samples = []
     for i, record in enumerate(records):
         actor, place = record[:2]
         bindings.setdefault(actor, place)
-        definitions.append(f"def s{i} : Sample := {sample_term(*record[:-2])}")
+        if schedule is None:
+            definitions.append(f"def s{i} : Sample := {sample_term(*record[:-2])}")
+        else:
+            term = sample_term(*record[:-2], capture=work / f"{name}-{i}")
+            samples.append(f"  let s{i} : Sample := {term}")
     for actor, place in bindings.items():
         definitions.append(f"def b{actor} : Binding := {fields(place)}")
 
@@ -138,7 +144,13 @@ def run(work, name, source, *, split=False, replacement=None):
                 actions.append(f".frame s{index} {dest}")
             index += 1
     assert index == len(records)
-    definitions.append("def actions : List Action := [" + ", ".join(actions) + "]")
+    steps = "[" + ", ".join(actions) + "]"
+    if samples:
+        definitions.append("def actions : IO (List Action) := do")
+        definitions.extend(samples)
+        definitions.append("  return " + steps)
+    else:
+        definitions.append("def actions : List Action := " + steps)
     definitions.append(
         "def log : List Storage.Observation := [\n  "
         + ",\n  ".join(map(observation, storage))
@@ -233,6 +245,70 @@ def repaired := ((actions.set 16 (.frame {{s13 with result := restore s13.result
 example : Storage.accepts native log repaired = true := by decide +kernel
 end Inherited
 end {name}
+"""
+
+
+def extended_lengths(work, source):
+    data = bytes(range(256)) * 256
+    schedule = [
+        (0, "StartBinary", 2, data[:-2]),
+        (1, "StartBinary", 2, data[::-1][:-1]),
+        (0, "Finish", 128, b"?"),
+        (0, "StartBinary", 2, data),
+        (1, "Finish", 128, b"!"),
+        (0, "Finish", 128, b""),
+    ]
+    good, records, counts = run(work, "wide", source, schedule=schedule)
+    assert records[1][3][:4] == [2, 254, 255, 255]
+    assert records[3][3][:10] == [2, 255, 0, 0, 0, 0, 0, 1, 0, 0]
+    assert records[2][4][:4] == [130, 126, 255, 255]
+    assert records[4][4][:10] == [130, 127, 0, 0, 0, 0, 0, 1, 0, 0]
+
+    send = "ssize_t n = send(s->fd, bytes.data, request, 0);"
+    mutant = once(
+        source,
+        send,
+        """const uint8_t *data = bytes.data;
+    uint8_t header[10];
+    if (observed_id[current_task - tasks] == 1 && request == sizeof header &&
+        data[0] == 130 && data[1] == 127) {
+      memcpy(header, data, sizeof header);
+      header[9] ^= 1;
+      data = header;
+    }
+    ssize_t n = send(s->fd, data, request, 0);""",
+    )
+    bad, changed, totals = run(work, "bad-length", mutant, schedule=schedule)
+    assert totals == counts
+    # The binary capture keeps the bad header. Undo the bit only for comparison.
+    changed[4][4][9] ^= 1
+    assert [r[2:] for r in changed] == [r[2:] for r in records]
+
+    return f"""
+def readBytes (path : String) : IO (List Nat) := do
+  return (← IO.FS.readBinFile path).data.toList.map UInt8.toNat
+
+namespace Wide
+{good}
+#eval show IO Unit from do
+  let xs ← actions
+  unless Storage.accepts native log xs do throw (IO.userError "extended lengths")
+  let some (Action.frame s dest) := xs[6]? | throw (IO.userError "expected finish")
+  let change := fun output recipient =>
+    Storage.accepts native log (xs.set 6 (.frame {{s with output}} recipient))
+  if change s.output (some 0) then throw (IO.userError "wrong recipient")
+  if change (s.output.set (10 + 65535) 0) dest then throw (IO.userError "wrong last byte")
+end Wide
+
+namespace BadLength
+{bad}
+#eval show IO Unit from do
+  let xs ← actions
+  if Storage.accepts native log xs then throw (IO.userError "wrong length")
+  let some (Action.frame s dest) := xs[6]? | throw (IO.userError "expected finish")
+  let fixed := xs.set 6 (.frame {{s with output := s.output.set 9 0}} dest)
+  unless Storage.accepts native log fixed do throw (IO.userError "length repair")
+end BadLength
 """
 
 
@@ -400,6 +476,8 @@ example : Storage.accepts native log
     (repaired.set 7 (.frame {{s5 with entry := restore s5.entry}} none)) = true := by decide +kernel
 end LostOffset
 
+{extended_lengths(work, source)}
+
 {replacement_run(work, source, text, "retired")}
 {replacement_run(work, source, text, "live")}
 
@@ -444,6 +522,7 @@ def main(work):
     print(
         "Checked live storage, slot reuse and consecutive binary and text echoes. "
         "Checked 125-byte ping, extended lengths and corruption after pong. "
+        "Replayed 65,535 and 65,536 bytes across peers and rejected a corrupt length. "
         "Checked split UTF-8, invalid continuation and truncated final closes. "
         "Checked live continuations before and after admission on both workers. "
         "Rejected a lost offset, stale bytes, opcode, frame and wrong recipient."

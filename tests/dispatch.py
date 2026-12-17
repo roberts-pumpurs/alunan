@@ -276,6 +276,7 @@ def trace(
     storage=None,
     split=False,
     replacement=None,
+    schedule=None,
 ):
     if replacement is not None:
         assert admission is not None and replacement in ("retired", "live")
@@ -387,9 +388,11 @@ def trace(
                     output = response.read()
                 peers[actor].close()
             else:
-                output = (
-                    peers[recipient].recv(size, socket.MSG_WAITALL) if size else b""
-                )
+                output = bytearray()
+                while len(output) < size:
+                    chunk = peers[recipient].recv(size - len(output))
+                    assert chunk, "short frame"
+                    output.extend(chunk)
             record = (
                 actor,
                 row[:9],
@@ -405,7 +408,8 @@ def trace(
             records.append(record)
 
         try:
-            for step in SCHEDULE[:2]:
+            steps = schedule or SCHEDULE
+            for step in steps[:2]:
                 admit()
                 dispatch(*step)
             if parallel:
@@ -447,7 +451,7 @@ def trace(
                     retire(2)
                     dispatch(1, "StartText", 1, b"b\xe2")
                 dispatch(1, "Finish", 128, b"\x82", reject=True)
-            elif storage is not None:
+            elif storage is not None and schedule is None:
                 admit()
                 dispatch(2, "StartText", 1, bytes(range(125)))
                 retire(1)
@@ -475,11 +479,11 @@ def trace(
                 dispatch(2, "Finish", 128, b"b")
                 dispatch(1, "Finish", 128, b"b")
                 retire(2)
+                retire(1)
             else:
-                for step in SCHEDULE[2:]:
+                for step in steps[2:]:
                     dispatch(*step)
                 retire(0)
-            if storage is None:
                 retire(1)
             server.terminate()
             assert server.wait(timeout=5) == 0
@@ -495,10 +499,18 @@ def fields(values):
     return "⟨" + ", ".join(map(str, values)) + "⟩"
 
 
-def sample_term(actor, place, frame, wire, out, entry, result, chunk):
+def sample_term(actor, place, frame, wire, out, entry, result, chunk, *, capture=None):
+    def payload(field, data):
+        if capture is None:
+            return data
+        path = capture.with_suffix("." + field)
+        path.write_bytes(bytes(data))
+        return f'(← readBytes "{path.name}")'
+
     return (
-        f"⟨{actor}, {fields(place)}, .{frame}, {wire}, {out}, "
-        f"{fields(entry)}, {fields(result)}, {chunk}⟩"
+        f"⟨{actor}, {fields(place)}, .{frame}, {payload('input', wire)}, "
+        f"{payload('output', out)}, {fields(entry)}, {fields(result)}, "
+        f"{payload('chunk', chunk)}⟩"
     )
 
 
