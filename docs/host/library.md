@@ -27,6 +27,7 @@ The table includes proposed helpers. Declare effects on
 | [fs.readDir](../adr/0174-directory-listing.md) | byte count for complete names, including zero terminators | FsList, Stall |
 | [fs.visitDir](../../src/library/visitDir.alu) | whether every visitor call returned true | FsList, Stall and callback effects |
 | [process.runChild](../adr/0173-supervised-child.md) | exit status | Spawn, ChildWait, SignalSend, Stall |
+| [fs.publish.replaceFile](../adr/0175-file-publication.md) | Unit after file and directory sync | FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename, Stall |
 | fs.append on an AppendFile<S> | Unit | FsAppend<S> |
 | fs.record on an AppendDir<S> | Unit | FsOpenAppend<S>, FsAppend<S>, FsClose<S> |
 | fs.recordSynced | Unit | fs.record set plus FsSync<S> |

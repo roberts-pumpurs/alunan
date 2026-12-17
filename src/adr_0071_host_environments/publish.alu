@@ -1,0 +1,33 @@
+enum zzAluHostPublishCleanup {
+    Clean, File, Temporary, FileTemporary,
+    Directory, FileDirectory, TemporaryDirectory, FileTemporaryDirectory
+}
+enum zzAluHostPublishError {
+    Destination(usize, zzAluHostPublishCleanup),
+    Create(usize, zzAluHostPublishCleanup),
+    Write(usize, zzAluHostPublishCleanup),
+    Sync(usize, zzAluHostPublishCleanup),
+    Close(usize, zzAluHostPublishCleanup),
+    Rename(usize, zzAluHostPublishCleanup),
+    UnknownProgress(usize, zzAluHostPublishCleanup),
+    Published(usize, zzAluHostPublishCleanup),
+    PublishedClose(usize, zzAluHostPublishCleanup)
+}
+effect zzAluHostFsOpenWrite {
+    fn replace(name: Bytes, data: Bytes) -> Result<Unit, zzAluHostPublishError>;
+}
+effect zzAluHostFsCreate { fn reserve() -> Unit; }
+effect zzAluHostFsWrite { fn populate() -> Unit; }
+effect zzAluHostFsSync {
+    fn syncSibling() -> Unit;
+    fn syncDirectory() -> Unit;
+}
+effect zzAluHostFsClose { fn release() -> Unit; }
+effect zzAluHostFsRemove { fn removeSibling() -> Unit; }
+effect zzAluHostFsRename { fn publish() -> Unit; }
+
+fn zzAluHostReplaceFile(name: Bytes, data: Bytes) -> Result<Unit, zzAluHostPublishError>
+    needs zzAluHostFsOpenWrite, zzAluHostFsCreate, zzAluHostFsWrite, zzAluHostFsSync,
+          zzAluHostFsClose, zzAluHostFsRemove, zzAluHostFsRename, Stall {
+    zzAluHostFsOpenWrite.replace(name, data)
+}

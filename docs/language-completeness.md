@@ -78,6 +78,7 @@ subset leaves the rest of a proposal open.
 | 0151, 0172 | [Delimited reads](adr/0172-delimited-reads.md) preserve buffered bytes after LF. Both WebSocket roles reject a header block that cannot fit its terminator. | The line helper consumes a full destination on overflow. The caller checks CRLF. |
 | 0173 | [Supervised child](adr/0173-supervised-child.md) runs one launcher-selected executable with empty environment and private standard streams. | Native launch thread only. No descriptor export, caller arguments, sandbox or control over descendants. |
 | 0174 | [Directory listing](adr/0174-directory-listing.md) returns complete names in caller storage. The visitor runs after successful close. | Native, one managed directory per command. No recursion or continuation. |
+| 0175 | [File publication](adr/0175-file-publication.md) writes and syncs a fresh sibling, renames once and syncs the directory. | One managed local directory and one destination component. The launcher must control temporary names. |
 
 ### What changed after writing the WebSocket pair
 

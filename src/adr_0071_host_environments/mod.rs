@@ -23,6 +23,21 @@ pub const LAMP: &str = "zzAluHostLamp";
 pub const EVENTS: &str = "zzAluHostEvents";
 pub const IRQ0: &str = "zzAluHostIrq0";
 pub const LINE: &str = "zzAluHostWithLine";
+pub const REPLACE_FILE: &str = "zzAluHostReplaceFile";
+const PUBLICATION: &[(&str, &str)] = &[
+    ("FsCreate", "reserve"),
+    ("FsWrite", "populate"),
+    ("FsSync", "syncSibling"),
+    ("FsSync", "syncDirectory"),
+    ("FsClose", "release"),
+    ("FsRemove", "removeSibling"),
+    ("FsRename", "publish"),
+];
+fn publication_service(symbol: &str) -> bool {
+    symbol
+        .strip_prefix(PREFIX)
+        .is_some_and(|s| s == "FsOpenWrite" || PUBLICATION.iter().any(|&(service, _)| service == s))
+}
 pub const READ_DIR: &str = "zzAluHostReadDir";
 pub const RUN_CHILD: &str = "zzAluHostRunChild";
 pub const PARALLEL: &str = "zzAluHostParallel";
@@ -102,6 +117,15 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     }) {
         select!("list.alu");
     }
+    if items.iter().any(|s| {
+        publication_service(s)
+            || matches!(
+                s.as_str(),
+                REPLACE_FILE | "zzAluHostPublishCleanup" | "zzAluHostPublishError"
+            )
+    }) {
+        select!("publish.alu");
+    }
     if items.contains(PARALLEL) {
         select!("parallel.alu");
     }
@@ -147,6 +171,13 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         }
         "zzAluHostNetClose" => any(&[CONNECT, RESOLVED_CONNECT, SERVE]),
         "zzAluHostLineConfigure" => items.contains(LINE),
+        "zzAluHostPublishCleanup" => any(&[
+            REPLACE_FILE,
+            "zzAluHostFsOpenWrite",
+            "zzAluHostPublishError",
+        ]),
+        "zzAluHostPublishError" => any(&[REPLACE_FILE, "zzAluHostFsOpenWrite"]),
+        s if publication_service(s) => items.contains(REPLACE_FILE),
         "zzAluHostListError" => any(&[READ_DIR, "zzAluHostFsList"]),
         "zzAluHostFsList" => items.contains(READ_DIR),
         "zzAluHostChildError" => any(&[RUN_CHILD, "zzAluHostSpawn"]),
@@ -278,6 +309,15 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         },
                     ));
                 }
+                if publication_service(&svc.name)
+                    && visibility.toolchain(&svc.operations[0].span)
+                    && !(sig.name == REPLACE_FILE && visibility.toolchain(&sig.span))
+                {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "publication operations require replaceFile",
+                    ));
+                }
                 if svc.name == "zzAluHostFsList"
                     && visibility.toolchain(&svc.operations[0].span)
                     && !(sig.name == READ_DIR && visibility.toolchain(&sig.span))
@@ -385,6 +425,9 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         "a connection callback cannot block its worker on name resolution",
                     ));
                 }
+                if callee.name == REPLACE_FILE && visibility.toolchain(&callee.span) {
+                    return Err(fail("a worker cannot publish a file"));
+                }
                 if serving && callee.name == READ_DIR && visibility.toolchain(&callee.span) {
                     return Err(fail(
                         "a connection callback cannot block its worker on directory enumeration",
@@ -491,6 +534,24 @@ pub fn emit(
     // Error tags depend on the enums in the linked program. Use the same
     // declaration and variant indices as the Alunan match expressions.
     for (member, family, variants) in program.aliases.enums() {
+        if family == "zzAluHostPublishCleanup" {
+            for (index, variant) in variants.iter().enumerate() {
+                c.push_str(&format!("#define PublishCleanup_{variant} {index}\n"));
+            }
+            continue;
+        }
+        if family == "zzAluHostPublishError" {
+            let tag = member.tag();
+            let cleanup = program
+                .aliases
+                .errors("zzAluHostPublishCleanup")
+                .unwrap()
+                .tag();
+            for (index, variant) in variants.iter().enumerate() {
+                c.push_str(&format!("#define PublishError_{variant}(n) ((WideResult){{.error={tag},.variant={},.value=(n),.next_cause={cleanup}}})\n", index + 1));
+            }
+            continue;
+        }
         if !matches!(
             family,
             "zzAluHostRandomError"
@@ -548,7 +609,8 @@ pub fn emit(
         // The shared stdio loops precede the target provider.
         c.insert_str(0, "#define ALU_NETWORK\n");
     }
-    if directory || network || names.contains("FsList") {
+    let managed = names.contains("FsList") || names.contains("FsOpenWrite");
+    if directory || network || managed {
         c.push_str("\n#define ALU_BIND_STDIO\n");
         for service in ["Stdin", "Stdout", "Stderr"] {
             let used = u8::from(names.contains(service));
@@ -576,6 +638,7 @@ pub fn emit(
         ("Resolve", "RESOLVE"),
         ("Spawn", "CHILD"),
         ("FsList", "LIST_DIR"),
+        ("FsOpenWrite", "PUBLISH"),
     ] {
         if names.contains(service) {
             c.push_str(&format!("\n#define ALU_{flag}\n"));
@@ -600,6 +663,12 @@ pub fn emit(
         c.push_str("\n#define ALU_PARALLEL\n");
     }
     c.push_str(include_str!("native.c"));
+    if managed {
+        c.push_str(include_str!("managed.c"));
+    }
+    if names.contains("FsOpenWrite") {
+        c.push_str(include_str!("publish.c"));
+    }
     if names.contains("FsList") {
         c.push_str(include_str!("list.c"));
     }
@@ -843,8 +912,13 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                 let host = visibility.toolchain(&s.operations[0].span);
                 dispatch = Some((*service, *slot));
                 let service = if host { name(&s.name) } else { &s.name };
-                if host && service == "Spawn" {
-                    for (service, method) in [("ChildWait", "wait"), ("SignalSend", "cancel")] {
+                if host {
+                    let scoped = match service {
+                        "Spawn" => &[("ChildWait", "wait"), ("SignalSend", "cancel")][..],
+                        "FsOpenWrite" => PUBLICATION,
+                        _ => &[],
+                    };
+                    for &(service, method) in scoped {
                         result.push(Request {
                             service,
                             method: Some(method),

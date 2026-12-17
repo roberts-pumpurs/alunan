@@ -1,0 +1,30 @@
+use std::fs::publish::{replaceFile, PublishError, PublishCleanup, FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename};
+
+fn main(argv: &[Bytes]) -> Int
+    needs FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename, Stall {
+    if argv.len() < 3 { return 1; }
+    match replaceFile(argv[1], argv[2]) {
+        Ok(_) => 0,
+        Err(PublishError.Destination(_, _)) => 3,
+        Err(PublishError.Create(_, _)) => 4,
+        Err(PublishError.Write(n, cleanup)) => {
+            if n == 0 { return 1; }
+            match move cleanup {
+                PublishCleanup.Clean => 5,
+                PublishCleanup.Temporary => 6,
+                PublishCleanup.FileTemporaryDirectory => 7,
+                _: PublishCleanup => 1,
+            }
+        },
+        Err(PublishError.Sync(_, _)) => 8,
+        Err(PublishError.Close(_, _)) => 9,
+        Err(PublishError.Rename(_, _)) => 10,
+        Err(PublishError.UnknownProgress(_, _)) => 11,
+        Err(PublishError.PublishedClose(_, _)) => 14,
+        Err(PublishError.Published(_, cleanup)) => match move cleanup {
+            PublishCleanup.Clean => 12,
+            PublishCleanup.Directory => 13,
+            _: PublishCleanup => 1,
+        },
+    }
+}

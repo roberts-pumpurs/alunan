@@ -155,6 +155,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0172. Stop a TCP read at the first delimiter](0172-delimited-reads.md)
 * [0173. Supervise one child until it exits](0173-supervised-child.md)
 * [0174. List a granted directory in caller storage](0174-directory-listing.md)
+* [0175. Report whether file replacement took effect](0175-file-publication.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
 * [0157. Share a read deadline across WebSocket fragments](0157-websocket-message-deadlines.md)
 * [0168. Leave room for outbound sockets when accepting a connection](0168-tcp-admission.md)

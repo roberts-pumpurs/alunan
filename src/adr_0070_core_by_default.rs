@@ -195,6 +195,21 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "FsClose",
         ],
     ),
+    (
+        "std::fs::publish",
+        &[
+            "FsOpenWrite",
+            "FsCreate",
+            "FsWrite",
+            "FsSync",
+            "FsClose",
+            "FsRemove",
+            "FsRename",
+            "PublishError",
+            "PublishCleanup",
+            "replaceFile",
+        ],
+    ),
 ];
 pub fn module(path: &str) -> bool {
     LIBRARIES
@@ -234,6 +249,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
     {
         let space = match name {
             "parallel"
+            | "replaceFile"
             | "readDir"
             | "runChild"
             | "serve"
@@ -250,10 +266,12 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::net", "serve") => crate::host::SERVE.into(),
                 ("std::net", "withConnection") => crate::host::CONNECT.into(),
                 ("std::net", "withResolvedConnection") => crate::host::RESOLVED_CONNECT.into(),
+                ("std::fs::publish", "replaceFile") => crate::host::REPLACE_FILE.into(),
                 ("std::fs", "readDir") => crate::host::READ_DIR.into(),
                 ("std::process", "runChild") => crate::host::RUN_CHILD.into(),
                 ("std::thread", "parallel") => crate::host::PARALLEL.into(),
-                ("std::fs", "FsList" | "ListError")
+                ("std::fs::publish", _)
+                | ("std::fs", "FsList" | "ListError")
                 | ("std::io", "Stdout" | "Stderr")
                 | (
                     "std::board::chipA" | "std::net" | "std::thread" | "std::process"

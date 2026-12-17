@@ -28,6 +28,10 @@ for cpu in aarch64 x86_64; do
     "$alu" dump-c --target "$target" tests/library/list.alu > "$dir/list.c"
     compile -include "$PWD/tests/library/list-errors.c" "$dir/list.c" -o "$dir/list-errors"
     "$alu" build --target "$target" tests/library/visit-dir.alu -o "$dir/visit"
+    "$alu" build --target "$target" tests/library/publish.alu -o "$dir/publish"
+    "$alu" dump-c --target "$target" tests/library/publish.alu > "$dir/publish.c"
+    compile -include "$PWD/tests/library/publication-errors.c" "$dir/publish.c" -o "$dir/publication-errors"
+    cp tests/library/publication.py "$dir/"
     cp tests/library/list.py "$dir/"
     cp tests/library/child.py "$dir/"
     cp tests/library/task-output.py "$dir/"
@@ -49,6 +53,7 @@ for cpu in aarch64 x86_64; do
     docker run --rm --platform "linux/$arch" --network none \
         -v "$dir:/checks:ro" python:3.12-slim sh -ec '
             cd /checks
+            python3 publication.py ./publish ./publication-errors
             python3 list.py ./list ./list-errors ./visit
             python3 child.py ./child ./observed ./probe
             ./signed

@@ -221,6 +221,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0172. Delimited reads](adr/0172-delimited-reads.md) | Accepted for macOS, Linux and TCP replay | Bound each upgrade read and preserve the first frame. |
 | [0173. Supervised child](adr/0173-supervised-child.md) | Accepted for macOS and Linux | Run one granted executable and reap it on shutdown. |
 | [0174. Directory listing](adr/0174-directory-listing.md) | Accepted for macOS and Linux | Close the directory before visiting complete names. |
+| [0175. File publication](adr/0175-file-publication.md) | Accepted for macOS and Linux | Distinguish failed replacement, uncertain rename and failed sync after publication. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

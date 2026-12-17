@@ -4613,3 +4613,62 @@ fn directory_listing_keeps_names_whole_and_consumes_each_cursor() {
         "directory enumeration requires readDir",
     );
 }
+
+#[test]
+fn publication_requires_matching_grants_and_reports_commitment() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/publish.alu");
+    write(dir, "publish.alu", source);
+    ok(dir, &["build", "publish.alu", "-o", "publish"]);
+    with_faults(dir, source, include_str!("library/publication-errors.c"));
+    assert!(
+        Command::new("python3")
+            .arg("tests/library/publication.py")
+            .arg(dir.join("publish"))
+            .arg(dir.join("caller"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let report = String::from_utf8(ok(dir, &["explain", "--host", "publish.alu"]).stdout).unwrap();
+    for op in [
+        "FsCreate.reserve",
+        "FsOpenWrite.replace",
+        "FsWrite.populate",
+        "FsSync.syncSibling",
+        "FsClose.release",
+        "FsRename.publish",
+        "FsRemove.removeSibling",
+        "FsSync.syncDirectory",
+    ] {
+        assert!(report.contains(&format!("binding {op} ")), "{report}");
+    }
+    for target in ["wasm32-wasip2", "wasm32-wasip3", "thumbv6m-none-eabi"] {
+        err(
+            dir,
+            &["check", "publish.alu", "--target", target],
+            "has no binding",
+        );
+    }
+    let effects = "FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename, Stall";
+    for effect in effects.split(", ") {
+        let remaining = effects
+            .split(", ")
+            .filter(|name| *name != effect)
+            .collect::<Vec<_>>()
+            .join(", ");
+        write(dir, "publish.alu", &source.replace(effects, &remaining));
+        err(dir, &["check", "publish.alu"], effect);
+    }
+    write(
+        dir,
+        "publish.alu",
+        &source.replace("match replaceFile(", "match FsOpenWrite.replace("),
+    );
+    err(
+        dir,
+        &["check", "publish.alu"],
+        "publication operations require replaceFile",
+    );
+}

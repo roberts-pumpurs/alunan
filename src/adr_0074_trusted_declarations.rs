@@ -35,6 +35,9 @@ const BOARD: &[&str] = &[
 ];
 const INPUTS: &[&str] = &[
     include_str!("adr_0071_host_environments/services.alu"),
+    include_str!("adr_0071_host_environments/managed.c"),
+    include_str!("adr_0071_host_environments/publish.alu"),
+    include_str!("adr_0071_host_environments/publish.c"),
     include_str!("adr_0071_host_environments/list.alu"),
     include_str!("adr_0071_host_environments/list.c"),
     include_str!("adr_0071_host_environments/child.alu"),

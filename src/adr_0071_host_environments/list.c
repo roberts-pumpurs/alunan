@@ -1,13 +1,9 @@
 #include <dirent.h>
 
-// The launcher controls this path and its ancestors throughout the grant.
 static const char *list_root;
 static int list_grant(void) {
-  const char *grant = getenv("ALUNAN_DIR_LIST");
-  if (!grant || strncmp(grant, "managed:/", 9))
-    return 0;
-  list_root = grant + 8;
-  return !list_root[1] || list_root[strlen(list_root) - 1] != '/';
+  list_root = managed_root(getenv("ALUNAN_DIR_LIST"));
+  return list_root != NULL;
 }
 
 static Result FsList_entries(void *ctx, Array dest) {

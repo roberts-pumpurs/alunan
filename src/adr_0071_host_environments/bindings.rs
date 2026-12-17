@@ -51,6 +51,14 @@ const NATIVE: &[Binding] = bindings! {
     NetSend.deadline => NetSend_deadline in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetSend.writeBefore => NetSend_writeBefore in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetSend.write => NetSend_write in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
+    FsOpenWrite.replace => FsOpenWrite_replace in "adr_0071_host_environments/publish.c", "new sibling under ALUNAN_DIR_CREATE";
+    FsCreate.reserve => reserve_sibling in "adr_0071_host_environments/publish.c", "ALUNAN_DIR_CREATE=managed:/absolute/directory";
+    FsWrite.populate => populate_sibling in "adr_0071_host_environments/publish.c", "exclusive sibling";
+    FsSync.syncSibling => sync_publication in "adr_0071_host_environments/publish.c", "exclusive sibling";
+    FsSync.syncDirectory => sync_publication in "adr_0071_host_environments/publish.c", "ALUNAN_DIR_SYNC=managed:/absolute/directory";
+    FsClose.release => close_publication in "adr_0071_host_environments/publish.c", "publication owners";
+    FsRemove.removeSibling => remove_sibling in "adr_0071_host_environments/publish.c", "temporary cleanup and destination replacement";
+    FsRename.publish => publish_sibling in "adr_0071_host_environments/publish.c", "ALUNAN_DIR_RENAME=managed:/absolute/directory";
     FsList.entries => FsList_entries in "adr_0071_host_environments/list.c", "ALUNAN_DIR_LIST=managed:/absolute/directory";
     FsOpenRead.openRead => grant_read in "adr_0071_host_environments/files.c", "ReadDir loan";
     FsOpenAppend.openAppend => grant_append in "adr_0071_host_environments/files.c", "AppendDir loan";
@@ -138,6 +146,9 @@ impl Binding {
             ("LampWrite", _) => "src/library/lamp.alu",
             ("EventsQuery" | "LineConfigure" | "OverrunAck", _) => {
                 "src/adr_0071_host_environments/chip_a.alu"
+            }
+            _ if self.source == "src/adr_0071_host_environments/publish.c" => {
+                "src/adr_0071_host_environments/publish.alu"
             }
             ("FsList", _) => "src/adr_0071_host_environments/list.alu",
             (s, _) if s.starts_with("Fs") => "src/adr_0036_compiler_architecture/lower/append.rs",
