@@ -16,6 +16,8 @@ done
 seed=$(grep '^#  define OPENSSL_RAND_SEED_' "$header")
 echo "$seed"
 [ "$seed" = '#  define OPENSSL_RAND_SEED_GETRANDOM' ]
+pin=$PWD/openssl-3.5.10-darwin64-arm64-cc.sha256
+(cd "$lib" && shasum -a 256 -c "$pin")
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/tls-inspect.XXXXXXXX")
 echo "Inspection files in $work"

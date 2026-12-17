@@ -21,10 +21,12 @@ sdk=$(xcrun --sdk macosx --show-sdk-path)
 env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH="$PATH" SDKROOT="$sdk" CC="$cc" \
     perl Configure darwin64-arm64-cc no-shared no-dso no-autoload-config no-sock \
         no-stdio no-posix-io no-ui-console no-thread-pool --with-rand-seed=getrandom
+epoch=$(stat -f %m VERSION.dat)
 env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH="$PATH" SDKROOT="$sdk" \
-    make -j2 build_libs > ../build.log 2>&1 || {
+    SOURCE_DATE_EPOCH="$epoch" ZERO_AR_DATE=1 make -j2 build_libs > ../build.log 2>&1 || {
     tail -30 ../build.log >&2
     exit 1
 }
 chmod -R a-w .
+shasum -a 256 libssl.a libcrypto.a
 pwd
