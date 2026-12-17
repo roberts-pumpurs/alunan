@@ -358,6 +358,9 @@ of Base64 and the session library from a reviewed lock and receipt.
 The relocated caller runs offline after the index is removed. Publisher
 authentication remains open.
 
+The [byte field package](adr/1105-byte-fields.md) splits and trims borrowed
+bytes. A relocated caller matched 72 Python cases in both engines.
+
 ### Language reference and conformance
 
 [Version 1 of the reference](reference/README.md) covers integer arithmetic,

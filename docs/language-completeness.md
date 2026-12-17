@@ -261,6 +261,7 @@ subset leaves the rest of a proposal open.
 | 1102 | [Ordered byte ranges](adr/1102-ordered-bytes.md) store the latest value for each byte key. | The caller must keep the original bytes, live count and sequence together. |
 | 1103 | [Whole-file reads](adr/1103-file-reader-package.md) return an owned buffer through a locked package. | The caller supplies the allocator and directory grant and handles close failure. |
 | 1104 | [A local package index](adr/1104-local-package-index.md) restores reviewed versions and transitive sources for a locked offline build. | The initial tree and receipt must be trusted. The index cannot authenticate a publisher. |
+| 1105 | The [byte field package](adr/1105-byte-fields.md) returns bounded offsets and borrowed views. It uses the core byte search. | The caller needs a locked dependency and must retain the input. |
 | 1200 | The [language reference](adr/1200-language-reference.md) pairs integer and short-circuit rules with observable cases. | WASI checks types and widths. The execution comparison covers two native-host engines. |
 | 1201 | [Ownership cases](adr/1201-ownership-conformance.md) check moves, loan lifetimes and deferred cleanup. | The native probe observes releases. The interpreter exposes program output and status. |
 | 1202 | [Effect declarations and grants](adr/1202-effect-conformance.md) separate static requirements from runtime authority. | The store runs natively. Missing and unusable grants can both exit 2. |

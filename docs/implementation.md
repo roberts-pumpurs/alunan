@@ -280,6 +280,10 @@ needs one observable result across the service, database and live clients.
 - [x] [Restore two versions from a private index](adr/1104-local-package-index.md).
       Review transitive inputs and grants, then run offline without the index.
 
+- [x] [Extract byte field operations](adr/1105-byte-fields.md).
+      Check the five functions in a locked caller outside the checkout.
+- [ ] Migrate field callers, compare grants and retire the built-in paths.
+
 ## Language reference and conformance
 
 - [x] [Check the first reference cases](adr/1200-language-reference.md).
