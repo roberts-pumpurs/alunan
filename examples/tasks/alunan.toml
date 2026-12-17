@@ -7,5 +7,6 @@ task_cache = { path = "../task-cache" }
 task_command = { path = "../task-command" }
 task_config = { path = "../task-config" }
 task_graph = { path = "../task-graph" }
+task_index = { path = "../task-index" }
 task_inputs = { path = "../task-inputs" }
 task_key = { path = "../task-key" }

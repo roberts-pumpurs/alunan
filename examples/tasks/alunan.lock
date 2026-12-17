@@ -10,6 +10,7 @@ task_cache = "../task-cache"
 task_command = "../task-command"
 task_config = "../task-config"
 task_graph = "../task-graph"
+task_index = "../task-index"
 task_inputs = "../task-inputs"
 task_key = "../task-key"
 
@@ -42,6 +43,14 @@ version = "0.1.0"
 source = "../task-graph"
 
 [package.dependencies]
+
+[[package]]
+name = "task_index"
+version = "0.1.0"
+source = "../task-index"
+
+[package.dependencies]
+task_config = "../task-config"
 
 [[package]]
 name = "task_inputs"
