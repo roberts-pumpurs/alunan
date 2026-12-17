@@ -2,7 +2,7 @@ use core::bytes::{equal, find};
 
 pub enum Glob { Match, Miss, Unsupported }
 
-fn supported(pattern: Bytes) -> Bool {
+pub fn supportedGlob(pattern: Bytes) -> Bool {
     if pattern.len() == 0 || pattern[pattern.len() - 1] == b'/' { return false; }
     let mut i = 0;
     while i < pattern.len() {
@@ -56,7 +56,7 @@ fn componentEnd(data: Bytes, start: { n: usize | n < data.len() })
 }
 
 pub fn glob(path: Bytes, pattern: Bytes) -> Glob {
-    if !supported(pattern) { return Glob.Unsupported; }
+    if !supportedGlob(pattern) { return Glob.Unsupported; }
     let slash = find(pattern, b'/');
     let mut retry = if slash == pattern.len() { basenameStart(path) } else { 0 };
     let first = if slash == 0 { 1 } else { 0 };
