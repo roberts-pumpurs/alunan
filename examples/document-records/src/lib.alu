@@ -1,5 +1,9 @@
 mod strings;
 mod json;
+mod csv;
+mod export;
 
 pub use crate::json::{Step, nextIssue};
 pub use crate::strings::{DecodeError, Problem};
+pub use crate::csv::{CsvError, csvRow};
+pub use crate::export::openIssuesCsv;

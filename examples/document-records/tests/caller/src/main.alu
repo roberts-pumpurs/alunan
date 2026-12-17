@@ -1,0 +1,19 @@
+use caller::{ReportError, report};
+use core::fmt::formatInto;
+use std::io::{Stdin, Stdout, Stderr, writeAll};
+
+fn main() -> Int needs Stdin, Stdout, Stderr, Stall {
+    let mut csv = [0u8; 16384];
+    match report(&mut csv) {
+        Ok(n) => match writeAll(&csv[0..n]) { Ok(_) => 0, Err(_) => 2, },
+        Err(ReportError.At(offset)) => {
+            let mut digits = [0u8; 20];
+            let Ok(n) = formatInto(offset, &mut digits) else { return 2; };
+            discard Stderr.write(b"error at byte ");
+            discard Stderr.line(&digits[0..n]);
+            2
+        },
+        Err(ReportError.Read) => { discard Stderr.line(b"cannot read body"); 2 },
+        Err(ReportError.Full) => { discard Stderr.line(b"CSV buffer full"); 2 },
+    }
+}

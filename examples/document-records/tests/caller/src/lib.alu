@@ -1,0 +1,24 @@
+use document_records::{CsvError, DecodeError, openIssuesCsv};
+use std::io::Stdin;
+
+pub enum ReportError { At(usize), Read, Full }
+
+pub fn report(csv: &mut [u8]) -> Result<{ n: usize | n <= csv.len() }, ReportError> needs Stdin, Stall {
+    let mut body = [0u8; 16385];
+    let mut size = 0;
+    while size < body.len() {
+        let end = if body.len() - size > 31 { size + 31 } else { body.len() };
+        let Ok(n) = Stdin.read(&mut body[size..end]) else { return Err(ReportError.Read); };
+        if n == 0 { break; }
+        size += n;
+    }
+    if size > 16384 { return Err(ReportError.At(16384)); }
+    let mut title = [0u8; 1024];
+    match openIssuesCsv(&body[0..size], &mut title, &mut csv) {
+        Ok(n) => Ok(n),
+        Err(_: CsvError) => Err(ReportError.Full),
+        Err(e: DecodeError) => match move e {
+            DecodeError.At(offset, _) => Err(ReportError.At(offset)),
+        },
+    }
+}
