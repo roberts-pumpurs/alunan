@@ -38,7 +38,7 @@ private def event (_ : Snapshot) (frame : Frame) (s : Snapshot) : Event :=
 
 private def ascii (s : String) : List Nat := s.toList.map Char.toNat
 
--- Fixed masks make the fixture reproducible. These bytes never reach a network.
+-- Fixed masks for short test frames on the replay stream and loopback.
 private def masked (header : Nat) (payload : List Nat) : List Nat :=
   let mask := [37, 83, 91, 17]
   [header, 128 + payload.length] ++ mask ++ payload.zipWith (· ^^^ ·) mask
@@ -60,15 +60,25 @@ private def session : StreamPlan := {
   schedules := [⟨4096, 4096⟩, ⟨2, 3⟩, ⟨1, 1⟩]
 }
 
-private def wire (_ : Snapshot) (frame : Frame) (s : Snapshot) : Exchange :=
+def exchange (prefixBytes chunk : List Nat) (frame : Frame) (s : Snapshot) : Exchange :=
   match frame with
-  | .StartText => ⟨masked 1 [97], [], [⟨.cancelRead, 1, goingAway⟩]⟩
-  | .StartBinary => ⟨masked 2 [97], [], [⟨.cancelRead, 1, goingAway⟩]⟩
-  | .Ping => ⟨masked 137 [63], [138, 1, 63], [⟨.cancelWrite, 1, []⟩]⟩
-  | .Continue => ⟨masked 0 [], [], [⟨.timeoutRead, 3, []⟩, ⟨.eof, 2, []⟩]⟩
-  | .Finish => ⟨masked 128 [98], [if s.delivered == .Text then 129 else 130, 2, 97, 98],
-    [⟨.cancelRead, 6, goingAway⟩, ⟨.cancelWrite, 3, []⟩, ⟨.timeoutWrite, 3, []⟩,
-      ⟨.writeZero, 3, []⟩]⟩
+  | .StartText => ⟨masked 1 chunk, [], [⟨.cancelRead, 1, goingAway⟩]⟩
+  | .StartBinary => ⟨masked 2 chunk, [], [⟨.cancelRead, 1, goingAway⟩]⟩
+  | .Ping => ⟨masked 137 chunk, [138, chunk.length] ++ chunk, [⟨.cancelWrite, 1, []⟩]⟩
+  | .Continue => ⟨masked 0 chunk, [], [⟨.timeoutRead, 3, []⟩, ⟨.eof, 2, []⟩]⟩
+  | .Finish =>
+    let data := prefixBytes ++ chunk
+    ⟨masked 128 chunk, [if s.delivered == .Text then 129 else 130, data.length] ++ data,
+      [⟨.cancelRead, 6, goingAway⟩, ⟨.cancelWrite, 3, []⟩, ⟨.timeoutWrite, 3, []⟩,
+       ⟨.writeZero, 3, []⟩]⟩
+
+private def wire (_ : Snapshot) (frame : Frame) (s : Snapshot) : Exchange :=
+  let chunk := match frame with
+    | .StartText | .StartBinary => [97]
+    | .Ping => [63]
+    | .Continue => []
+    | .Finish => [98]
+  exchange [97] chunk frame s
 
 private def scenario (th : Config) : Case Snapshot Frame th := {
   spec := ``Fragments.sameType
@@ -121,12 +131,22 @@ private theorem preserve {s t : Snapshot} (frame : Frame)
     subst t
     simp_all [consistent]
 
+-- Session.readPhase starts fresh after delivery. A pending message keeps its state.
+def ready (s : Snapshot) : Snapshot :=
+  if s.delivered == .Idle then s else interleaved.initial
+
+private theorem readyConsistent {s : Snapshot} (ok : consistent s) : consistent (ready s) := by
+  unfold ready
+  split
+  · exact ok
+  · exact ⟨Or.inl rfl, Or.inl rfl⟩
+
 -- Index by connection identity. A reuse of a socket number is a new identity.
 inductive Sessions : (Nat → Snapshot) → Prop where
   | start : Sessions (fun _ => interleaved.initial)
   | advance {before : Nat → Snapshot} {after : Snapshot} (id : Nat) (frame : Frame)
       (history : Sessions before)
-      (step : interleaved.reference (before id) frame = some after) :
+      (step : interleaved.reference (ready (before id)) frame = some after) :
       Sessions (fun i => if i = id then after else before i)
 
 private theorem allConsistent {sessions : Nat → Snapshot}
@@ -137,7 +157,7 @@ private theorem allConsistent {sessions : Nat → Snapshot}
     intro i
     dsimp only
     split
-    · exact preserve frame (ih id) step
+    · exact preserve frame (readyConsistent (ih id)) step
     · exact ih i
 
 theorem sameTypeAcrossSessions {sessions : Nat → Snapshot}
@@ -145,17 +165,34 @@ theorem sameTypeAcrossSessions {sessions : Nat → Snapshot}
     Fragments.sameType (⟨false⟩ : Config) (sessions id) :=
   (allConsistent history id).2
 
+theorem finishEcho {sessions : Nat → Snapshot} (history : Sessions sessions)
+    (id : Nat) {after : Snapshot} (data chunk : List Nat)
+    (step : interleaved.reference (ready (sessions id)) .Finish = some after) :
+    after.active = .Idle ∧ after.delivered ≠ .Idle ∧
+    (exchange data chunk .Finish after).output =
+      [if (sessions id).expected == .Text then 0x81 else 0x82, (data ++ chunk).length] ++
+        (data ++ chunk) := by
+  have ok := (allConsistent history id).1
+  change nextState ⟨false⟩ (ready (sessions id)) .Finish = some after at step
+  unfold ready at step
+  split at step
+  · simp [nextState, guard] at step
+    split at step <;> simp [failure] at step
+    subst after
+    refine ⟨rfl, ?_, ?_⟩
+    · change (sessions id).active ≠ .Idle
+      grind
+    · simp_all [exchange]
+  · contradiction
+
 theorem finishOpcode {sessions : Nat → Snapshot} (history : Sessions sessions)
     (id : Nat) {after : Snapshot}
-    (step : interleaved.reference (sessions id) .Finish = some after) :
+    (step : interleaved.reference (ready (sessions id)) .Finish = some after) :
     (interleaved.stream.bind fun (_, encode) =>
-      (encode (sessions id) .Finish after).output.head?) =
+      (encode (ready (sessions id)) .Finish after).output.head?) =
       some (if (sessions id).expected == .Text then 0x81 else 0x82) := by
-  change (wire (sessions id) .Finish after).output.head? = _
-  have ok := (allConsistent history id).1
-  change nextState ⟨false⟩ (sessions id) .Finish = some after at step
-  simp [nextState, guard] at step
-  split at step <;> simp [failure] at step
-  subst after
-  simp_all [wire]
+  change (exchange [97] [98] .Finish after).output.head? = _
+  rw [(finishEcho history id [97] [98] step).2.2]
+  rfl
+
 end FragmentCases

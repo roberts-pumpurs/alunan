@@ -36,9 +36,15 @@ structure Progress where
   used : Nat
   validated : Nat
 
-def represents (p : Progress) (s : Snapshot) : Bool :=
-  p.active == tag s.active && p.used == (if s.active == .Idle then 0 else 1) &&
-  p.validated == (if s.active == .Text then 1 else 0)
+structure Message where
+  state : Snapshot
+  data : List Nat
+
+def emptyMessage : Message := ⟨interleaved.initial, []⟩
+
+def represents (p : Progress) (m : Message) : Bool :=
+  p.active == tag m.state.active && p.used == m.data.length &&
+  p.validated == (if m.state.active == .Text then m.data.length else 0)
 
 structure Sample where
   actor : Nat
@@ -48,16 +54,24 @@ structure Sample where
   output : List Nat
   entry : Progress
   result : Progress
+  chunk : List Nat
 
-def matchesStep (before after : Snapshot) (s : Sample) : Bool :=
-  match interleaved.stream with
-  | none => false
-  | some (_, encode) =>
-    let bytes := encode before s.frame after
+def Sample.update (s : Sample) (before : Message) (next : Snapshot) : Message :=
+  ⟨next, match s.frame with
+    | .StartText | .StartBinary => s.chunk
+    | .Continue => before.data ++ s.chunk
+    | .Ping => before.data
+    | .Finish => []⟩
+
+def matchesStep (before : Message) (next : Snapshot) (s : Sample) : Bool :=
+  let bytes := exchange before.data s.chunk s.frame next
+  -- One mask cycle per fragment, short replies and complete ASCII characters.
+  s.chunk.length ≤ 4 && s.chunk.all (· < 128) &&
+    (s.frame == .Ping || before.data.length + s.chunk.length ≤ 125) &&
     bytes.input == s.input && bytes.output == s.output &&
-      represents s.entry before && represents s.result after
+    represents s.entry before && represents s.result (s.update before next)
 
-abbrev Pool := Nat → Snapshot
+abbrev Pool := Nat → Message
 
 inductive Action where
   | admit (b : Binding)
@@ -69,7 +83,7 @@ structure State where
   seen : List Nat
   pool : Pool
 
-def initial : State := ⟨[], [], fun _ => interleaved.initial⟩
+def initial : State := ⟨[], [], fun _ => emptyMessage⟩
 
 def Sample.destination (s : Sample) : Option Nat :=
   if s.output.isEmpty then none else some s.actor
@@ -81,9 +95,9 @@ def step (p : State) : Action → Option State
     else none
   | .frame s recipient => do
     guard (s.storage ∈ p.live ∧ s.actor = s.storage.admission ∧ recipient = s.destination)
-    let next ← interleaved.reference (p.pool s.actor) s.frame
+    let next ← interleaved.reference (ready (p.pool s.actor).state) s.frame
     guard (matchesStep (p.pool s.actor) next s)
-    return {p with pool := fun i => if i = s.actor then next else p.pool i}
+    return {p with pool := fun i => if i = s.actor then s.update (p.pool s.actor) next else p.pool i}
   | .retire b =>
     if b ∈ p.live then
       some {p with live := p.live.filter (·.admission != b.admission)}
@@ -94,15 +108,15 @@ def replay (p : State) (xs : List Action) := xs.foldlM step p
 structure Invariant (p : State) : Prop where
   storage : ∀ b ∈ p.live, b.valid ∧ b.admission ∈ p.seen
   apart : p.live.Pairwise fun b a => separate b a
-  fresh : ∀ i ∉ p.seen, p.pool i = interleaved.initial
-  history : Sessions p.pool
+  fresh : ∀ i ∉ p.seen, p.pool i = emptyMessage
+  history : Sessions (fun i => (p.pool i).state)
 
 theorem frameStep {p q : State} {s : Sample} {recipient}
     (ok : step p (.frame s recipient) = some q) :
     s.storage ∈ p.live ∧ s.actor = s.storage.admission ∧ recipient = s.destination ∧
-    ∃ next, interleaved.reference (p.pool s.actor) s.frame = some next ∧
+    ∃ next, interleaved.reference (ready (p.pool s.actor).state) s.frame = some next ∧
       matchesStep (p.pool s.actor) next s ∧
-      q = {p with pool := fun i => if i = s.actor then next else p.pool i} := by
+      q = {p with pool := fun i => if i = s.actor then s.update (p.pool s.actor) next else p.pool i} := by
   simp [step, guard] at ok
   split at ok
   · next bound =>
@@ -135,12 +149,14 @@ theorem Invariant.preserve {p q : State} {e : Action} (inv : Invariant p)
       inv.apart.filter _, inv.fresh, inv.history⟩
   | frame s recipient =>
     obtain ⟨mem, actor, _, next, ref, _, rfl⟩ := frameStep ok
-    refine ⟨inv.storage, inv.apart, ?_, .advance _ _ inv.history ref⟩
-    intro i unseen
-    have other : i ≠ s.actor := by
-      intro eq
-      exact unseen (by rw [eq, actor]; exact (inv.storage _ mem).2)
-    exact (ite_eq_right other).trans (inv.fresh i unseen)
+    refine ⟨inv.storage, inv.apart, ?_, ?_⟩
+    · intro i unseen
+      have other : i ≠ s.actor := by
+        intro eq
+        exact unseen (by rw [eq, actor]; exact (inv.storage _ mem).2)
+      exact (ite_eq_right other).trans (inv.fresh i unseen)
+    · simp only [apply_ite Message.state, Sample.update]
+      exact .advance _ _ inv.history ref
 
 theorem checked {p q : State} {xs : List Action} (inv : Invariant p)
     (run : replay p xs = some q) : Invariant q := by
@@ -258,29 +274,64 @@ theorem disjoint {p : State} (inv : Invariant p) {a b : Binding}
 
 theorem admission {p q : State} {b : Binding} (inv : Invariant p)
     (ok : step p (.admit b) = some q) :
-    b.admission ∉ p.seen ∧ p.pool b.admission = interleaved.initial ∧ q.pool = p.pool := by
+    b.admission ∉ p.seen ∧ p.pool b.admission = emptyMessage ∧ q.pool = p.pool := by
   simp [step] at ok
   obtain ⟨⟨fresh, _⟩, rfl⟩ := ok
   exact ⟨fresh, inv.fresh _ fresh, rfl⟩
 
+theorem inMessage {p q : State} {s : Sample} {recipient}
+    (ok : step p (.frame s recipient) = some q)
+    (middle : s.frame = .Continue ∨ s.frame = .Ping) :
+    (q.pool s.actor).state.expected = (p.pool s.actor).state.expected ∧
+    (q.pool s.actor).data = (p.pool s.actor).data ++
+      (if s.frame = .Continue then s.chunk else []) := by
+  obtain ⟨_, _, _, next, ref, _, rfl⟩ := frameStep ok
+  unfold ready at ref
+  rcases middle with h | h <;> rw [h] at ref <;> split at ref
+  all_goals first | contradiction | simp [Sample.update, h]; exact rememberFirst _ ref
+
 theorem finish {p q : State} {s : Sample} {recipient} (inv : Invariant p)
     (ok : step p (.frame s recipient) = some q) (last : s.frame = .Finish) :
+    let data := (p.pool s.actor).data ++ s.chunk
     recipient = some s.actor ∧
-    s.output.head? = some (if (p.pool s.actor).expected == .Text then 0x81 else 0x82) := by
-  obtain ⟨_, _, dest, next, ref, bytes, _⟩ := frameStep ok
+    s.output = [if (p.pool s.actor).state.expected == .Text then 0x81 else 0x82,
+      data.length] ++ data ∧
+    q.live = p.live ∧ q.seen = p.seen ∧
+    (q.pool s.actor).data = [] ∧ ready (q.pool s.actor).state = interleaved.initial := by
+  obtain ⟨_, _, dest, next, ref, bytes, rfl⟩ := frameStep ok
   rw [last] at ref
-  have sent := finishOpcode inv.history s.actor ref
-  cases h : interleaved.stream with
-  | none => simp [h] at sent
-  | some stream =>
-    simp [matchesStep, h, last] at bytes
-    simp [h] at sent
-    rw [bytes.1.1.2] at sent
-    refine ⟨?_, by simpa using sent⟩
-    rw [dest, Sample.destination]
-    cases he : s.output
-    · simp [he] at sent
-    · rfl
+  obtain ⟨_, delivered, echo⟩ := finishEcho inv.history s.actor (p.pool s.actor).data s.chunk ref
+  simp only [matchesStep, Bool.and_eq_true, beq_iff_eq, last] at bytes
+  have sent := bytes.1.1.2.symm.trans echo
+  exact ⟨by simp [dest, Sample.destination, sent], sent, rfl, rfl,
+    by simp [Sample.update, last], by simp [Sample.update, ready, delivered]⟩
+
+theorem nextMessage {p q r t : State} {a b : Sample} {first second} {xs : List Action}
+    (inv : Invariant p) (done : step p (.frame a first) = some q) (last : a.frame = .Finish)
+    (between : replay q xs = some r) (other : ∀ e ∈ xs, ¬ e.affects a.actor)
+    (start : step r (.frame b second) = some t) (same : b.actor = a.actor) :
+    b.storage = a.storage ∧ (t.pool b.actor).data = b.chunk ∧
+    ((b.frame = .StartText ∧ (t.pool b.actor).state.expected = .Text) ∨
+     (b.frame = .StartBinary ∧ (t.pool b.actor).state.expected = .Binary)) := by
+  obtain ⟨live, actor, _⟩ := frameStep done
+  obtain ⟨_, _, kept, _, _, fresh⟩ := finish inv done last
+  obtain ⟨still, unchanged⟩ := untouched between (kept.symm ▸ live : a.storage ∈ q.live)
+    (by rw [← actor]; exact other)
+  rw [← actor] at unchanged
+  obtain ⟨here, id, _, next, ref, _, rfl⟩ := frameStep start
+  have bound : b.storage = a.storage := by
+    by_contra diff
+    exact (disjoint (checked (inv.preserve done) between) here still diff).1
+      (id.symm.trans (same.trans actor))
+  rw [same, unchanged, fresh] at ref
+  cases h : b.frame <;> rw [h] at ref
+  · have eq := Option.some.inj ref
+    subst next
+    exact ⟨bound, by simp [Sample.update, h], Or.inl ⟨rfl, by simp; rfl⟩⟩
+  · have eq := Option.some.inj ref
+    subst next
+    exact ⟨bound, by simp [Sample.update, h], Or.inr ⟨rfl, by simp; rfl⟩⟩
+  all_goals contradiction
 
 -- The two original native schedules use the same event replay.
 def reads (samples : List Sample) : List Action :=
@@ -290,19 +341,19 @@ def openPair (a b : Binding) (samples : List Sample) : List Action :=
   [.admit a] ++ reads (samples.take 1) ++ [.admit b] ++ reads (samples.drop 1)
 
 def complete (q : State) (a b : Binding) : Bool :=
-  (q.pool a.admission).delivered != .Idle && (q.pool b.admission).delivered != .Idle
+  (q.pool a.admission).state.delivered != .Idle && (q.pool b.admission).state.delivered != .Idle
 
 def Delivered (q : State) (a b : Binding) : Prop :=
   ∀ i, i = a.admission ∨ i = b.admission →
-    (q.pool i).delivered = (q.pool i).expected ∧ (q.pool i).delivered ≠ .Idle
+    (q.pool i).state.delivered = (q.pool i).state.expected ∧ (q.pool i).state.delivered ≠ .Idle
 
 theorem delivered {q : State} {a b : Binding} (inv : Invariant q)
     (done : complete q a b) : Delivered q a b := by
   intro i hi
   have same := sameTypeAcrossSessions inv.history i
-  change (q.pool i).delivered = .Idle ∨ (q.pool i).delivered = (q.pool i).expected at same
+  change (q.pool i).state.delivered = .Idle ∨ (q.pool i).state.delivered = (q.pool i).state.expected at same
   simp [complete] at done
-  have sent : (q.pool i).delivered ≠ .Idle := by rcases hi with rfl | rfl <;> simp_all
+  have sent : (q.pool i).state.delivered ≠ .Idle := by rcases hi with rfl | rfl <;> simp_all
   exact ⟨same.resolve_left sent, sent⟩
 
 def accepts (a b : Binding) (samples : List Sample) : Bool :=
@@ -328,15 +379,15 @@ instance (a b c : Binding) : Decidable (replaces a b c) := by unfold replaces; i
 def reuse (a b c : Binding) (earlier later : List Sample) : Bool :=
   decide (replaces a b c) && match replay initial (openPair a b earlier) with
     | none => false
-    | some p => pending (p.pool a.admission) && pending (p.pool b.admission) &&
+    | some p => pending (p.pool a.admission).state && pending (p.pool b.admission).state &&
       match replay p (.retire a :: .admit c :: reads later) with
       | none => false
       | some q => complete q c b
 
 def Reused (a b c : Binding) (earlier later : List Sample) : Prop :=
   replaces a b c ∧ ∃ p q, replay initial (openPair a b earlier) = some p ∧
-    pending (p.pool a.admission) ∧ pending (p.pool b.admission) ∧
-    p.pool c.admission = interleaved.initial ∧
+    pending (p.pool a.admission).state ∧ pending (p.pool b.admission).state ∧
+    p.pool c.admission = emptyMessage ∧
     replay p (.retire a :: .admit c :: reads later) = some q ∧
     q.pool a.admission = p.pool a.admission ∧ Invariant q ∧ Delivered q c b
 

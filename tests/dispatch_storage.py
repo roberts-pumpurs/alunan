@@ -18,6 +18,7 @@ from dispatch import (
     instrument,
     observations,
     once,
+    sample_term,
     trace,
 )
 
@@ -44,16 +45,28 @@ def observe_storage(source):
     )
 
 
-def misroute(source):
-    # Send the four bytes of the binary echo to the first peer instead.
+def mutate_echo(source, change):
+    # Save the binary echo and alter only the following text echo on that socket.
     return once(
         source,
         "ssize_t n = send(s->fd, bytes.data, request, 0);",
-        """static int first, redirect;
-    if (observed_id[current_task - tasks] == 0) first = s->fd;
-    if (bytes.data[0] == 130) redirect = 4;
-    ssize_t n = send(redirect ? first : s->fd, bytes.data, request, 0);
-    if (redirect && n > 0) redirect -= n;""",
+        """static int first, opcode;
+    static uint8_t previous[5];
+    int fd = s->fd;
+    const uint8_t *data = bytes.data;
+    size_t index = current_task - tasks, offset = sent[index];
+    if (observed_id[index] == 0) first = fd;
+    if (observed_id[index] == 3) {
+      if (!offset) opcode = data[0];
+      if (opcode == 130 || opcode == 129) {
+        if (offset + request > sizeof previous) abort();
+        if (opcode == 130) memcpy(previous + offset, data, request);
+        else { """
+        + change
+        + """ }
+      }
+    }
+    ssize_t n = send(fd, data, request, 0);""",
     )
 
 
@@ -70,12 +83,10 @@ def run(work, name, source):
     observed = accounting(log)
     bindings = {}
     definitions = []
-    for i, (actor, place, frame, wire, out, entry, result, _) in enumerate(records):
+    for i, record in enumerate(records):
+        actor, place = record[:2]
         bindings.setdefault(actor, place)
-        definitions.append(
-            f"def s{i} : Sample := ⟨{actor}, {fields(place)}, .{frame}, "
-            f"{wire}, {out}, {fields(entry)}, {fields(result)}⟩"
-        )
+        definitions.append(f"def s{i} : Sample := {sample_term(*record[:-1])}")
     for actor, place in bindings.items():
         definitions.append(f"def b{actor} : Binding := {fields(place)}")
 
@@ -99,7 +110,12 @@ def run(work, name, source):
         + "]"
     )
     definitions.append(history("native", observed))
-    return "\n".join(definitions), records
+    counters = [
+        (kind, value)
+        for kind, _, _, value, *_ in observed[-1]
+        if kind in ("reserve", "retire", "rollback")
+    ]
+    return "\n".join(definitions), records, (observed[:2], counters)
 
 
 def check(work):
@@ -110,9 +126,17 @@ def check(work):
     )
     code = atomics(compile_ir(work, native_compiler(), raw))
     source = observe_storage(instrument(raw))
-    good, records = run(work, "server", source)
-    bad, wrong = run(work, "wrong", misroute(source))
-    assert records[5][-1] == 3 and wrong[5][-1] == 0
+    good, records, counts = run(work, "server", source)
+    stale, repeated, stale_counts = run(
+        work, "stale", mutate_echo(source, "data = previous + offset;")
+    )
+    bad, wrong, wrong_counts = run(work, "wrong", mutate_echo(source, "fd = first;"))
+    assert counts == stale_counts == wrong_counts
+    assert records[5][1] == records[6][1] == records[10][1]
+    assert records[5][4] == list(b"\x82\x03abc")
+    assert records[10][4] == list(b"\x81\x03new")
+    assert records[10][-1] == repeated[10][-1] == 3 and wrong[10][-1] == 0
+    assert repeated[10][4] == repeated[5][4] == records[5][4]
     assert [r[4] for r in records] == [r[4] for r in wrong]
     (work / "ObservedStorage.lean").write_text(f"""import Storage
 open Dispatch Scheduler
@@ -131,7 +155,7 @@ def overlap := {{b0 with admission := b2.admission, slot := b2.slot, fd := b2.fd
 example : overlap.valid ∧ runs [.admit b0, .admit b1, .admit overlap] = false := by decide +kernel
 
 example : (replay initial (actions.take 6)).map (fun p =>
-    p.live.length == 3 && p.live.all (fun b => FragmentCases.pending (p.pool b.admission))) =
+    p.live.length == 3 && p.live.all (fun b => FragmentCases.pending (p.pool b.admission).state)) =
     some true := by decide +kernel
 
 -- Exercise a changed descriptor even on hosts that immediately reuse the old number.
@@ -147,19 +171,39 @@ example : runs (actions.take 7 ++ [.admit b1]) = false := by decide +kernel
 example : runs (reusedSlot ++ [.retire b1]) = false := by decide +kernel
 example : Storage.accepts native (log.drop 1) actions = false := by decide +kernel
 example : Storage.accepts native log.dropLast actions = false := by decide +kernel
+
+-- Keep the second header or payload while replaying the other part of the first echo.
+def stalePayload := s10.output.take 2 ++ s5.output.drop 2
+def staleOpcode := s5.output.take 1 ++ s10.output.drop 1
+def second (s : Sample) := Storage.accepts native log (actions.set 15 (.frame s (some 3)))
+example : second {{s10 with output := stalePayload}} = false := by decide +kernel
+example : second {{s10 with output := staleOpcode}} = false := by decide +kernel
+example : second s5 = false := by decide +kernel
+example : runs (actions.take 11 ++ [.frame s5 (some 3)]) = false := by decide +kernel
 end Live
+
+namespace Stale
+{stale}
+example : Storage.accepts native log actions = false ∧
+          Storage.accepts native log (actions.set 15
+            (.frame {{s10 with output := Live.s10.output}} (some 3))) = true :=
+  by decide +kernel
+end Stale
 
 namespace Wrong
 {bad}
 example : Storage.accepts native log actions = false ∧
-          Storage.accepts native log (actions.set 10 (.frame s5 (some 3))) = true :=
+          Storage.accepts native log (actions.set 15 (.frame s10 (some 3))) = true :=
   by decide +kernel
 end Wrong
 
 #print axioms Dispatch.disjoint
 #print axioms Dispatch.admission
 #print axioms Dispatch.frameStep
+#print axioms FragmentCases.finishOpcode
+#print axioms Dispatch.inMessage
 #print axioms Dispatch.finish
+#print axioms Dispatch.nextMessage
 #print axioms Dispatch.untouched
 #print axioms Dispatch.retirement
 #print axioms Dispatch.staysRetired
@@ -176,10 +220,13 @@ def main(work):
     )
     result = observations(work, env, "ObservedStorage.lean")
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 8
+    assert len(audits) == 11
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
-    print("Checked three live peers, reuse, storage bounds and per-peer output.")
+    print(
+        "Checked live storage, slot reuse and consecutive binary and text echoes. "
+        "Rejected stale bytes, opcode, frame and wrong recipient."
+    )
 
 
 if __name__ == "__main__":

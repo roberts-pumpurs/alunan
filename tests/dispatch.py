@@ -255,6 +255,7 @@ def accounting(log, *, failed=False, parallel=False):
 
 def masked(header, data):
     mask = bytes([37, 83, 91, 17])
+    assert len(data) <= len(mask)
     return (
         bytes([header, 128 + len(data)])
         + mask
@@ -353,6 +354,7 @@ def trace(binary, source, reuse=False, parallel=False, admission=None, storage=N
                 list(output),
                 row[9:12],
                 row[12:15],
+                list(data),
             )
             if storage is not None:
                 record += (recipient if size else None,)
@@ -377,7 +379,13 @@ def trace(binary, source, reuse=False, parallel=False, admission=None, storage=N
                 assert bindings[3][1:3] == bindings[1][1:3]
                 dispatch(3, "StartBinary", 2, b"a")
                 dispatch(2, "Ping", 137, b"?")
-                for actor in (3, 0, 2):
+                dispatch(3, "Finish", 128, b"bc")
+                dispatch(3, "StartText", 1, b"n")
+                dispatch(2, "Continue", 0, b"!")
+                dispatch(3, "Ping", 137, b"?")
+                dispatch(3, "Continue", 0, b"e")
+                dispatch(3, "Finish", 128, b"w")
+                for actor in (0, 2):
                     dispatch(actor, "Finish", 128, b"b")
                 retire(3)
                 retire(0)
@@ -411,11 +419,15 @@ def fields(values):
     return "⟨" + ", ".join(map(str, values)) + "⟩"
 
 
-def samples(records):
-    rows = ",\n".join(
-        f"  ⟨{i}, {fields(place)}, .{frame}, {wire}, {out}, {fields(entry)}, {fields(result)}⟩"
-        for i, place, frame, wire, out, entry, result in records
+def sample_term(actor, place, frame, wire, out, entry, result, chunk):
+    return (
+        f"⟨{actor}, {fields(place)}, .{frame}, {wire}, {out}, "
+        f"{fields(entry)}, {fields(result)}, {chunk}⟩"
     )
+
+
+def samples(records):
+    rows = ",\n".join(f"  {sample_term(*row)}" for row in records)
     return f"[\n{rows}]"
 
 
