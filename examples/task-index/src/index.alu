@@ -1,0 +1,140 @@
+use alloc::*;
+use core::bytes::equal;
+use task_config::{ConfigError, Problem as ConfigProblem, item, task};
+
+pub struct Node implements Copy {
+    pub start: usize,
+    pub end: usize,
+    pub depsStart: usize,
+    pub depsEnd: usize,
+}
+
+pub struct Edge implements Copy { pub target: usize, pub at: usize }
+pub struct Range implements Copy { pub first: usize, pub limit: usize }
+
+pub enum Problem { Missing, Duplicate, Cycle }
+pub enum GraphError { At(usize, Problem) }
+pub enum Capacity { TooManyTasks }
+
+enum Order { Before, Equal, After }
+
+fn compare(a: Bytes, b: Bytes) -> Order {
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        if a[i] < b[i] { return Order.Before; }
+        if a[i] > b[i] { return Order.After; }
+        i += 1;
+    }
+    if i < a.len() { return Order.After; }
+    if i < b.len() { return Order.Before; }
+    Order.Equal
+}
+
+enum Vacant { At(usize) }
+
+fn lookup(data: Bytes, nodes: &[Node], order: Bytes, name: Bytes)
+    -> Result<{ id: usize | id < nodes.len() }, ConfigError | Vacant> {
+    let mut first = 0;
+    let mut limit = order.len();
+    while first < limit {
+        let mid = first + (limit - first) / 2;
+        let id = widenUsize(order[mid]);
+        if id >= nodes.len() { return Err(ConfigError.At(0, ConfigProblem.Syntax)); }
+        let node = nodes[id];
+        if node.start > node.end || node.end > data.len() { return Err(ConfigError.At(node.start, ConfigProblem.Syntax)); }
+        match compare(name, &data[node.start..node.end]) {
+            Order.Before => { limit = mid; },
+            Order.Equal => { return Ok(id); },
+            Order.After => { first = mid + 1; },
+        };
+    }
+    Err(Vacant.At(first))
+}
+
+fn insert<A>(data: Bytes, at: usize, nodes: &mut Sequence<Node, A>, order: &mut [u8], alloc: &mut Allocator<A>)
+    -> Result<usize, ConfigError | OutOfMemory> needs Alloc<A>, Free<A> {
+    let current = task(data, at)?;
+    let { next, name, deps, ..rest } = move current;
+    let start = name.start;
+    let end = name.end;
+    if start > end || end > data.len() { return Err(ConfigError.At(at, ConfigProblem.Syntax)); }
+    let key = &data[start..end];
+    let prior = nodes.items();
+    let id = prior.len();
+    if id < order.len() {
+        let slot = match lookup(data, prior, &order[0..id], key) {
+            Ok(_) => { return Err(ConfigError.At(at, ConfigProblem.DuplicateTask)); },
+            Err(Vacant.At(i)) => i,
+            Err(e: ConfigError) => { return Err(move e); },
+        };
+        let mut i = id;
+        while i > slot {
+            order[i] = order[i - 1];
+            i -= 1;
+        }
+        order[i] = lowByte(id);
+    } else {
+        // Config errors take precedence over the task limit.
+        let mut i = 0;
+        while i < prior.len() {
+            let node = prior[i];
+            if node.start > node.end || node.end > data.len() { return Err(ConfigError.At(at, ConfigProblem.Syntax)); }
+            if equal(&data[node.start..node.end], key) {
+                return Err(ConfigError.At(at, ConfigProblem.DuplicateTask));
+            }
+            i += 1;
+        }
+    }
+    appendGrowing(nodes, Node { start, end, depsStart: deps.start, depsEnd: deps.end }, alloc)?;
+    Ok(next)
+}
+
+pub fn build<A>(
+    data: Bytes, nodes: &mut Sequence<Node, A>, ranges: &mut Sequence<Range, A>,
+    edges: &mut Sequence<Edge, A>, alloc: &mut Allocator<A>
+) -> Result<Unit, ConfigError | GraphError | Capacity | OutOfMemory> needs Alloc<A>, Free<A> {
+    match utf8(data) {
+        Ok(_) => (),
+        Err(e) => { return Err(ConfigError.At(e.offset(), ConfigProblem.InvalidUtf8)); },
+    };
+    let mut order = [0u8; 256];
+    let mut at = 0;
+    while at < data.len() {
+        let next = insert(data, at, nodes, &mut order, alloc)?;
+        if next <= at { return Err(ConfigError.At(at, ConfigProblem.Syntax)); }
+        at = next;
+    }
+    let tasks = nodes.items();
+    if tasks.len() == 0 { return Err(ConfigError.At(0, ConfigProblem.MissingTask)); }
+    if tasks.len() > order.len() { return Err(Capacity.TooManyTasks); }
+    let sorted = &order[0..tasks.len()];
+    let mut id = 0;
+    while id < tasks.len() {
+        let node = tasks[id];
+        let first = edges.items().len();
+        let mut seen = [0u8; 256];
+        let mut pos = node.depsStart;
+        if pos < node.depsEnd { pos += 1; }
+        while pos < node.depsEnd {
+            let entry = item(data, pos)?;
+            if entry.done { break; }
+            let start = entry.start;
+            let end = entry.end;
+            if start > end || end > data.len() { return Err(ConfigError.At(pos, ConfigProblem.Syntax)); }
+            let target = match lookup(data, tasks, sorted, &data[start..end]) {
+                Ok(i) => i,
+                Err(Vacant.At(_)) => { return Err(GraphError.At(start, Problem.Missing)); },
+                Err(e: ConfigError) => { return Err(move e); },
+            };
+            if target == id { return Err(GraphError.At(start, Problem.Cycle)); }
+            if seen[target] != 0u8 { return Err(GraphError.At(start, Problem.Duplicate)); }
+            seen[target] = 1u8;
+            appendGrowing(edges, Edge { target, at: start }, alloc)?;
+            if entry.next <= pos { return Err(ConfigError.At(pos, ConfigProblem.Syntax)); }
+            pos = entry.next;
+        }
+        appendGrowing(ranges, Range { first, limit: edges.items().len() }, alloc)?;
+        id += 1;
+    }
+    Ok(())
+}
