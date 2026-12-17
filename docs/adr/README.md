@@ -172,6 +172,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0176. Read one file from a WASI 0.2 preopen](0176-wasi-input.md)
 * [0178. Consume a buffer in a joined worker scope](0178-worker-buffer.md)
 * [0189. Walk two directory levels under explicit grants](0189-directory-walk.md)
+* [0330. Search explicit files and stdin for literal bytes](0330-literal-search.md)
 * [0205. Transfer one read-only file over a private socket pair](0205-read-only-descriptor-transfer.md)
 * [0213. Lend a buffer to one worker until join](0213-mutable-worker-loan.md)
 * [0237. Split one buffer loan between two joined workers](0237-split-worker-loan.md)

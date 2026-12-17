@@ -16,6 +16,16 @@ native concurrency, grants, protocol handling and cleanup. The
 [weather workspace](../examples/weather/README.md) covers core-only
 drivers, components and virtual firmware.
 
+## Repository search
+
+- [x] [Search explicit files and stdin](adr/0330-literal-search.md).
+      Follow the [build and verification commands](../examples/search/README.md).
+      Match across reads, finish a partial line and return 2 for a failed
+      open after a hit.
+- [ ] Search the [entire snapshot](general-purpose.md#literal-search-baseline)
+      under a single root. Require separate listing and reading authority.
+      Compare output order as well as matched bytes and status.
+
 ## Check and run grep
 
 - [x] Parse the [runnable matcher](../examples/line.alu) directly from source.

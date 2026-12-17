@@ -326,6 +326,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0287. Defer a record release with two allocators](adr/0287-deferred-record-release.md) | Accepted for two live allocator parameters | Follow a field replacement from the scheduled release to the block freed at exit. |
 | [0288. Import a Rust function that returns an optional byte](adr/0288-rust-optional-byte.md) | Accepted for foreign functions | Distinguish an empty slice from one starting with 0 or 255. |
 | [0289. Count releases across finite buffer histories](adr/0289-buffer-histories.md) | Accepted for the Lean machine | Check one release per successful allocation after any finite sequence of growth and clear operations. |
+| [0330. Search explicit files and stdin for literal bytes](adr/0330-literal-search.md) | Implemented for native commands | Check the status when one file matches and the next open fails. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

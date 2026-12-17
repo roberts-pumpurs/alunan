@@ -57,6 +57,16 @@ already works.
 | 5 | Run a collaborative issue tracker. Build developer tools in Alunan. | Exercise authenticated HTTP, SQLite and live updates. Use the tools on this repository. |
 | 6 | Evaluate compiler performance and proof coverage. | Publish clean and incremental measurements and apply the [backend decision criteria](#evaluate-mlir-on-the-websocket-masking-loop). |
 
+### Search progress
+
+[Explicit files and stdin](adr/0330-literal-search.md) pass the
+[comparison with ripgrep](../examples/search/README.md#compare-with-ripgrep).
+The verifier supplies the basenames and grants each directory separately.
+It checked 1,652 files and found 41 matching lines. The
+[recursive release check](general-purpose.md#literal-search-baseline)
+requires the program to walk all 1,673 files from one root, including
+the 21 dot-prefixed basenames. That check remains open.
+
 ## Implementation order
 
 Keep P0 green throughout. The following five priorities link each
