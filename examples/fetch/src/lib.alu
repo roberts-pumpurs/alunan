@@ -1,4 +1,4 @@
-use core::bytes::{equal, find};
+use core::bytes::{copyBytes, equal, equalAscii, find};
 use core::uri::validOriginForm;
 use http_codec::Method;
 use std::net::{NetSend, SendFailure, TcpStream, sendAllBefore};
@@ -61,6 +61,50 @@ fn validHost(host: Bytes) -> Bool {
     colon < host.len() && validName(&host[0..colon]) && validPort(&host[colon + 1..host.len()])
 }
 
+fn validPath(path: Bytes) -> Bool {
+    validOriginForm(path) && (path.len() <= 1 || path[1] != b'/')
+}
+
+fn dotSegment(segment: Bytes) -> Bool {
+    equal(segment, b".") || equal(segment, b"..") || equalAscii(segment, b"%2e") ||
+        equalAscii(segment, b".%2e") || equalAscii(segment, b"%2e.") || equalAscii(segment, b"%2e%2e")
+}
+
+fn hasDotSegment(path: Bytes) -> Bool {
+    let mut start = 0;
+    while start < path.len() {
+        let end = start + find(&path[start..path.len()], b'/');
+        if dotSegment(&path[start..end]) { return true; }
+        if end == path.len() { break; }
+        start = end + 1;
+    }
+    false
+}
+
+pub fn redirectPath(authority: Bytes, current: Bytes, location: Bytes, output: &mut [u8]) -> Result<usize, RequestError> {
+    let target = if location.len() >= 7 && equal(&location[0..7], b"http://") {
+        let rest = &location[7..location.len()];
+        let slash = find(rest, b'/');
+        if slash == rest.len() || !equal(&rest[0..slash], authority) { return Err(RequestError.Path); }
+        &rest[slash..rest.len()]
+    } else { location };
+    if target.len() == 0 || target[0] == b'?' { return Err(RequestError.Path); }
+    let directory = if target[0] == b'/' { b"" } else {
+        let path = &target[0..find(target, b'?')];
+        if find(path, b':') < find(path, b'/') { return Err(RequestError.Path); }
+        let mut end = find(current, b'?');
+        while end > 0 && current[end - 1] != b'/' { end -= 1; }
+        &current[0..end]
+    };
+    if directory.len() > output.len() || target.len() > output.len() - directory.len() { return Err(RequestError.Path); }
+    copyBytes(directory, &mut output);
+    copyBytes(target, &mut output[directory.len()..output.len()]);
+    let size = directory.len() + target.len();
+    let result = &output[0..size];
+    if !validPath(result) || hasDotSegment(&result[0..find(result, b'?')]) { return Err(RequestError.Path); }
+    Ok(size)
+}
+
 fn parseCommand(command: Bytes) -> Result<Command, RequestError> {
     if equal(command, b"GET") { return Ok(Command.Get); }
     if equal(command, b"HEAD") { return Ok(Command.Head); }
@@ -71,7 +115,7 @@ fn parseCommand(command: Bytes) -> Result<Command, RequestError> {
 pub fn request(command: Bytes, host: Bytes, path: Bytes) -> Result<Request, RequestError> from { host, path } {
     let action = parseCommand(command)?;
     if !validHost(host) { return Err(RequestError.Host); }
-    if !validOriginForm(path) || (path.len() > 1 && path[1] == b'/') { return Err(RequestError.Path); }
+    if !validPath(path) { return Err(RequestError.Path); }
     Ok(Request { command: action, host: host, path: path })
 }
 

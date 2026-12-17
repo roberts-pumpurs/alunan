@@ -1,0 +1,64 @@
+use core::bytes::equal;
+use fetch::{RequestError, redirectPath};
+
+fn resolves(current: Bytes, location: Bytes, expected: Bytes) -> Bool {
+    let mut output = [0u8; 128];
+    let Ok(n) = redirectPath(b"Example:80", current, location, &mut output) else { return false; };
+    n <= output.len() && equal(&output[0..n], expected)
+}
+
+fn pathError(result: Result<usize, RequestError>) -> Bool {
+    match move result {
+        Err(RequestError.Path) => true,
+        Ok(_) => false, Err(_) => false,
+    }
+}
+
+fn rejected(location: Bytes) -> Bool {
+    let mut output = [0u8; 128];
+    pathError(redirectPath(b"Example:80", b"/dir/start", location, &mut output))
+}
+
+fn testRootAndAbsoluteReplaceTheWholeTarget() -> Bool {
+    resolves(b"/a/b?x", b"/", b"/") &&
+        resolves(b"/a/b", b"/x,%2fy?z=%AF&next=/../", b"/x,%2fy?z=%AF&next=/../") &&
+        resolves(b"/a/b", b"http://Example:80/ok?q=%23", b"/ok?q=%23")
+}
+
+fn testRelativeUsesDirectoryBeforeQuery() -> Bool {
+    resolves(b"/start", b"next", b"/next") &&
+        resolves(b"/a/b/?old", b"end/", b"/a/b/end/") &&
+        resolves(b"/a/b?url=/other/file", b"c/d:e?q=/:?", b"/a/c/d:e?q=/:?") &&
+        resolves(b"/a/b", b".hidden/a%2Eb", b"/a/.hidden/a%2Eb")
+}
+
+fn testAbsoluteRequiresExactHttpAuthorityAndSlash() -> Bool {
+    rejected(b"https://Example:80/") && rejected(b"HTTP://Example:80/") &&
+        rejected(b"http://example:80/") && rejected(b"http://other:80/") &&
+        rejected(b"http://Example/") && rejected(b"http://Example:080/") &&
+        rejected(b"http://Example:8080/") && rejected(b"http://Example:80") &&
+        rejected(b"http://Example:80?x=/") && rejected(b"http://user@Example:80/") &&
+        rejected(b"http://Example:80@other/") && rejected(b"http://Example:80//other")
+}
+
+fn testRejectAmbiguousAndInvalidLocations() -> Bool {
+    rejected(b"") && rejected(b"?new") && rejected(b"//Example:80/") &&
+        rejected(b"http:/x") && rejected(b"other:80/x") && rejected(b"file:x") &&
+        rejected(b"next#fragment") && rejected(b"/a b") && rejected(b"/\\other") &&
+        rejected(b"/\xff") && rejected(b"next\r\nHost: other") && rejected(b"/bad%") &&
+        rejected(b"http://Example:80/path?q=%0Z")
+}
+
+fn testRejectDotSegmentsBeforeQuery() -> Bool {
+    rejected(b".") && rejected(b"../next") && rejected(b"/a/./b") &&
+        rejected(b"http://Example:80/a/..?x") && rejected(b"/%2e/") &&
+        rejected(b"a/.%2E") && rejected(b"%2E./x") && rejected(b"%2e%2E/x")
+}
+
+fn testCapacityCountsDirectoryAndTarget() -> Bool {
+    let mut output = [0u8; 4];
+    let Ok(n) = redirectPath(b"Example:80", b"/a/b", b"c", &mut output) else { return false; };
+    if n != 4 || !equal(&output[0..4], b"/a/c") { return false; }
+    pathError(redirectPath(b"Example:80", b"/a/b", b"cd", &mut output)) &&
+        pathError(redirectPath(b"Example:80", b"/long/dir/", b"c", &mut output))
+}
