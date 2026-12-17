@@ -1,0 +1,3 @@
+use std::fs::PathPolicy;
+
+pub struct Store implements PathPolicy { const pattern: Bytes = b"store.log" }
