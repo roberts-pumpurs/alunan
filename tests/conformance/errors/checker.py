@@ -2,7 +2,7 @@ import json
 import subprocess
 from pathlib import Path
 
-EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def checker(alunan):
@@ -29,7 +29,7 @@ def checker(alunan):
         if report != {"version": 1, "diagnostics": diagnostics}:
             raise AssertionError((source, diagnostics, report))
 
-    graph = (EXAMPLES / "task-graph/src/graph.alu").read_text()
+    graph = (ROOT / "examples/task-graph/src/graph.alu").read_text()
     check(graph)
 
     edge = graph.index("fn edge(")
@@ -38,6 +38,9 @@ def checker(alunan):
           ("?", "cannot propagate Lookup here", "reference(data, i, 0)"),
           (signature, "this boundary returns Result<usize, GraphError> and cannot return Lookup"))
 
+    check(graph.replace("match move result", "match result"),
+          ("result", "use move to transfer a Result", "match "))
+    check(graph.replace("Ok(move span)", "Ok(copy span)"))
     check(graph.replace("Ok(move span)", "Ok(span)"),
           ("span", "use move to transfer a struct or copy to duplicate a Copy value", "Ok(span) => Ok("))
 
@@ -47,8 +50,15 @@ def checker(alunan):
     match = incomplete[start:incomplete.index("}", start) + 1]
     check(incomplete, (match, "missing match arm for Err(Lookup.Invalid(_))"))
 
-    csv = (EXAMPLES / "document-records/src/csv.alu").read_text()
+    step = (ROOT / "tests/programs/issue-step.alu").read_text()
+    check(step)
+    check(step.replace("match move step", "match step"),
+          ("step", "transfer the enum with `move step` or inspect the enum with `match &step`", "match "))
+
+    csv = (ROOT / "examples/document-records/src/csv.alu").read_text()
     check(csv)
+    check(csv.replace("quotes]) else", "quotes])? else"),
+          ("?", "`?` forwards the error before let-else can match it"))
     check(csv.replace("else { return Err(CsvError.Full); }", "else {}"),
           ("else {}", "let-else failure block must diverge, this path falls through"),
           ("Ok(digits)", "`digits` would be unbound"))

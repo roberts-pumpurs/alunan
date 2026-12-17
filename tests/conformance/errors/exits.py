@@ -10,7 +10,6 @@ def exits(alunan):
     preview = (HERE / "exits/preview.alu").read_text()
     csv = (ROOT / "examples/document-records/src/csv.alu").read_text()
     formatter = (ROOT / "src/library/formatInto.alu").read_text()
-    # A core::fmt import selects native execution. Keep both runs on the same standalone source.
     helpers = csv.replace("use core::fmt::formatInto;", formatter).replace("pub ", "")
     mutant = preview.replace("[0u8; 6]", "[0u8; 7]")
     if mutant == preview:
