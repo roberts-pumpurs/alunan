@@ -1,0 +1,110 @@
+use alloc::*;
+use core::bytes::fieldEnd;
+use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend, EntryKind, walkTree};
+
+effect Collect {
+    fn add(path: Bytes, kind: EntryKind) -> Bool;
+}
+
+handler Paths<A>(paths: &mut Buffer<A>, alloc: &mut Allocator<A>) implements Collect {
+    fn add(path: Bytes, kind: EntryKind) -> Bool needs Alloc<A>, Free<A> {
+        let tag = match kind {
+            EntryKind.File => b"F",
+            EntryKind.Directory => b"D",
+            EntryKind.Link => b"L",
+            EntryKind.Other => b"O",
+            EntryKind.Vanished => { return false; },
+        };
+        let Ok(kindWritten) = appendGrowing(paths, tag, alloc) else { return false; };
+        let Ok(pathWritten) = appendGrowing(paths, path, alloc) else { return false; };
+        let Ok(endWritten) = appendGrowing(paths, b"\x00", alloc) else { return false; };
+        true
+    }
+}
+
+fn visit(path: Bytes, kind: EntryKind) -> Bool needs Collect {
+    Collect.add(path, kind)
+}
+
+pub fn projectPaths<A>(paths: &mut Buffer<A>, alloc: &mut Allocator<A>) -> Bool
+    needs FsList, FsInspect, Descend, Alloc<A>, Free<A>, Stall {
+    paths.clear();
+    let mut storage = [0u8; 4096];
+    let walked = handle walkTree(&mut storage, visit) with Paths(&mut paths, &mut alloc);
+    match move walked {
+        Ok(done) => done && order(paths, alloc),
+        Err(_) => false,
+    }
+}
+
+// A component ends before any continuation of its name, so src/a/f precedes src/a-.
+pub fn before(left: Bytes, right: Bytes) -> Bool {
+    let mut i = 0;
+    while i < left.len() && i < right.len() && left[i] == right[i] { i += 1; }
+    if i == left.len() || i == right.len() { return i < right.len(); }
+    if left[i] == b'/' { return true; }
+    if right[i] == b'/' { return false; }
+    left[i] < right[i]
+}
+
+fn runEnd(data: Bytes, start: { n: usize | n < data.len() })
+    -> { n: usize | n > start && n <= data.len() } {
+    let mut i = start;
+    let mut end = fieldEnd(data, i + 1, 0u8);
+    while end < data.len() {
+        let next = end + 1;
+        if next == data.len() { return next; }
+        let stop = fieldEnd(data, next + 1, 0u8);
+        if before(&data[next + 1..stop], &data[i + 1..end]) { return next; }
+        i = next;
+        end = stop;
+    }
+    data.len()
+}
+
+fn merge<A>(data: Bytes, start: usize, middle: { m: usize | m >= start },
+    limit: { n: usize | n >= middle && n <= data.len() }, out: &mut Buffer<A>, alloc: &mut Allocator<A>)
+    -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A> {
+    let mut i = start;
+    let mut j = middle;
+    while i < middle && j < limit {
+        let a = fieldEnd(data, i + 1, 0u8);
+        let b = fieldEnd(data, j + 1, 0u8);
+        if a == data.len() || b == data.len() { break; }
+        if before(&data[i + 1..a], &data[j + 1..b]) {
+            appendGrowing(out, &data[i..a + 1], alloc)?;
+            i = a + 1;
+        } else {
+            appendGrowing(out, &data[j..b + 1], alloc)?;
+            j = b + 1;
+        }
+    }
+    if i < middle { appendGrowing(out, &data[i..middle], alloc)?; }
+    if j < limit { appendGrowing(out, &data[j..limit], alloc)?; }
+    Ok(())
+}
+
+// Merge adjacent runs already in order from the walk. Stop when one run remains.
+fn order<A>(paths: &mut Buffer<A>, alloc: &mut Allocator<A>) -> Bool needs Alloc<A>, Free<A> {
+    let mut out: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move out, alloc);
+    let mut runs = paths.len();
+    while runs > 1 {
+        let data = paths.bytes();
+        out.clear();
+        let mut start = 0;
+        let mut count = 0;
+        while start < data.len() {
+            let middle = runEnd(data, start);
+            if start == 0 && middle == data.len() { return true; }
+            let limit = if middle < data.len() { runEnd(data, middle) } else { middle };
+            let Ok(merged) = merge(data, start, middle, limit, &mut out, alloc) else { return false; };
+            start = limit;
+            count += 1;
+        }
+        if count >= runs { return false; }
+        runs = count;
+        Buffer.swap(paths, &mut out);
+    }
+    true
+}

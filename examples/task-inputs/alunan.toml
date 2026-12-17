@@ -1,0 +1,7 @@
+[package]
+name = "task_inputs"
+version = "0.1.0"
+
+[dependencies]
+task_config = { path = "../task-config" }
+task_key = { path = "../task-key" }
