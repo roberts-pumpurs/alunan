@@ -29,10 +29,21 @@ def cases():
         expr = f"exitStatus({n})"
         if n > 255:
             expr = f"if {expr} == 2 {{ 2 }} else {{ 41 }}"
-        yield f"exit-{n}", f"{status}\n\nfn main() -> Int {{ {expr} }}\n", expected
-    yield "choose-7", choose, 6
-    yield "choose-negative", choose.replace("choose(7)", "choose(-1)"), 3
-    yield "choose-edited", choose.replace("{ 6 }", "{ 9 }"), 9
+        yield f"exit-{n}", f"{status}\n\nfn main() -> Int {{ {expr} }}\n", {0: expected}
+    yield "choose-7", choose, {0: 6}
+    yield "choose-negative", choose.replace("choose(7)", "choose(-1)"), {0: 3}
+    yield "choose-edited", choose.replace("{ 6 }", "{ 9 }"), {0: 9}
+
+    # Keys count user arguments. argv[0] adds one to the helper's input.
+    main = f"{status}\n\nfn main(argv: &[Bytes]) -> Int"
+    call = "exitStatus(argv.len())"
+    yield "argv", f"{main} {{ {call} }}\n", {
+        0: 1, 1: 2, 253: 254, 254: 255, 255: 2, 256: 2,
+    }
+    # Observe the helper result before process exit maps out-of-range values to 2.
+    yield "argv-compare", f"{main} {{ if {call} == 2 {{ 2 }} else {{ 41 }} }}\n", {
+        0: 41, 1: 2, 253: 41, 254: 41, 255: 2, 256: 2,
+    }
 
 
 def stage(name, *args, stdin=None, stdout=None):
@@ -82,48 +93,73 @@ def cpu_seconds():
     return usage.ru_utime + usage.ru_stime
 
 
-def check(proc, expected):
+def check(proc, status, count):
+    expected = (status, b"", b"")
     actual = (proc.returncode, proc.stdout, proc.stderr)
     if actual != expected:
-        raise SystemExit(f"{proc.args} returned {actual!r}, expected {expected!r}")
-    return actual
+        raise SystemExit(
+            f"{proc.args[0]} with {count} user args returned {actual!r}, expected {expected!r}"
+        )
+    return proc.returncode
 
 
-def sample(case, backend):
-    command = case["verified"][backend]
+def verify(command, expected, *, env=None):
+    results = {}
+    for count, status in expected.items():
+        proc = sp.run(command + ["x"] * count, capture_output=True, env=env)
+        results[count] = check(proc, status, count)
+    return results
+
+
+def sample(case, backend, run):
+    args = case["commands"][backend] + ["x"] * run["user_args"]
     cpu = cpu_seconds()
     start = time.perf_counter_ns()
-    proc = sp.run(command, capture_output=True, check=False)
+    proc = sp.run(args, capture_output=True)
     wall_ns = time.perf_counter_ns() - start
     cpu_ns = round((cpu_seconds() - cpu) * 1e9)
-    check(proc, (case["expected"]["status"], b"", b""))
+    check(proc, run["expected"], run["user_args"])
     return {"backend": backend, "wall_ns": wall_ns, "cpu_ns": cpu_ns}
 
 
-def references(out, program, status):
+def references(out, program, expected):
     out.mkdir()
     source = out / "source.alu"
     source.write_text(program)
-    commands = {"interpreter": [ALUNAN, "run", *TARGET, source], "c": [out / "c"]}
-    result = sp.run(commands["interpreter"], capture_output=True, check=False)
-    reference = check(result, (status, b"", b""))
+    commands = {"interpreter": [ALUNAN, "run", *TARGET, source, "--"], "c": [out / "c"]}
+    # An interpreter run must not be able to invoke a native compiler.
+    interpreter = verify(commands["interpreter"], expected, env=dict(os.environ, PATH=""))
     stages = build_c(out)
-    check(sp.run(commands["c"], capture_output=True, check=False), reference)
-    return commands, stages, reference
+    c = verify(commands["c"], expected)
+    return commands, stages, {"interpreter": interpreter, "c": c}
 
 
-def prepare(out, program, status):
-    commands, c, reference = references(out, program, status)
+def main_instructions(obj):
+    listing = output("llvm-objdump", "--no-show-raw-insn", "--disassemble-symbols=_main", obj)
+    _, body = listing.split("<_main>:\n")
+    return [" ".join(line.split()) for line in body.splitlines()]
+
+
+def prepare(out, program, expected):
+    commands, c, statuses = references(out, program, expected)
     mlir = build_mlir(out)
     commands["mlir"] = [out / "mlir"]
-    check(sp.run(commands["mlir"], capture_output=True, check=False), reference)
+    statuses["mlir"] = verify(commands["mlir"], expected)
     return {
         "source_sha256": sha256(out / "source.alu"),
-        "expected": {"status": status, "stdout": "", "stderr": ""},
-        "verified": commands,
+        "commands": commands,
+        "inputs": [
+            {
+                "user_args": count,
+                "expected": status,
+                "verified": {name: codes[count] for name, codes in statuses.items()},
+                "pairs": [],
+            }
+            for count, status in expected.items()
+        ],
         "build": {"c": c, "mlir": mlir},
         "bytes": {name: (out / name).stat().st_size for name in ("c.o", "c", "mask.o", "mlir")},
-        "pairs": [],
+        "main": {name: main_instructions(out / name) for name in ("c.o", "mask.o")},
     }
 
 
@@ -150,7 +186,7 @@ def main():
         HERE.parent / "checked_ir.py", HERE.parent / "object.py",
     )
     report = {
-        "version": 1,
+        "version": 2,
         "command": ["python3", "-B", HERE / "bench.py", out, "--pairs", str(args.pairs)],
         "revision": output("git", "rev-parse", "HEAD"),
         "alunan_sha256": sha256(ALUNAN),
@@ -160,22 +196,25 @@ def main():
         "python": platform.python_version(),
         "versions": {tool: output(tool, "--version").splitlines()[:2] for tool in tools},
         "sha256": {str(p): sha256(p) for p in inputs},
-        "method": "Each case runs the interpreter first, then builds C and MLIR once each "
-                  "with default proof settings. object.py includes inspection and all nested steps. "
-                  "All statuses and streams must match before and during sampling. "
+        "method": "Run the interpreter with empty PATH, then build C and MLIR once per source "
+                  "with default proof settings. Append 'x' user_args times to each command. "
+                  "argv.len() includes the program name. Check every engine against expected "
+                  "status and empty stdout and stderr before sampling. Recheck each sample. "
+                  "object.py includes inspection and all nested steps. "
                   "Each pair lists two fresh processes in launch order. CPU sums child user "
                   "and system time. Wall time includes startup, output capture and exit.",
-        "limits": "Fixed inputs permit constant folding. These are process timings only. "
+        "limits": "The fixed scalar inputs permit constant folding. These are process timings only. "
                   "Filesystem caches are uncontrolled. No allocation or peak memory data.",
-        "pairs_per_case": args.pairs,
-        "cases": {name: prepare(out / name, source, status) for name, source, status in cases()},
+        "pairs_per_input": args.pairs,
+        "cases": {name: prepare(out / name, source, expected) for name, source, expected in cases()},
     }
     report["load"] = os.getloadavg()
     for i in range(args.pairs):
         order = ("mlir", "c") if i % 2 else ("c", "mlir")
         for case in report["cases"].values():
-            case["pairs"].append([sample(case, backend) for backend in order])
-    data = json.dumps(report, indent=2, default=lambda p: "$ALUNAN" if p == ALUNAN else str(p))
+            for run in case["inputs"]:
+                run["pairs"].append([sample(case, backend, run) for backend in order])
+    data = json.dumps(report, indent=1, default=lambda p: "$ALUNAN" if p == ALUNAN else str(p))
     (out / "report.json").write_text(data + "\n")
 
 
