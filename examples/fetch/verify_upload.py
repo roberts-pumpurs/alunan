@@ -30,7 +30,9 @@ def check_rejections(binary):
 
         reject(host, "/", env=dict(BASE, ALUNAN_CONNECT=address))
         reject(host, "/", env=dict(BASE, ALUNAN_RESOLVE=host))
+        reject(f"other.test:{port}", "/")
         reject(f"LOCALHOST:{port}", "/")
+        reject(f"localhost:{other_port}", "/")
         reject(f"localhost:{other_port}", "/", env=dict(grants, ALUNAN_CONNECT=f"127.0.0.1:{other_port}"))
         reject(host, "/", env=dict(grants, ALUNAN_CONNECT=f"127.0.0.1:{other_port}"))
         reject(host, "/", env=dict(grants, ALUNAN_CONNECT=f"127.0.0.2:{port}"))
@@ -46,13 +48,13 @@ def check_rejections(binary):
 
 
 @contextmanager
-def exchange(binary, stdin=subprocess.PIPE):
+def exchange(binary, stdin=subprocess.PIPE, **extra):
     with socket.create_server(("127.0.0.1", 0)) as server:
         server.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 * 1024)
         server.settimeout(3)
         port = server.getsockname()[1]
         host = f"localhost:{port}"
-        env = dict(BASE, ALUNAN_RESOLVE=host, ALUNAN_CONNECT=f"127.0.0.1:{port}")
+        env = dict(BASE, ALUNAN_RESOLVE=host, ALUNAN_CONNECT=f"127.0.0.1:{port}", **extra)
         with subprocess.Popen([binary, host, TARGET], env=env, stdin=stdin, bufsize=0,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as client:
             try:
@@ -132,6 +134,7 @@ def check_responses(binary):
         for response in (
             b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc",
             b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n",
+            b"HTTP/1.1 204 No Content\r\nContent-Length: 1\r\n\r\n",
             HINTS + b"HTTP/1.1 403 Forbidden\r\nContent-Length: 3\r\n\r\nerr",
             b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /again\r\nContent-Length: 0\r\n\r\n",
             b"HTTP/1.1 308 Permanent Redirect\r\nLocation: " + location + b"\r\nContent-Length: 0\r\n\r\n",
@@ -213,6 +216,22 @@ def check_backpressure(binary):
     print("Slow reads preserved 16 MiB. Upload exited nonzero on peer close, cancellation and timeout.")
 
 
+def check_short_writes(compiler, work):
+    binary = Path(work) / "short-writes"
+    source = subprocess.check_output([compiler, "dump-c", "--locked", "--bin", "upload"], cwd=PACKAGE)
+    subprocess.run(["cc", "-std=c11", "-include", PACKAGE / "tests/upload-io.h",
+                    "-x", "c", "-", "-o", binary], input=source, check=True)
+    data = bytes(range(256))
+    for extra in ({}, {"ALUNAN_TEST_FAIL_CLOSE": "1"}):
+        with exchange(binary, **extra) as (client, peer, wire):
+            client.stdin.write(data)
+            read_chunks(wire, data)
+            end_input(client, wire)
+            peer.sendall(EMPTY)
+            finish(client, success=not extra)
+    print("Two-byte sends preserved the request. A failed TCP close overrode a valid 204.")
+
+
 def main(compiler):
     with TemporaryDirectory(dir=PACKAGE) as work:
         binary = Path(work) / "upload"
@@ -221,6 +240,7 @@ def main(compiler):
         check_rejections(binary)
         check_stream(binary)
         check_responses(binary)
+        check_short_writes(compiler, work)
         check_interruptions(binary)
         check_backpressure(binary)
 

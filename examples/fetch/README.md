@@ -143,6 +143,11 @@ a local test peer, run this command in `examples/fetch`.
 python3 -B verify_upload.py "$A"
 ```
 
+The [verifier](verify_upload.py) starts its own loopback listeners.
+It also uses `cc` to build a copy of the command with a
+[test header](tests/upload-io.h) that limits each send to two bytes
+and can report a failed socket close.
+
 For your own server, set both [destination grants](#choose-the-destination).
 This example writes three bytes to `/sample` on port 8081.
 
