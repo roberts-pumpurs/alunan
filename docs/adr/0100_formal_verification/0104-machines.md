@@ -11,6 +11,7 @@ or [disjoint ranges](../0197-mutable-ranges.md) exclusively.
 [Read handlers](../0198-mutable-handler-input.md) return changed bytes on the reply edge.
 [Bounded replies](../0202-read-count.md) check the count against the borrowed slice.
 [Handler captures](../0206-handler-captures.md) keep a cursor and bytes across repeated requests.
+[Stream growth](../0218-stream-buffer-growth.md) records allocation, failed replacement and release in the exported search.
 
 [The report prototype](../0139-report-refinement.md) observes requests
 and replies at distinct steps and keeps both sites of a repeated write.

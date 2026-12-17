@@ -261,7 +261,13 @@ driver and interrupt APIs to the rules they depend on.
 | [0212. Prove admission capacity for every finite worker schedule](adr/0212-capacity-conservation.md) | Accepted for the prototype | Derive the free count from worker steps and the order of atomic operations. |
 | [0213. Lend a buffer to one worker until join](adr/0213-mutable-worker-loan.md) | Accepted for the prototype | Let one worker modify initialized bytes while the parent holds the allocation and waits. |
 | [0214. Check storage across WebSocket admissions and retirements](adr/0214-live-dispatch-storage.md) | Accepted for the prototype | Follow live connections through allocation, frames and retirement, including slot reuse. |
+| [0215. Prove totality for nested byte searches](adr/0215-byte-search-totality.md) | Accepted for the prototype | Generate a nested induction proof for a byte search with early returns. |
+| [0216. Track two allocator parameters on an owned record](adr/0216-record-allocators.md) | Accepted for the prototype | Keep the allocator for each of two owned fields through helper calls and partial moves. |
 | [0217. Pin vendored Alunan source in the package lock](adr/0217-vendored-sources.md) | Accepted for the prototype | Pin a local copy and its Alunan dependencies by content while ordinary paths stay editable. |
+| [0218. Trace stream buffer growth and cleanup](adr/0218-stream-buffer-growth.md) | Accepted for the prototype | Compare growth, failed replacement and deferred release in the stream program with its exported machine. |
+| [0219. Read a byte from a granted shared segment](adr/0219-read-only-shared-memory.md) | Accepted for the prototype | Read atomic bytes within a granted range of a fixed-size System V segment. |
+| [0220. Check the stack loan in the compiled checksum caller](adr/0220-native-checksum-caller.md) | Accepted for the prototype | Check the lifetime and operands at both checksum calls in the optimized caller. |
+| [0221. Read a fixed-size reply from one WASI TCP peer](adr/0221-wasi-loopback.md) | Accepted for the prototype | Require an exact loopback grant before opening a WASI 0.2.12 TCP connection. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
