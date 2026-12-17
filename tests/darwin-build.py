@@ -87,10 +87,23 @@ fn main() -> Int needs Stdout { discard Stdout.line(b"ready"); value() }
     unchanged = rebuild("unchanged")
     assert run(binary) == expected
     binary.unlink()
-    rebuild("deleted")
+    mask = os.umask(0o077)
+    try:
+        restored = rebuild("deleted")
+    finally:
+        os.umask(mask)
+    assert binary.stat().st_mode & 0o777 == 0o700
     assert run(binary) == expected
 
     installed = binary.read_bytes()
+    lock = app / "alunan.lock"
+    saved = lock.read_bytes()
+    lock.write_bytes(saved.replace(b"1.0.0", b"1.0.1"))
+    stale, jobs = observed("stale lock", compiler, app, env, "--locked")
+    assert stale.status == 2 and b"stale" in stale.stderr and not jobs, stale
+    assert binary.read_bytes() == installed
+    lock.write_bytes(saved)
+
     invalid = original.replace("7", "false")
     dep.write_text(invalid)
     bad, jobs = observed("invalid dependency", compiler, app, env)
@@ -109,7 +122,7 @@ fn main() -> Int needs Stdout { discard Stdout.line(b"ready"); value() }
         assert rejected.status == 2 and error in rejected.stderr and not jobs, rejected
     changed_source = original.replace("7", "9")
     dep.write_text(changed_source)
-    rebuild("edited dependency")
+    assert rebuild("edited dependency") == ["clang", "ld"]
     edited = Output(9, b"ready\n", b"")
     assert run(binary) == edited and run(custom) == expected
     stamp = binary.stat().st_mtime_ns
@@ -196,6 +209,7 @@ fi
     assert server(executable) == expected_reply
     unexpected = {
         "default": unchanged,
+        "deleted": restored,
         "custom": repeated,
         "grant": warm_grant,
         "server": warm_server,
