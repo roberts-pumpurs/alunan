@@ -39,6 +39,19 @@ def lean(*args, status=0):
     return result.stdout
 
 
+def check_search_mutations(item, source, changes):
+    (work / "Obligations.lean").write_text(prove(item, source=source).stdout)
+    graph = subprocess.check_output(
+        [ALUNAN, "dump-lean", "--item", item, source], text=True,
+    )
+    for before, after, diagnostic in changes:
+        assert graph.count(before) == 1, before
+        (work / "Subject.lean").write_text(graph.replace(before, after))
+        lean("-o", "Subject.olean", "Subject.lean")
+        failure = lean("Obligations.lean", status=1)
+        assert diagnostic in failure, (before, after, failure)
+
+
 with tempfile.TemporaryDirectory() as directory:
     work = Path(directory)
     source = prove("distance").stdout
@@ -213,11 +226,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert "omega could not prove" in failure, failure
     print("Lean rejected a stalled column, row underflow and both cycles")
 
-    (work / "Obligations.lean").write_text(prove("matches", source=COMPTIME).stdout)
-    graph = subprocess.check_output(
-        [ALUNAN, "dump-lean", "--item", "matches", COMPTIME], text=True,
-    )
-    for before, after, diagnostic in [
+    check_search_mutations("matches", COMPTIME, [
         (".binary .gt 2 3", ".binary .lt 2 3", "omega could not prove"),
         (".binary .lt 16 17", ".binary .le 16 17", "omega could not prove"),
         (".index 0 21", ".index 1 21", "omega could not prove"),
@@ -226,12 +235,7 @@ with tempfile.TemporaryDirectory() as directory:
         ("31, .constant 1", "31, .constant 0", "i0.add 0"),
         # An empty pattern can reach start == usize::MAX if the hit test fails.
         ("27, .len 1", "27, .constant 1", "omega could not prove"),
-    ]:
-        assert graph.count(before) == 1
-        (work / "Subject.lean").write_text(graph.replace(before, after))
-        lean("-o", "Subject.olean", "Subject.lean")
-        failure = lean("Obligations.lean", status=1)
-        assert diagnostic in failure, failure
+    ])
     print("Lean rejected unsafe guards, reads, stalled scans and a missed early return")
 
     # wasm32 has no launcher for the fixture's main(argv). Keep matches verbatim.
@@ -247,12 +251,40 @@ with tempfile.TemporaryDirectory() as directory:
     scan.write_text(renamed)
     prove("scan", source=scan)
 
-    scan.write_text(renamed.replace("i < pattern.len()", "pattern.len() > i"))
+    reversed_inner = renamed.replace("i < pattern.len()", "pattern.len() > i")
+    scan.write_text(reversed_inner)
+    prove("scan", source=scan)
+    prove("scan", "--target", "wasm32-wasip2", source=scan)
+
+    reversed_all = (
+        reversed_inner.replace("pattern.len() > line.len()", "line.len() < pattern.len()")
+        .replace("start <= line.len() - pattern.len()", "line.len() - pattern.len() >= start")
+        .replace("line[start + i] == pattern[i]", "pattern[i] == line[start + i]")
+        .replace("i == pattern.len()", "pattern.len() == i")
+    )
+    scan.write_text(reversed_all)
+    prove("scan", "--target", "wasm32-wasip2", source=scan)
+    check_search_mutations("scan", scan, [
+        (".binary .gt 16 17", ".binary .ge 16 17", "omega could not prove"),
+        (".binary .ge 10 11", ".binary .le 10 11", "omega could not prove"),
+        (".index 0 19", ".index 0 16", "omega could not prove"),
+        ("29, .constant 1", "29, .constant 0", "i1.add 0"),
+        ("31, .constant 1", "31, .constant 0", "i0.add 0"),
+    ])
+    print("Proved reversed comparisons at both widths and rejected unsafe changes")
+
+    # An extra return changes the control flow beyond the two-loop proof.
+    unsupported = reversed_all.replace(
+        "    if line.len()", "    if pattern.len() == 0 { return true; }\n    if line.len()"
+    )
+    scan.write_text(unsupported)
     loop = prove("scan", source=scan, status=2)
+    guard = "pattern.len() > i"
+    start = unsupported.index(guard)
     for expected in [
         "open obligation for scan",
-        "scan.alu",
-        "-- exit",
+        "scan.alu:1:1",
+        f"-- exit 0 8 {start} {start + len(guard)}",
         "unsolved goals",
         "x0.length <",
         "x1.length <",
