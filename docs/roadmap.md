@@ -93,8 +93,10 @@ The [planner](adr/0404-task-planning.md) connects the
 [package manifest](../examples/task-config/tasks.toml) it prints `check`,
 `format`, `lint` and `test` in that order. A cycle leaves stdout empty.
 The preview assumes each command succeeds.
-[Granted tools](adr/0402-granted-tools.md) capture both output streams and
-return the direct child's status. [Task keys](adr/0405-task-keys.md) distinguish
+[Command preparation](adr/0407-task-command.md) preserves argument
+boundaries and rejects duplicate environment names. The four package
+commands run individually through [granted tools](adr/0402-granted-tools.md).
+Their status and both output streams match direct execution. [Task keys](adr/0405-task-keys.md) distinguish
 a change to `check`, which also affects `test`, from an edit to a comment.
 The [implementation checklist](implementation.md#task-runner) tracks actual
 launches, filesystem observations and reuse of earlier results.

@@ -1,0 +1,120 @@
+use core::bytes::{copyBytes, equal};
+use std::process::ToolError;
+use task_command::{Request, prepare};
+use task_config::{task, validate};
+
+fn invalid(result: Result<Request, ToolError>) -> Bool {
+    match move result { Err(ToolError.Invalid) => true, Err(_) => false, Ok(_) => false, }
+}
+
+fn testSelectDeclarationAndEncodeExactEntries() -> Bool {
+    let data = b"[tasks.skip]\ntool=\"skip\"\n[tasks.run]\ntool=\"Probe_2-x\"\nargs=[\"two words\", \"\", \"$X\",]\nenv=[\"X=a=b\", \"x=\", \"XX= \" ]";
+    let Ok(first) = task(data, 0) else { return false; };
+    let mut args = [0u8; 17];
+    let mut env = [0u8; 17];
+    let Ok(request) = prepare(data, first.next, &mut args, &mut env) else { return false; };
+    let start = request.toolStart;
+    let end = request.toolEnd;
+    start < end && end <= data.len() && equal(&data[start..end], b"Probe_2-x") &&
+        request.argBytes == 17 && equal(&args[0..17], b"\x09\x00two words\x00\x00\x02\x00$X") &&
+        request.envBytes == 17 && equal(&env[0..17], b"\x05\x00X=a=b\x02\x00x=\x04\x00XX= ")
+}
+
+fn testMissingAndEmptyListsNeedNoStorage() -> Bool {
+    let mut args = [0u8; 0];
+    let mut env = [0u8; 0];
+    let Ok(absent) = prepare(b"[tasks.a]\ntool=\"t\"", 0, &mut args, &mut env) else { return false; };
+    let Ok(empty) = prepare(b"[tasks.a]\ntool=\"t\"\nargs=[]\nenv=[]", 0, &mut args, &mut env) else { return false; };
+    absent.argBytes == 0 && absent.envBytes == 0 && empty.argBytes == 0 && empty.envBytes == 0
+}
+
+fn rejects(data: Bytes) -> Bool {
+    let mut args = [0u8; 32];
+    let mut env = [0u8; 32];
+    invalid(prepare(data, 0, &mut args, &mut env))
+}
+
+fn testInvalidDeclarationAndOffset() -> Bool {
+    let data = b"[tasks.a]\ntool=\"t\"";
+    let mut args = [0u8; 0];
+    let mut env = [0u8; 0];
+    invalid(prepare(data, data.len(), &mut args, &mut env)) &&
+        rejects(b"[tasks.a]\nargs=[]") &&
+        rejects(b"[tasks.a]\ntool=\"/bin/sh\"") &&
+        rejects(b"[tasks.a]\ntool=\"\"") &&
+        rejects(b"[tasks.a]\ntool=\"t\"\nargs=[42]") &&
+        rejects(b"[tasks.a]\ntool=\"t\"\nenv=[\"9BAD=\"]")
+}
+
+fn testPreflightRejectsDuplicateNameInLaterDeclaration() -> Bool {
+    let data = b"[tasks.a]\ntool=\"t\"\n[tasks.b]\ntool=\"t\"\nenv=[\"X=a=b\", \"Y=\", \"X=c\"]";
+    let Ok(count) = validate(data) else { return false; };
+    let Ok(first) = task(data, 0) else { return false; };
+    let mut args = [0u8; 0];
+    let mut env = [0u8; 32];
+    let Ok(request) = prepare(data, 0, &mut args, &mut env) else { return false; };
+    count == 2 && request.envBytes == 0 && invalid(prepare(data, first.next, &mut args, &mut env))
+}
+
+fn testToolLengthLimit() -> Bool {
+    let mut args = [0u8; 0];
+    let mut env = [0u8; 0];
+    let data = b"[tasks.a]\ntool=\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"";
+    let Ok(request) = prepare(data, 0, &mut args, &mut env) else { return false; };
+    request.toolEnd >= request.toolStart && request.toolEnd - request.toolStart == 64 &&
+        rejects(b"[tasks.a]\ntool=\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0\"")
+}
+
+fn testShortStorage() -> Bool {
+    let data = b"[tasks.a]\ntool=\"t\"\nargs=[\"\"]\nenv=[\"A=\"]";
+    let mut args = [0u8; 2];
+    let mut env = [0u8; 4];
+    invalid(prepare(data, 0, &mut args[0..1], &mut env)) &&
+        invalid(prepare(data, 0, &mut args, &mut env[0..3]))
+}
+
+fn exceedsLimit(data: Bytes, args: &mut [u8], env: &mut [u8]) -> Bool {
+    let Ok(count) = validate(data) else { return false; };
+    count == 1 && invalid(prepare(data, 0, &mut args, &mut env))
+}
+
+fn testEntryLimitAppliesPerList() -> Bool {
+    let mut data = [b' '; 683];
+    let lastArg = 217;
+    let lastEnv = 675;
+    copyBytes(b"[tasks.a]\ntool=\"t\"\nargs=[", &mut data[0..25]);
+    copyBytes(b"]\nenv=[", &mut data[220..227]);
+    data[682] = b']';
+    let mut i = 0;
+    while i < 64 {
+        let arg = 25 + i * 3;
+        let key = 227 + i * 7;
+        copyBytes(b"\"\",", &mut data[arg..arg + 3]);
+        copyBytes(b"\"V00=\",", &mut data[key..key + 7]);
+        data[key + 2] = lowByte(48 + i / 10);
+        data[key + 3] = lowByte(48 + i % 10);
+        i += 1;
+    }
+    let mut args = [0u8; 130];
+    let mut env = [0u8; 390];
+    let Ok(request) = prepare(&data[0..683], 0, &mut args, &mut env) else { return false; };
+    if request.argBytes != 128 || request.envBytes != 384 { return false; }
+    copyBytes(b"\"\",", &mut data[lastArg..lastArg + 3]);
+    if !exceedsLimit(&data[0..683], &mut args, &mut env) { return false; }
+    copyBytes(b"   ", &mut data[lastArg..lastArg + 3]);
+    copyBytes(b"\"V64=\",", &mut data[lastEnv..lastEnv + 7]);
+    exceedsLimit(&data[0..683], &mut args, &mut env)
+}
+
+fn testCombinedLimitIncludesLengthPrefixes() -> Bool {
+    let mut data = [b'x'; 16418];
+    let end = 26 + 16378;
+    copyBytes(b"[tasks.a]\ntool=\"t\"\nargs=[\"", &mut data[0..26]);
+    copyBytes(b"\"]\nenv=[\"A=\"]", &mut data[end..16417]);
+    let mut args = [0u8; 16380];
+    let mut env = [0u8; 5];
+    let Ok(request) = prepare(&data[0..16417], 0, &mut args, &mut env) else { return false; };
+    copyBytes(b"\"]\nenv=[\"A=x\"]", &mut data[end..16418]);
+    request.argBytes == 16380 && request.envBytes == 4 &&
+        exceedsLimit(&data[0..16418], &mut args, &mut env)
+}

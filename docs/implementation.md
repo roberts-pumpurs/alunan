@@ -71,12 +71,13 @@ first caller. Each step below can fail independently.
 - [x] [Plan the example manifest](adr/0404-task-planning.md). Compare
       the order in both engines and reject a malformed graph before
       emitting a task name.
-- [ ] Prepare arguments and explicit environment entries from the
-      original manifest. Check every request before launching the first job.
+- [x] [Prepare arguments and explicit environment entries](adr/0407-task-command.md).
+      Compare individual commands with direct execution.
 - [x] Run a [granted executable](adr/0402-granted-tools.md) with arguments and a bounded output
       capture. Fill both pipes beyond capacity, cancel the job and
       check that the child was reaped and the descriptors closed.
-- [ ] Run the [package commands](../examples/task-config/tasks.toml).
+- [ ] Check every request before launching the first job. Run the
+      [package commands](../examples/task-config/tasks.toml) in dependency order.
       Propagate the exit status and skip dependents after a failure.
 - [ ] Run independent siblings together. Drain both output streams from
       each child, cancel pending jobs and reap every started child.

@@ -1,0 +1,72 @@
+use core::bytes::{equal, find};
+use std::process::{appendToolEntry, runTool, ChildWait, SignalSend, Spawn, ToolError, ToolOutput};
+use task_config::{item, task, Span};
+
+pub struct Request implements Copy {
+    pub toolStart: usize,
+    pub toolEnd: usize,
+    pub argBytes: usize,
+    pub envBytes: usize,
+}
+
+enum List { Arguments, Environment }
+
+fn checkName(data: Bytes, first: usize, current: usize, value: Bytes) -> Result<Unit, ToolError> {
+    let name = &value[0..find(value, b'=')];
+    let mut at = first;
+    while at < current {
+        let Ok(prior) = item(data, at) else { return Err(ToolError.Invalid); };
+        let start = prior.start;
+        let end = prior.end;
+        if prior.next <= at || start > end || end > data.len() { return Err(ToolError.Invalid); }
+        let entry = &data[start..end];
+        if equal(name, &entry[0..find(entry, b'=')]) { return Err(ToolError.Invalid); }
+        at = prior.next;
+    }
+    Ok(())
+}
+
+fn encode(data: Bytes, span: &Span, list: List, dest: &mut [u8]) -> Result<usize, ToolError> {
+    if span.start >= span.end { return Ok(0); }
+    let first = span.start + 1;
+    let mut at = first;
+    let mut used = 0;
+    let mut count = 0;
+    while at < span.end {
+        let Ok(entry) = item(data, at) else { return Err(ToolError.Invalid); };
+        if entry.done { break; }
+        let start = entry.start;
+        let end = entry.end;
+        if count >= 64 || entry.next <= at || start > end || end > data.len() { return Err(ToolError.Invalid); }
+        let value = &data[start..end];
+        if list == List.Environment { checkName(data, first, at, value)?; }
+        used = appendToolEntry(&mut dest, used, value)?;
+        count += 1;
+        at = entry.next;
+    }
+    Ok(used)
+}
+
+pub fn prepare(data: Bytes, at: usize, argStorage: &mut [u8], envStorage: &mut [u8]) -> Result<Request, ToolError> {
+    let Ok(command) = task(data, at) else { return Err(ToolError.Invalid); };
+    let { tool, args, env, .._ } = move command;
+    let toolStart = tool.start;
+    let toolEnd = tool.end;
+    if toolStart >= toolEnd || toolEnd - toolStart > 64 { return Err(ToolError.Invalid); }
+    let argBytes = encode(data, &args, List.Arguments, &mut argStorage)?;
+    let envBytes = encode(data, &env, List.Environment, &mut envStorage)?;
+    if argBytes > 16384 || envBytes > 16384 - argBytes { return Err(ToolError.Invalid); }
+    Ok(Request { toolStart, toolEnd, argBytes, envBytes })
+}
+
+pub fn runPrepared(data: Bytes, request: &Request, args: Bytes, env: Bytes, out: &mut [u8], err: &mut [u8])
+    -> Result<ToolOutput, ToolError> needs Spawn, ChildWait, SignalSend, Stall {
+    let start = request.toolStart;
+    let end = request.toolEnd;
+    let argBytes = request.argBytes;
+    let envBytes = request.envBytes;
+    if start >= end || end > data.len() || argBytes > args.len() || envBytes > env.len() {
+        return Err(ToolError.Invalid);
+    }
+    runTool(&data[start..end], &args[0..argBytes], &env[0..envBytes], &mut out, &mut err)
+}

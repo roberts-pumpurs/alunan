@@ -1,0 +1,7 @@
+[package]
+name = "run_task"
+version = "0.1.0"
+
+[dependencies]
+task_command = { path = "../.." }
+task_config = { path = "../../../task-config" }
