@@ -151,6 +151,11 @@ output without a corresponding effect at the launch site.
 
 ## Mappings and synchronization
 
+The [native shared reader](../adr/0219-read-only-shared-memory.md)
+implements a read-only System V attachment with a checked byte range.
+The provider detaches it on return, including after cancellation.
+File mappings, protection changes and word waits remain proposals.
+
 A [mapping](https://man7.org/linux/man-pages/man2/mmap.2.html) owns its
 range independently of the creating descriptor. Check length, page
 alignment, offset and protection before admission. Track file backing

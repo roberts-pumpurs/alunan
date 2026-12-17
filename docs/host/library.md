@@ -28,6 +28,7 @@ The table includes proposed helpers. Declare effects on
 | [fs.visitDir](../../src/library/visitDir.alu) | whether every visitor call returned true | FsList, Stall and callback effects |
 | [fs.walk.walkEntries](../adr/0189-directory-walk.md) | bytes used for tagged relative names at two levels | FsList, FsInspect, FsOpenRead, Stall |
 | [fs.walk.walkDir](../../src/library/walkDir.alu) | whether every visitor call returned true | FsList, FsInspect, FsOpenRead, Stall and callback effects |
+| [shared.readShared](../adr/0219-read-only-shared-memory.md) | one byte at an offset within the granted range | SharedInspect, SharedAttach, SharedRead, SharedDetach |
 | [process.runChild](../adr/0173-supervised-child.md) | exit status | Spawn, ChildWait, SignalSend, Stall |
 | [fs.transfer.readTransferred](../adr/0205-read-only-descriptor-transfer.md) | bytes read into the destination through one received file | HandleExport, HandleImport, SocketPair, NetSend, NetReceive, HandleClose, FsRead, FsClose, Stall |
 | [fs.publish.replaceFile](../adr/0175-file-publication.md) | Unit after file and directory sync | FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename, Stall |

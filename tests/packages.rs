@@ -4836,6 +4836,94 @@ fn directory_walk_requires_separate_matching_grants_and_never_follows_links() {
 }
 
 #[test]
+fn shared_memory_reads_only_the_granted_range_and_detaches_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/shared.alu");
+    write(dir, "shared.alu", source);
+    ok(dir, &["build", "shared.alu", "-o", "shared"]);
+    with_faults(dir, source, include_str!("library/shared-errors.c"));
+    assert!(
+        Command::new("python3")
+            .arg("tests/library/shared.py")
+            .arg(dir.join("shared"))
+            .arg(dir.join("caller"))
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+fn shared_memory_requires_the_native_wrapper_and_all_four_effects() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/shared.alu");
+    write(
+        dir,
+        "shared.alu",
+        "use std::shared::*; fn main() -> Int { 0 }",
+    );
+    ok(dir, &["build", "shared.alu", "-o", "unused"]);
+    assert!(
+        Command::new(dir.join("unused"))
+            .env_clear()
+            .status()
+            .unwrap()
+            .success()
+    );
+    write(dir, "shared.alu", source);
+    let report = String::from_utf8(ok(dir, &["explain", "--host", "shared.alu"]).stdout).unwrap();
+    for op in [
+        "SharedInspect.size  ALUNAN_SHARED_INSPECT=",
+        "SharedAttach.readOnly  ALUNAN_SHARED_ATTACH=",
+        "SharedRead.byte  ALUNAN_SHARED_READ=",
+        "SharedDetach.release",
+    ] {
+        assert!(report.contains(&format!("binding {op}")), "{report}");
+    }
+    for target in ["wasm32-wasip2", "wasm32-wasip3", "thumbv6m-none-eabi"] {
+        err(
+            dir,
+            &["check", "shared.alu", "--target", target],
+            "has no binding",
+        );
+    }
+    for effect in [
+        "SharedInspect",
+        "SharedAttach",
+        "SharedRead",
+        "SharedDetach",
+    ] {
+        let edit = source
+            .replace(&format!("{effect}, "), "")
+            .replace(&format!(", {effect}"), "");
+        write(dir, "shared.alu", &edit);
+        err(dir, &["check", "shared.alu"], effect);
+    }
+    write(
+        dir,
+        "shared.alu",
+        &source.replace("readShared(", "SharedRead.byte("),
+    );
+    err(
+        dir,
+        &["check", "shared.alu"],
+        "shared memory operations require readShared",
+    );
+    write(
+        dir,
+        "shared.alu",
+        &source.replace("readShared(0)", "SharedRead.write(0, 1u8)"),
+    );
+    err(
+        dir,
+        &["check", "shared.alu"],
+        "unknown operation `SharedRead.write`",
+    );
+}
+
+#[test]
 fn descriptor_transfer_requires_matching_grants_and_closes_every_received_file() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

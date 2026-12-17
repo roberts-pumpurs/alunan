@@ -65,23 +65,35 @@ static int prepare_host(void) {
   if (!child_grant())
     return 0;
 #endif
-#if defined(ALU_NETWORK) || defined(ALU_CHILD) || defined(ALU_SINGLE_WORKER)
+#if defined(ALU_NETWORK) || defined(ALU_CHILD) || defined(ALU_SINGLE_WORKER) || defined(ALU_SHARED)
   // A blocking stream transfer must return to the cancellation check.
   struct sigaction action = {.sa_handler = request_stop};
   if (sigemptyset(&action.sa_mask) || sigaction(SIGINT, &action, NULL) ||
       sigaction(SIGTERM, &action, NULL))
     return 0;
 #endif
-#ifdef ALU_LISTEN
-  if (!listen_at(getenv("ALUNAN_LISTEN")))
+#ifdef ALU_SHARED
+  if (!attach_shared())
     return 0;
+#endif
+#ifdef ALU_LISTEN
+  if (!listen_at(getenv("ALUNAN_LISTEN"))) {
+#ifdef ALU_SHARED
+    detach_shared();
+#endif
+    return 0;
+  }
 #endif
   return 1;
 }
 static int finish_host(void) {
+  int failed = 0;
 #ifdef ALU_LISTEN
-  return close(listener);
-#else
-  return 0;
+  failed = close(listener);
 #endif
+#ifdef ALU_SHARED
+  if (detach_shared())
+    failed = 1;
+#endif
+  return failed;
 }
