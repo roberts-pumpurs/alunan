@@ -1,0 +1,115 @@
+use core::bytes::equal;
+use task_config::{ConfigError, Problem, Span, item, task, validate};
+
+fn rejects(data: Bytes, problem: Problem, offset: usize) -> Bool {
+    match validate(data) {
+        Ok(_) => false,
+        Err(ConfigError.At(at, cause)) => {
+            if at != offset { return false; }
+            match &cause {
+                Problem.Syntax => problem == Problem.Syntax,
+                Problem.Unsupported => problem == Problem.Unsupported,
+                Problem.ExpectedString => problem == Problem.ExpectedString,
+                Problem.ExpectedArray => problem == Problem.ExpectedArray,
+                Problem.InvalidUtf8 => problem == Problem.InvalidUtf8,
+                Problem.MissingTask => problem == Problem.MissingTask,
+                Problem.MissingTool => problem == Problem.MissingTool,
+                Problem.UnknownField => problem == Problem.UnknownField,
+                Problem.DuplicateField => problem == Problem.DuplicateField,
+                Problem.DuplicateTask => problem == Problem.DuplicateTask,
+                Problem.InvalidEnv => problem == Problem.InvalidEnv,
+                Problem.InvalidTool => problem == Problem.InvalidTool,
+                Problem.InvalidDependency => problem == Problem.InvalidDependency,
+            }
+        },
+    }
+}
+
+fn contains(data: Bytes, span: &Span, expected: Bytes) -> Bool {
+    let start = span.start;
+    let end = span.end;
+    start <= end && end <= data.len() && equal(&data[start..end], expected)
+}
+
+fn absent(span: &Span) -> Bool { span.start == 0 && span.end == 0 }
+
+fn testReadCommandsInDeclarationOrder() -> Bool {
+    let data = b"# project\n[tasks.verify]\ndeps=[\"build-core\"]\ntool=\"cargo\"\nargs=[\"test\", \"--locked\"]\ninputs=[\"src/lib.rs\"]\noutputs=[\"test log\"]\nenv=[\"RUST_BACKTRACE=1\", \"EMPTY=\", \"_K2=a=b\"]\n\n  [tasks.build-core]\ntool=\"cargo\"\nargs=[]\n# end";
+    let Ok(count) = validate(data) else { return false; };
+    let Ok(verify) = task(data, 0) else { return false; };
+    let { next, name, tool, args, deps, inputs, outputs, env } = move verify;
+    if count != 2 || !contains(data, &name, b"verify") || !contains(data, &tool, b"cargo") ||
+        !contains(data, &args, b"[\"test\", \"--locked\"]") || !contains(data, &deps, b"[\"build-core\"]") ||
+        !contains(data, &inputs, b"[\"src/lib.rs\"]") || !contains(data, &outputs, b"[\"test log\"]") ||
+        !contains(data, &env, b"[\"RUST_BACKTRACE=1\", \"EMPTY=\", \"_K2=a=b\"]") { return false; }
+    if next >= data.len() || data[next] != b'[' || args.start >= args.end { return false; }
+    let Ok(command) = item(data, args.start + 1) else { return false; };
+    let Ok(flag) = item(data, command.next) else { return false; };
+    let start = flag.start;
+    let end = flag.end;
+    if start > end || end > data.len() || !equal(&data[start..end], b"--locked") { return false; }
+    secondTask(data, next)
+}
+
+fn secondTask(data: Bytes, at: usize) -> Bool {
+    let Ok(build) = task(data, at) else { return false; };
+    let { next, name, tool, args, deps, inputs, outputs, env } = move build;
+    next == data.len() && contains(data, &name, b"build-core") && contains(data, &tool, b"cargo") &&
+        contains(data, &args, b"[]") && absent(&deps) && absent(&inputs) && absent(&outputs) && absent(&env)
+}
+
+fn testRequireTaskAndTool() -> Bool {
+    rejects(b"", Problem.MissingTask, 0) &&
+        rejects(b"# empty", Problem.MissingTask, 7) &&
+        rejects(b"tool=\"cargo\"", Problem.MissingTask, 0) &&
+        rejects(b"[tasks.a]\nargs=[]\n[tasks.b]\ntool=\"git\"", Problem.MissingTool, 0) &&
+        rejects(b"[tasks.a]\ntool=\"git\"\n[tasks.b]", Problem.MissingTool, 21)
+}
+
+fn testRejectUnknownFieldAndWrongTypes() -> Bool {
+    rejects(b"[tasks.a]\ncommand=\"ls\"", Problem.UnknownField, 10) &&
+        rejects(b"[tasks.a]\ntool=[\"cargo\"]", Problem.ExpectedString, 10) &&
+        rejects(b"[tasks.a]\nargs=\"test\"", Problem.ExpectedArray, 10) &&
+        rejects(b"[tasks.a]\nenv=\"LANG=C\"", Problem.ExpectedArray, 10) &&
+        rejects(b"[tasks.a]\ndeps=[1]", Problem.ExpectedString, 16)
+}
+
+fn testRejectDuplicateFields() -> Bool {
+    rejects(b"[tasks.a]\ntool=\"git\"\ntool=\"git\"", Problem.DuplicateField, 21) &&
+        rejects(b"[tasks.a]\nargs=[]\ntool=\"git\"\nargs=[]", Problem.DuplicateField, 29)
+}
+
+fn testRejectNonAdjacentDuplicateTask() -> Bool {
+    rejects(b"[tasks.a]\ntool=\"git\"\n[tasks.b]\ntool=\"git\"\n[ tasks . a ]\ntool=\"git\"", Problem.DuplicateTask, 42)
+}
+
+fn testRejectCommandsAndPathsAsGrants() -> Bool {
+    rejects(b"[tasks.a]\ntool=\"\"", Problem.InvalidTool, 16) &&
+        rejects(b"[tasks.a]\ntool=\"git status\"", Problem.InvalidTool, 16) &&
+        rejects(b"[tasks.a]\ntool=\"/bin/sh\"", Problem.InvalidTool, 16) &&
+        rejects(b"[tasks.a]\ntool=\"ls;pwd\"", Problem.InvalidTool, 16)
+}
+
+fn testRequireExplicitEnvironmentAssignments() -> Bool {
+    rejects(b"[tasks.a]\nenv=[\"PATH\"]", Problem.InvalidEnv, 16) &&
+        rejects(b"[tasks.a]\nenv=[\"=value\"]", Problem.InvalidEnv, 16) &&
+        rejects(b"[tasks.a]\nenv=[\"A=\", \"9B=value\"]", Problem.InvalidEnv, 22) &&
+        rejects(b"[tasks.a]\nenv=[\"A-B=value\"]", Problem.InvalidEnv, 16)
+}
+
+fn testRequireBareDependencies() -> Bool {
+    rejects(b"[tasks.a]\ndeps=[\"\"]", Problem.InvalidDependency, 17) &&
+        rejects(b"[tasks.a]\ndeps=[\"b\", \"two words\"]", Problem.InvalidDependency, 22)
+}
+
+fn testLeaveGraphPolicyToCaller() -> Bool {
+    match validate(b"[tasks.a]\ntool=\"run_2-x\"\ndeps=[\"a\", \"b\", \"b\"]") {
+        Ok(n) => n == 1,
+        Err(_) => false,
+    }
+}
+
+fn testCheckUtf8BeforeParsing() -> Bool {
+    rejects(b"[tasks.a]\ntool=\"git\"\n# \xff", Problem.InvalidUtf8, 23) &&
+        rejects(b"bad\n#\xe2\x82", Problem.InvalidUtf8, 5)
+}

@@ -1,0 +1,173 @@
+use core::bytes::equal;
+use crate::syntax::{ConfigError, Kind, Problem, Statement, item, statement};
+
+pub struct Span implements Copy { pub start: usize, pub end: usize }
+
+pub struct Task {
+    pub next: usize,
+    pub name: Span,
+    pub tool: Span,
+    pub args: Span,
+    pub deps: Span,
+    pub inputs: Span,
+    pub outputs: Span,
+    pub env: Span,
+}
+
+fn letterOrUnderscore(c: u8) -> Bool {
+    (c >= b'A' && c <= b'Z') || (c >= b'a' && c <= b'z') || c == b'_'
+}
+
+fn bareName(name: Bytes) -> Bool {
+    let mut i = 0;
+    while i < name.len() {
+        let c = name[i];
+        if !letterOrUnderscore(c) && c != b'-' && (c < b'0' || c > b'9') { return false; }
+        i += 1;
+    }
+    name.len() > 0
+}
+
+fn assignment(entry: Bytes) -> Bool {
+    if entry.len() == 0 || !letterOrUnderscore(entry[0]) { return false; }
+    let mut i = 1;
+    while i < entry.len() {
+        let c = entry[i];
+        if c == b'=' { return true; }
+        if !letterOrUnderscore(c) && (c < b'0' || c > b'9') { return false; }
+        i += 1;
+    }
+    false
+}
+
+enum Entries { Environment, Dependencies }
+
+fn checkItems(data: Bytes, span: &Span, entries: Entries) -> Result<Unit, ConfigError> {
+    if span.start >= span.end { return Err(ConfigError.At(span.start, Problem.Syntax)); }
+    let mut at = span.start + 1;
+    while at < span.end {
+        let entry = item(data, at)?;
+        if entry.done { break; }
+        let start = entry.start;
+        let end = entry.end;
+        if start > end || end > data.len() { return Err(ConfigError.At(at, Problem.Syntax)); }
+        let value = &data[start..end];
+        match entries {
+            Entries.Environment => {
+                if !assignment(value) { return Err(ConfigError.At(start, Problem.InvalidEnv)); }
+            },
+            Entries.Dependencies => {
+                if !bareName(value) { return Err(ConfigError.At(start, Problem.InvalidDependency)); }
+            },
+        };
+        if entry.next <= at { return Err(ConfigError.At(at, Problem.Syntax)); }
+        at = entry.next;
+    }
+    Ok(())
+}
+
+impl Span {
+    fn record(&mut self, field: &Statement, expected: Kind) -> Result<Unit, ConfigError> {
+        if self.start != 0 { return Err(ConfigError.At(field.start, Problem.DuplicateField)); }
+        if field.kind != expected {
+            let problem = if expected == Kind.Scalar { Problem.ExpectedString } else { Problem.ExpectedArray };
+            return Err(ConfigError.At(field.start, problem));
+        }
+        self.start = field.valueStart;
+        self.end = field.valueEnd;
+        Ok(())
+    }
+}
+
+pub fn task(data: Bytes, at: usize) -> Result<Task, ConfigError> {
+    let header = statement(data, at)?;
+    if header.kind != Kind.Table { return Err(ConfigError.At(header.start, Problem.MissingTask)); }
+    let absent = Span { start: 0, end: 0 };
+    let mut tool = copy absent;
+    let mut args = copy absent;
+    let mut deps = copy absent;
+    let mut inputs = copy absent;
+    let mut outputs = copy absent;
+    let mut env = move absent;
+    let mut pos = header.next;
+    while pos < data.len() {
+        let field = statement(data, pos)?;
+        if field.kind == Kind.Table || field.kind == Kind.End {
+            pos = field.start;
+            break;
+        }
+        let start = field.keyStart;
+        let end = field.keyEnd;
+        if start > end || end > data.len() { return Err(ConfigError.At(pos, Problem.Syntax)); }
+        let key = &data[start..end];
+        if equal(key, b"tool") {
+            tool.record(&field, Kind.Scalar)?;
+            let first = tool.start;
+            let last = tool.end;
+            if first > last || last > data.len() || !bareName(&data[first..last]) {
+                return Err(ConfigError.At(tool.start, Problem.InvalidTool));
+            }
+        } else if equal(key, b"args") {
+            args.record(&field, Kind.Array)?;
+        } else if equal(key, b"deps") {
+            deps.record(&field, Kind.Array)?;
+            checkItems(data, &deps, Entries.Dependencies)?;
+        } else if equal(key, b"inputs") {
+            inputs.record(&field, Kind.Array)?;
+        } else if equal(key, b"outputs") {
+            outputs.record(&field, Kind.Array)?;
+        } else if equal(key, b"env") {
+            env.record(&field, Kind.Array)?;
+            checkItems(data, &env, Entries.Environment)?;
+        } else { return Err(ConfigError.At(field.start, Problem.UnknownField)); }
+        if field.next <= pos { return Err(ConfigError.At(pos, Problem.Syntax)); }
+        pos = field.next;
+    }
+    if tool.start == 0 { return Err(ConfigError.At(header.start, Problem.MissingTool)); }
+    Ok(Task {
+            next: pos,
+            name: Span { start: header.keyStart, end: header.keyEnd },
+            tool: move tool, args: move args, deps: move deps,
+            inputs: move inputs, outputs: move outputs, env: move env,
+        })
+}
+
+fn validateTask(data: Bytes, at: usize) -> Result<usize, ConfigError> {
+    let current = task(data, at)?;
+    let { next, name, ..rest } = move current;
+    let first = name.start;
+    let last = name.end;
+    if first > last || last > data.len() { return Err(ConfigError.At(at, Problem.Syntax)); }
+    let key = &data[first..last];
+    let mut pos = 0;
+    while pos < at {
+        let prior = statement(data, pos)?;
+        if prior.start >= at { break; }
+        let start = prior.keyStart;
+        let end = prior.keyEnd;
+        if start > end || end > data.len() { return Err(ConfigError.At(pos, Problem.Syntax)); }
+        if prior.kind == Kind.Table && equal(&data[start..end], key) {
+            return Err(ConfigError.At(at, Problem.DuplicateTask));
+        }
+        if prior.next <= pos { return Err(ConfigError.At(pos, Problem.Syntax)); }
+        pos = prior.next;
+    }
+    Ok(next)
+}
+
+pub fn validate(data: Bytes) -> Result<usize, ConfigError> {
+    match utf8(data) {
+        Ok(_) => (),
+        Err(e) => { return Err(ConfigError.At(e.offset(), Problem.InvalidUtf8)); },
+    };
+    let mut count = 0;
+    let mut at = 0;
+    while at < data.len() {
+        let next = validateTask(data, at)?;
+        if next <= at { return Err(ConfigError.At(at, Problem.Syntax)); }
+        count += 1;
+        at = next;
+    }
+    if count == 0 { return Err(ConfigError.At(0, Problem.MissingTask)); }
+    Ok(count)
+}
