@@ -9,7 +9,7 @@ Which status does the build return if `check` also fails?
 rg -n 'tasks\.|deps' examples/task-config/tasks.toml
 rg -n 'fn (ready|claim|finish|cancel)|state\[dep\]' examples/task-graph/src/schedule.alu
 rg -n 'execute\(|runBatch|runOne|runToolPair|runPrepared' examples/tasks/src
-rg -n 'claim\(|LaunchKind|finish\(|firstFailure' examples/tasks/src
+rg -n 'claim\(|Launch\.|finish\(|firstFailure' examples/tasks/src
 rg -n 'Spawn_capturePair|prepare_tool|capture_tools|supervise' src/adr_0071_host_environments/child.c
 ```
 

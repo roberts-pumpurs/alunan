@@ -37,13 +37,14 @@ It reports a graph error for a missing name or invalid range. Call
 After validation succeeds, keep the same bytes, callback and state slice.
 Only the scheduler should write the slice. One coordinator calls
 `claim(data, &mut state, reference)` when it has capacity to start a job.
-Handle any graph error before inspecting the launch.
+Handle any `GraphError` first. For `Ok(launch)`, use `match move launch`.
+Only `Launch.Start(task)` binds a task index.
 
-| `launch.kind` | Coordinator action |
+| `Launch` | Coordinator action |
 | --- | --- |
-| `LaunchKind.Start` | Start `launch.task`. The scheduler has marked it running. |
-| `LaunchKind.Wait` | Wait for a running job to finish. |
-| `LaunchKind.Done` | Stop. No job can start and none is running. |
+| `Launch.Start(task)` | Start `task`. The scheduler has marked it running. |
+| `Launch.Wait` | Wait for a running job to finish. |
+| `Launch.Done` | Stop. No job can start and none is running. |
 
 The first eligible declaration wins. Call
 `finish(&mut state, task, Outcome.Succeeded)` only after success.

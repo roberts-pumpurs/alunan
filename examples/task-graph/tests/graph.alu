@@ -1,4 +1,4 @@
-use task_graph::{GraphError, LaunchKind, Lookup, Problem, Span, claim, edge, validate};
+use task_graph::{GraphError, Launch, Lookup, Problem, Span, claim, edge, validate};
 
 fn forward(data: Bytes, task: usize, slot: usize) -> Result<Span, Lookup> {
     if task == 0 {
@@ -15,7 +15,11 @@ fn resolves(result: Result<usize, GraphError>, expected: usize) -> Bool {
 
 fn starts(data: Bytes, state: &mut [u8], task: usize, reference: fn(Bytes, usize, usize) -> Result<Span, Lookup>) -> Bool {
     let Ok(launch) = claim(data, &mut state, reference) else { return false; };
-    launch.kind == LaunchKind.Start && launch.task == task
+    match move launch {
+        Launch.Start(index) => index == task,
+        Launch.Wait => false,
+        Launch.Done => false,
+    }
 }
 
 fn testForwardAndEnd() -> Bool {

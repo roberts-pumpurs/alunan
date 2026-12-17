@@ -1,5 +1,5 @@
 use task_config::{ConfigError, Problem as ConfigProblem};
-use task_graph::{GraphError, LaunchKind, Lookup, Problem as GraphProblem, Span, claim};
+use task_graph::{GraphError, Launch, Lookup, Problem as GraphProblem, Span, claim};
 use tasks::{Capacity, prepare, reference, taskAt};
 
 fn pointsTo(result: Result<Span, Lookup>, start: usize, end: usize) -> Bool {
@@ -30,7 +30,11 @@ fn testForwardDependencyUsesOnlyTaskPrefix() -> Bool {
     let Ok(count) = prepare(data, &mut state) else { return false; };
     if count != 2 || state[2] != 99u8 { return false; }
     let Ok(launch) = claim(data, &mut state[0..2], reference) else { return false; };
-    launch.kind == LaunchKind.Start && launch.task == 1
+    match move launch {
+        Launch.Start(index) => index == 1,
+        Launch.Wait => false,
+        Launch.Done => false,
+    }
 }
 
 fn testDuplicateTaskBeforeCapacityCheck() -> Bool {

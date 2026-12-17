@@ -12,7 +12,7 @@ use std::thread::Threads;
 use task_cache::{invalidate, lookup, publishSuccess};
 use task_command::{prepare as prepareCommand, runPrepared};
 use task_config::{ConfigError, Span, item, task};
-use task_graph::{GraphError, LaunchKind, Outcome, cancel, claim, finish};
+use task_graph::{GraphError, Launch, Outcome, cancel, claim, finish};
 use task_inputs::{Lookup, Selection, lookup as findPath, outputDigest, projectPaths};
 use tasks::{Capacity, prepare, reference, preflight, offsetSlot, forward, fail, exitStatus, toolFailure};
 
@@ -140,9 +140,12 @@ fn main<A>(project: &ReadDir<Project>, tools: &ReadDir<Tools>, cache: &ReadDir<C
         let Ok(launch) = claim(data, &mut state[0..count], reference) else {
             return fail(b"invalid task graph", 1);
         };
-        if launch.kind == LaunchKind.Done { break; }
-        let index = launch.task;
-        if launch.kind != LaunchKind.Start || index >= count { return fail(b"invalid task launch", 2); }
+        let index = match move launch {
+            Launch.Start(i) => i,
+            Launch.Wait => { return fail(b"invalid task launch", 2); },
+            Launch.Done => { break; },
+        };
+        if index >= count { return fail(b"invalid task launch", 2); }
         let slot = offsetSlot(index);
         let Ok(offset) = readBig(&offsets[slot..slot + 2]) else { return fail(b"invalid task offset", 2); };
         let Ok(current) = task(data, offset) else { return fail(b"invalid manifest", 1); };

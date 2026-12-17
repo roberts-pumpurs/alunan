@@ -1,5 +1,5 @@
 use core::bytes::{equal, fieldEnd};
-use task_graph::{GraphError, LaunchKind, Lookup, Outcome, Problem, Span, cancel, claim, finish, validate};
+use task_graph::{GraphError, Launch, Lookup, Outcome, Problem, Span, cancel, claim, finish, validate};
 
 fn reference(data: Bytes, task: usize, slot: usize) -> Result<Span, Lookup> {
     let mut start = 0;
@@ -44,10 +44,10 @@ fn step(data: Bytes, state: &mut [u8], event: Bytes) -> Bool {
         return false;
     }
     let Ok(launch) = claim(data, &mut state, reference) else { return false; };
-    match launch.kind {
-        LaunchKind.Start => event.len() > 0 && event[0] == b'>' && named(data, launch.task, &event[1..event.len()]),
-        LaunchKind.Wait => equal(event, b"wait"),
-        LaunchKind.Done => equal(event, b"done"),
+    match move launch {
+        Launch.Start(task) => event.len() > 0 && event[0] == b'>' && named(data, task, &event[1..event.len()]),
+        Launch.Wait => equal(event, b"wait"),
+        Launch.Done => equal(event, b"done"),
     }
 }
 
