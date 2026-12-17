@@ -70,3 +70,27 @@ gets stuck when the second loan finds the parameter slot empty.
 The examples check bytes and offsets for these inputs. They leave pointer
 identity, lifetime checking, suspension in the original `main` and
 compiler correctness outside the proof.
+
+## The caller
+
+Which byte survives the call to `pause`? Search the [original caller](../../tests/programs/lending-cursor.alu)
+with `rg -n 'argv|first|tail|pause|second' tests/programs/lending-cursor.alu`.
+The exporter rejects the `&[Bytes]` argument. For a separate manual
+check, remove only the unused `argv` parameter in a temporary copy.
+Export `main` with `dump-lean --machine --item main`. With `Alunan` on
+the Lean search path, append this check to the export.
+
+```lean
+set_option maxRecDepth 8192 in
+theorem answer : Subject.program.run 512 [] = some (.returned (.signed 0) []) := by decide +kernel
+#print axioms answer
+```
+
+The interpreter and native code both returned zero. Lean checked the
+same result within 512 steps using only `propext`. Changing `&first[1..2]`
+to `&first[0..1]` selected `a` instead of `b`. Both engines returned six.
+Lean rejected zero and accepted six. Inserting `discard pairs.next();`
+after `pause();` in the original body failed the loan check at the pull.
+This experiment checks a call that returns immediately. The
+[full-pipe test](../../tests/library/task-output.py) separately checks
+views across actual native task switches.

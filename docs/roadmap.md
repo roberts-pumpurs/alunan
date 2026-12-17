@@ -138,9 +138,16 @@ the remaining P2 extensions.
    The [lending scan](adr/0272-lending-cursor.md) yields `ab` and `bc`
    from `abc` and stops at offset two. Returning `ab` instead of `bd`
    on `abd` must fail the view check despite unchanged offsets and
-   answers. Next, export [`nextOrReset`](../tests/programs/lending-cursor.alu).
-   Check restoration after a nested loan, a kept view and both resets.
-   Reject a second pull while the view remains live.
+   answers. [`nextOrReset`](adr/0276-lending-cursor-reborrow.md)
+   restores the cursor twice, first to the helper and then to its caller.
+   Changing the exhaustion reset to one must fail even though all three
+   replies agree. Reject a second pull while the view remains live.
+   Next, export [the caller](../tests/programs/lending-cursor.alu)
+   with its `&[Bytes]` argument. A [manual check](adr/0276-lending-cursor-reborrow.md#the-caller)
+   covers the body without that unused argument. Automate the changed
+   slice and early pull checks with the original signature. The empty
+   `pause` declares `Suspend` and returns immediately. Use
+   [full pipes](../tests/library/task-output.py) to test actual suspension.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run

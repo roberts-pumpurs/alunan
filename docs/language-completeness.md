@@ -166,6 +166,7 @@ subset leaves the rest of a proposal open.
 | 0273 | [Cursor induction](adr/0273-cursor-induction.md) proves the scan with zero tests before and after the decrement terminates for every valid 32-bit and 64-bit count. A stale count, a stalled pull or a reversed exhaustion edge fails. | The generator expects one path to the loop and equal costs for the two byte returns. A different comparison or a billion-count guard leaves an open proof. |
 | 0274 | [Extended WebSocket lengths](adr/0274-extended-dispatch-lengths.md) check a 125-byte ping, a 126-byte fragment and a 127-byte echo. Corrupting the pending byte at index 124 fails replay with unchanged admission counts. | Replay caps data at 1 MiB and pings at 125 bytes. The 65,535 and 65,536 checks cover length encoding alone. |
 | 0275 | [Linked checksum calls](adr/0275-linked-checksum-loans.md) match the observed caller range and event order across 512 calls. Redirecting the second call to a copy preserves all sums and fails every address comparison for that call. | The probe instruments a separate build. It observes entry and return. Native provenance, lifetime and nonretention remain assumptions. |
+| 0276 | [Nested cursor loans](adr/0276-lending-cursor-reborrow.md) clear both caller slots during the inner pull. Lean checks the restored bytes and offset on each return. | Three inputs within 96 steps. Reborrows require an exclusive parameter. Pointer identity and view lifetimes remain outside the graph. |
 
 ### What changed after writing the WebSocket pair
 

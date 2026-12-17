@@ -29,7 +29,9 @@ two unrefined fields in order, `Bytes` and `usize`. It distinguishes
 the local owner `.cursor` from the exclusive receiver `.cursorRef`.
 Only the offset can change. An exported `Option<Bytes>` result must
 borrow from one such receiver. The exporter rejects by-value parameters,
-moves, shared or mixed access, reborrows and assumed calls to `Pairs.next`.
+moves, shared or mixed access and assumed calls to `Pairs.next`.
+[ADR 0276](0276-lending-cursor-reborrow.md) adds reborrows from an
+exclusive cursor parameter.
 
 The [machine](../../verification/Alunan.lean) clears the owner slot
 in the suspended caller and restores both fields on return. Two
@@ -72,5 +74,5 @@ All three engines observed `ab` in place of `bd`.
 The kernel checks the exported graph. The proof audit reported only
 `propext` for the five scan theorems. The comparison tests the
 exporter and both execution paths on these inputs. It does not prove
-compiler correctness or termination for other inputs. The graph excludes
-the reborrow in `nextOrReset` and the suspension in the original `main`.
+compiler correctness or termination for other inputs. The scan graph
+excludes the suspension in the original `main`.

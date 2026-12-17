@@ -212,8 +212,13 @@ for the packaged compiler.
   [a missing declaration](../tests/programs/hidden-suspension.alu) through
   the handler and helper to the signature. Run
   `cargo test --locked suspension_effects` and `cargo test --locked native_local_handlers`.
-  The prototype uses the ADR's provisional spelling. It can declare
-  possible suspension. It has no scheduler or saved continuations.
+  In the [native connection scheduler](adr/0089-connection-scheduling.md),
+  [`park` and `switch_task`](../src/adr_0071_host_environments/network.c)
+  save the connection's execution state and let the same worker run
+  another connection. Run `cargo test --locked --test packages task_output`.
+  With [two full pipes](../tests/library/task-output.py), a third peer
+  must finish while two writers wait. Check the borrowed bytes again
+  after one writer resumes and the other receives cancellation.
 - [x] Forward [named callbacks](../tests/programs/callback.alu) through
   generic helpers. Test the printer, a pure function, [fallible output](../tests/programs/callback-result.alu)
   and [growth through a captured allocator](../tests/programs/callback-allocator.alu).
@@ -979,7 +984,7 @@ nothing. Update the row when a test lands.
 
 | ADR | Status and gap | Requires | Rust module | Acceptance criteria | Verification |
 | --- | --- | --- | --- | --- | --- |
-| [0005](adr/0005-suspension.md) | Partial. Signatures constrain calls, trait methods, callbacks and handlers. No scheduler or editor support. | 0001, 0007 | [`adr_0005_suspension`](../src/adr_0005_suspension.rs) | Reject a suspending helper, callback or handler under a non-suspending signature. Accept a blocking reader. | `cargo test --locked suspension_effects` and `cargo test --locked callback_effects` |
+| [0005](adr/0005-suspension.md) | Partial. Signatures constrain calls, trait methods, callbacks and handlers. Native connection tasks can suspend on I/O. Editor highlighting remains open. | 0001, 0007 | [`adr_0005_suspension`](../src/adr_0005_suspension.rs) | Reject a suspending helper, callback or handler under a non-suspending signature. Accept a blocking reader. | `cargo test --locked suspension_effects` and `cargo test --locked callback_effects` |
 | [0006](adr/0006-traits-and-effects.md) | Shared methods check effects on calls and implementations. A parameterized effect accepts one type or policy. General bounds remain open. | 0001, 0036 | [`adr_0006_traits_and_effects`](../src/adr_0006_traits_and_effects.rs) | Dispatch a matcher by type and an emitter by handler. Distinguish missing trait implementations from wrong effect arguments. | `cargo test --locked matcher_and_emit`, `cargo test --locked policy_effect`, `cargo test --locked trait_effect` and `cargo test --locked host_capability` |
 | [0010](adr/0010-discard.md) | Verified for current types, including owner pairs and retry errors. | 0009, 0014 | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Reject unused non-unit results and discarded owners. Evaluate `discard` once and propagate only when `?` is present. | `cargo test --locked -- explicit_discard propagation_skips owned_results` and [the program corpus](research/pilot/corpus.py) |
 | [0011](adr/0011-memory-safety.md) | Partial. Bounds and local frees checked. Escaping loans and races remain. | 0012, 0014, 0041 | `adr_0011_memory_safety`, `adr_0060_loan_analysis` | Reject dangling views, invalidating resets, uninitialized reads, races and duplicate releases. Run valid native cases under sanitizers without a collector. | `cargo test --locked reject_unsafe_edits` and future `cargo test --locked memory_safety` |
