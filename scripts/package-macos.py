@@ -2,6 +2,7 @@
 
 import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -103,7 +104,9 @@ def package(binary):
         root = Path(work) / name
         (root / "bin").mkdir(parents=True)
         shutil.copy(binary, root / "bin/alunan")
-        shutil.copytree("examples", root / "examples")
+        examples = sp.check_output(["git", "-c", "tar.umask=0022", "archive", "HEAD", "examples"])
+        with tarfile.open(fileobj=io.BytesIO(examples)) as sources:
+            sources.extractall(root, members=(entry for entry in sources if entry.isfile()))
         shutil.copy("scripts/macos-toolchain.txt", root)
         shutil.copyfile("scripts/installed.md", root / "README.md")
         notices(root / "notices")
