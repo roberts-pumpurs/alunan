@@ -71,15 +71,6 @@ pub const SOURCES: &[Source] = &[
     library!("core::bytes", "find", "find"),
     library!(
         "core::bytes",
-        "fields",
-        "fieldEnd",
-        "splitField",
-        "trimAsciiStart",
-        "trimAsciiEnd",
-        "trimAscii"
-    ),
-    library!(
-        "core::bytes",
         "bytes",
         "equal",
         "equalAscii",

@@ -44,10 +44,14 @@ def check(compiler):
         probe("use core::encoding::digit;\n" + main, "unknown toolchain path core::encoding::digit")
 
         probe((ROOT / "tests/library/codecs.alu").read_text())
-        for retired in ("core::encoding::base64", "std::fs::readFile"):
+        for retired in (
+            "core::encoding::base64", "std::fs::readFile", "core::bytes::fieldEnd",
+            "core::bytes::splitField", "core::bytes::trimAsciiStart", "core::bytes::trimAsciiEnd",
+            "core::bytes::trimAscii",
+        ):
             probe(f"use {retired};\n" + main, f"unknown toolchain path {retired}")
         print(f"Checked {len(paths)} declarations, {len(modules)} modules including roots, "
-              "private digit and both package boundaries.")
+              "private digit and retired package imports.")
 
 
 if __name__ == "__main__":

@@ -70,3 +70,28 @@ with block and single-byte reads. Search preserved NUL and `0xff` in
 matching lines and found the last line without a final LF. Recursive
 search and parallel search with one and two workers agreed on the
 files selected by `src/**/main.alu`.
+
+## Verify the migration
+
+Run these commands at the repository root with `ALUNAN` set to the
+absolute path of the rebuilt compiler.
+
+```sh
+rg -n '^byte_fields =' examples -g alunan.toml
+python3 -B scripts/library-inventory/lookup.py "$ALUNAN"
+python3 -B examples/byte-fields/verify.py "$ALUNAN"
+cargo test --locked --test packages search_text::
+```
+
+Besides the package's own test caller, eight manifests declare a direct
+dependency. Nineteen existing locks changed
+because applications also import packages that use the helpers. For
+example, [fetch](../../examples/fetch/alunan.lock) reaches the package
+through `http_codec`. The Rust dependencies in the search-regex lock
+stayed the same.
+
+For 17 command selections in search, fetch, tasks and the HTTP and
+issue packages, the launch inputs, requests, bindings and provider
+identities from `explain --host --locked` matched before and after the
+import changes. The comparison omits source locations, which moved
+when the imports changed. The lookup check rejects all five old names.

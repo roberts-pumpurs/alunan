@@ -362,6 +362,9 @@ authentication remains open.
 
 The [byte field package](adr/1105-byte-fields.md) splits and trims borrowed
 bytes. A relocated caller matched 72 Python cases in both engines.
+Eight packages now depend on it directly. The migration removed five
+built-in names, leaving [243 public paths](research/library-inventory.md#byte-fields).
+Search filters use the same delimiter scan as the line reader.
 
 ### Language reference and conformance
 

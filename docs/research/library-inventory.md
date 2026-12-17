@@ -32,7 +32,7 @@ In a scratch copy, registering a second public function beside `base64`
 raised the count to 251. Replacing the call on line 28 of the codec
 test left only line 13 for that file in the Base64 row. The lookup
 check now reads the current source, checks each path under its own alias
-and requires both retired imports to fail.
+and requires each retired import to fail.
 
 ## Review changes to compiler exports
 
@@ -198,7 +198,16 @@ original counts so subsequent moves have a fixed baseline.
 
 [The file reader](../adr/1103-file-reader-package.md) moved from
 `std::fs::readFile` to an ordinary dependency in search and store.
-The inventory now counts 248 paths, including 149 proposed package
+This left 248 paths, including 149 proposed package
 paths, 85 intrinsics and 14 language paths. It still finds 59 bare
 names. The [ordered collection](../adr/1102-ordered-bytes.md) came
 from the store itself, so moving it changed no compiler exports.
+
+## Byte fields
+
+[ADR 1105](../adr/1105-byte-fields.md) moved five names from `core::bytes`
+into [byte_fields](../../examples/byte-fields/src/lib.alu). The inventory
+counts 243 paths, of which 144 are package candidates, 85 are intrinsics
+and 14 supply language operations. The 59 bare names, three roots and
+27 child modules are unchanged. The lookup check rejects the five old
+paths and the earlier Base64 and whole-file reader imports.

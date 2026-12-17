@@ -284,7 +284,8 @@ needs one observable result across the service, database and live clients.
 
 - [x] [Extract byte field operations](adr/1105-byte-fields.md).
       Check the five functions in a locked caller outside the checkout.
-- [ ] Migrate field callers, compare grants and retire the built-in paths.
+- [x] Migrate eight field callers, compare grants and retire all five
+      built-in paths. Check the 19 affected lockfiles.
 
 ## Language reference and conformance
 
