@@ -13,7 +13,10 @@ violates the loan.
 The [reviewed command](src/bin/reviewed.alu) forbids allocation,
 waiting, suspension, nontermination, panic, abort and raising an error.
 The compiler checks the [admission record](../../src/adr_0091_cargo_integration/bridge/admission.rs)
-before accepting those promises.
+before accepting those promises. The `window` helper checks both
+endpoints before passing the selected bytes to `checksum`. An empty
+range makes one call. An invalid range returns zero without calling
+Rust.
 
 ## Run both commands
 
@@ -106,7 +109,10 @@ On arm64 macOS, inspect the assumed call from this directory.
 graph to the Rust body, adapter and slice reconstruction. The
 [allocation model](../../docs/adr/0187-checksum-loan.md) checks the
 range and token for a live block. Relating that token to a native
-address remains a premise. The checker rebuilds each Rust mutation.
+address remains a premise. The [window proof](../../docs/adr/0194-checksum-window.md)
+follows both guards and the selected subrange. The checker changes
+the slice start to zero and requires the event proof to fail. It also
+rebuilds each Rust mutation.
 
 Use Python 3.11 or later, rustup, Lean 4.36.0, Nix with flakes and
 the system C compiler. From the repository root, prepare the pinned

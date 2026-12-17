@@ -50,7 +50,9 @@ the remaining P2 extensions.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).
-   Change arithmetic, length, logging and the Alunan argument separately.
+   [Window selection](adr/0194-checksum-window.md) covers the caller's
+   guards and byte range. Change arithmetic, length, logging, the Alunan
+   argument and the start of the slice separately.
 
 ## P0. Keep the reference programs working
 

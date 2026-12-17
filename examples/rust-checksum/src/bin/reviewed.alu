@@ -4,8 +4,20 @@ fn checksum(data: Bytes) -> u32 forbids Wait, Suspend, Stall, Alloc, Panic, Abor
     digest(data)
 }
 
+fn window(data: Bytes, first: usize, past: usize) -> u32
+    forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
+    if first > past { return 0u32; }
+    if past > data.len() { return 0u32; }
+    checksum(&data[first..past])
+}
+
 fn main() -> Int forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
     if checksum(b"\x01\x00\xff") != 256u32 { return 1; }
     if checksum(b"") != 0u32 { return 2; }
+    let bytes = b"\xff\x01\x00\xff\x02";
+    if window(bytes, 1, 4) != 256u32 { return 3; }
+    if window(bytes, 3, 3) != 0u32 { return 4; }
+    if window(bytes, 4, 3) != 0u32 { return 5; }
+    if window(bytes, 0, 6) != 0u32 { return 6; }
     0
 }

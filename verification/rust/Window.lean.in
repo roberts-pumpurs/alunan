@@ -1,0 +1,66 @@
+import Loan
+import WindowGraph
+open Aeneas Aeneas.Std Result alunan_bridge Alunan.V3
+
+namespace Window
+
+attribute [local cbv_opaque] Nat.ble Nat.sub List.length List.take List.drop
+attribute [local cbv_eval] List.length_cons List.length_nil
+
+theorem call (xs : List Nat) (first past answer : Nat)
+    (bytes : (Value.bytes xs).valid 64 .bytes)
+    (start : first < 2^64) (stop : past < 2^64) (fits : answer < 2^32) :
+    let output := Value.scalar .u32 answer
+    let args := [Value.bytes xs, .scalar .usize first, .scalar .usize past]
+    let entry := Boundary.function ("BRIDGE_SYMBOL".toList.map Char.toNat)
+    WindowGraph.program.run 12 args [output] =
+      if first ≤ past ∧ past ≤ xs.length then
+        some (.returned output [.assumed entry [.bytes ((xs.drop first).take (past - first))] output])
+      else some (.returned (.scalar .u32 0) []) := by
+  dsimp only
+  have a : (Value.scalar .usize first).valid 64 .usize := by
+    simp [Value.valid, Ty.limit]; exact ⟨rfl, decide_eq_true start⟩
+  have b : (Value.scalar .usize past).valid 64 .usize := by
+    simp [Value.valid, Ty.limit]; exact ⟨rfl, decide_eq_true stop⟩
+  have c : (Value.scalar .u32 answer).valid 64 .u32 := by
+    simp [Value.valid, Ty.limit]; exact ⟨rfl, decide_eq_true fits⟩
+  unfold Program.run
+  rw [WindowGraph.checked]
+  simp only [Program.entry, WindowGraph.program, List.length_cons, List.length_nil, List.zip_cons_cons,
+    List.zip_nil_left, List.all_cons, List.all_nil, bytes, a, b, c]
+  cbv
+  cases h : Nat.ble past.succ first <;> cbv
+  case true => rw [Nat.ble_eq] at h; simp [show ¬first ≤ past by omega]
+  cases k : Nat.ble xs.length.succ past <;> cbv
+  case true => rw [Nat.ble_eq] at k; simp [show ¬past ≤ xs.length by omega]
+  rw [Bool.eq_false_iff, ne_eq, Nat.ble_eq] at h k
+  have inside : first ≤ past ∧ past ≤ xs.length := by omega
+  simp only [ite_eq_left inside, show first.ble past = true by rw [Nat.ble_eq]; omega,
+    show past.ble xs.length = true by rw [Nat.ble_eq]; omega]
+  cbv
+
+theorem from_heap (heap : Loan.Heap) (g : Loan.Grant) (block : Slice U8)
+    (live : heap g.allocation = some block)
+    (inside : g.offset + g.count.val ≤ block.val.length)
+    (bound : g.count ≤ IScalar.hcast .Usize core.num.Isize.MAX) :
+    @BRIDGE_SYMBOL (Loan.memory heap g) g.token g.count ⦃ result =>
+      let bytes := (block.val.drop g.offset).take g.count.val
+      let args := [Value.bytes (block.val.map (·.val)), .scalar .usize g.offset,
+        .scalar .usize (g.offset + g.count.val)]
+      let output := Value.scalar .u32 result.val
+      let entry := Boundary.function ("BRIDGE_SYMBOL".toList.map Char.toNat)
+      result.val = checksum bytes ∧
+        WindowGraph.program.run 12 args [output] =
+          some (.returned output [.assumed entry [.bytes (bytes.map (·.val))] output]) ⦄ := by
+  apply WP.spec_mono (Loan.from_heap heap g block live inside bound)
+  intro x result
+  obtain ⟨size, valid⟩ := Loan.validBytes block
+  refine ⟨result.1, ?_⟩
+  have fits : x.val < 2^32 := by rw [result.1]; exact Nat.mod_lt _ (by decide)
+  have run := call _ g.offset (g.offset + g.count.val) x.val valid (by omega) (by omega) fits
+  simpa [inside] using run
+
+end Window
+
+#print axioms Window.call
+#print axioms Window.from_heap

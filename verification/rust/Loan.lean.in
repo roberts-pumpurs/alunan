@@ -47,6 +47,22 @@ theorem substituted (heap : Heap) (g : Grant) (other : ConstRawPtr U8)
     exact different (by cases other; cases g.token; simp_all)
   simp [read, ne]
 
+theorem validBytes (block : Slice U8) :
+    block.val.length < 2^64 ∧ (Value.bytes (block.val.map (·.val))).valid 64 .bytes := by
+  have size : block.val.length < 2^64 := by
+    have h := block.property
+    rcases Usize.bounds_eq with h32 | h64
+    · rw [h32] at h
+      simp [U32.max, U32.numBits] at h
+      omega
+    · rw [h64] at h
+      simp [U64.max, U64.numBits] at h
+      omega
+  have valid : (Value.bytes (block.val.map (·.val))).valid 64 .bytes := by
+    simp [Value.valid, List.all_eq_true]
+    exact ⟨Or.inl rfl, size, fun y _ => y.hmax⟩
+  exact ⟨size, valid⟩
+
 theorem from_heap (heap : Heap) (g : Grant) (block : Slice U8)
     (live : heap g.allocation = some block)
     (inside : g.offset + g.count.val ≤ block.val.length)
@@ -62,18 +78,7 @@ theorem from_heap (heap : Heap) (g : Grant) (block : Slice U8)
   have length : g.count.val = (region block g).val.length := by
     simp only [region, Slice.from_val, List.length_take, List.length_drop]
     omega
-  have valid : (Value.bytes ((region block g).val.map (·.val))).valid 64 .bytes := by
-    have size : (region block g).val.length < 2^64 := by
-      have h := (region block g).property
-      rcases Usize.bounds_eq with h32 | h64
-      · rw [h32] at h
-        simp [U32.max, U32.numBits] at h
-        omega
-      · rw [h64] at h
-        simp [U64.max, U64.numBits] at h
-        omega
-    simp [Value.valid, List.all_eq_true]
-    exact ⟨Or.inl rfl, size, fun x _ => x.hmax⟩
+  have valid := (validBytes (region block g)).2
   have loan : g.count ≠ 0#usize → ∃ s, read heap g g.token g.count = ok s ∧
       s.val = (region block g).val := by
     intro _

@@ -87,6 +87,19 @@ def snapshot(work):
     (work / "Subject.lean").write_text(run(app, *export))
     command = app / "src/bin/reviewed.alu"
     original = command.read_text()
+
+    def window_graph():
+        # Both exports define Subject. Change only the namespace wrapper
+        # so the proof can import both checked programs at once.
+        graph = run(app, *dump[:-1], "window", "--assume", "rust::checksums::digest")
+        assert graph.count("Subject") == 2
+        return graph.replace("namespace Subject\n", "namespace WindowGraph\n").replace(
+            "end Subject\n", "end WindowGraph\n"
+        )
+
+    (work / "WindowGraph.lean").write_text(window_graph())
+    command.write_text(original.replace("&data[first..past]", "&data[0..past]"))
+    (work / "WrongWindow.lean").write_text(window_graph())
     command.write_text(original.replace("digest(data)", 'digest(b"")'))
     (work / "Wrong.lean").write_text(run(app, *export))
     command.write_text(original)
@@ -248,10 +261,11 @@ def check(work, symbol, env, mutation):
         run(work, "lean", "-o", file + ".olean", file + ".lean", env=env)
     shutil.copy(proof.parent / "Alunan.lean", work)
     shutil.copy(work.parent / "Subject.lean", work)
-    for name in ["Alunan", "Subject"]:
+    shutil.copy(work.parent / "WindowGraph.lean", work)
+    for name in ["Alunan", "Subject", "WindowGraph"]:
         run(work, "lean", "-o", name + ".olean", name + ".lean", env=env)
     shutil.copy(proof / "Checksum.lean", work)
-    for module in ["Bridge", "Loan"]:
+    for module in ["Bridge", "Loan", "Window"]:
         template = (proof / f"{module}.lean.in").read_text()
         (work / f"{module}.lean").write_text(template.replace("BRIDGE_SYMBOL", symbol))
     for module, theorems, bad in [
@@ -262,6 +276,7 @@ def check(work, symbol, env, mutation):
             ["Loan.from_heap", "Loan.released", "Loan.crosses", "Loan.substituted"],
             None,
         ),
+        ("Window", ["Window.call", "Window.from_heap"], None),
     ]:
         result = subprocess.run(
             ["lean", "-o", module + ".olean", module + ".lean"],
@@ -290,6 +305,15 @@ def check(work, symbol, env, mutation):
                 "Quot.sound",
             }
             print(theorem, axioms)
+    shutil.copy(work.parent / "WrongWindow.lean", work / "WindowGraph.lean")
+    run(work, "lean", "-o", "WindowGraph.olean", "WindowGraph.lean", env=env)
+    try:
+        run(work, "lean", "Window.lean", env=env)
+    except RuntimeError as err:
+        assert "unsolved goals" in str(err) and "Window.lean:" in str(err), err
+    else:
+        raise AssertionError("accepted a prefix in place of the requested window")
+    print("Different Alunan slice rejected by Window.call")
     # The Rust proof is unchanged. The actual caller must supply its input.
     shutil.copy(work.parent / "Wrong.lean", work / "Subject.lean")
     run(work, "lean", "-o", "Subject.olean", "Subject.lean", env=env)
