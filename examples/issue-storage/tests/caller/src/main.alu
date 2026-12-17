@@ -1,4 +1,5 @@
-use core::bytes::{equal, fieldEnd, find};
+use byte_fields::fieldEnd;
+use core::bytes::{equal, find};
 use core::fmt::formatInto;
 use issue_storage::{Issue, StoreError, create, fetch, edit, event, parseNumber, parseOpen};
 use std::io::{Stdin, Stdout, WriteFailure, readToEnd, writeAll};

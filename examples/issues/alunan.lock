@@ -19,6 +19,13 @@ source = "../base64"
 [package.dependencies]
 
 [[package]]
+name = "byte_fields"
+version = "0.1.0"
+source = "../byte-fields"
+
+[package.dependencies]
+
+[[package]]
 name = "issue_api"
 version = "0.1.0"
 source = "../issue-api"
@@ -39,6 +46,7 @@ version = "0.1.0"
 source = "../issue-http"
 
 [package.dependencies]
+byte_fields = "../byte-fields"
 issue_api = "../issue-api"
 
 [[package]]
@@ -64,3 +72,4 @@ version = "0.1.0"
 source = "../issue-storage"
 
 [package.dependencies]
+byte_fields = "../byte-fields"

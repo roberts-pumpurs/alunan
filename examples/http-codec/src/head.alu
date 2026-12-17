@@ -1,4 +1,5 @@
-use core::bytes::{equal, equalAscii, find, trimAscii, trimAsciiStart, trimAsciiEnd};
+use byte_fields::{trimAscii, trimAsciiStart, trimAsciiEnd};
+use core::bytes::{equal, equalAscii, find};
 
 pub enum Method { Get, Head }
 pub enum HeadState { More, Interim, Final }

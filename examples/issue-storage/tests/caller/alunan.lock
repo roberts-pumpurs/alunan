@@ -6,11 +6,20 @@ version = "0.1.0"
 source = "."
 
 [package.dependencies]
+byte_fields = "../../../byte-fields"
 issue_storage = "../.."
 
 [[package]]
 name = "issue_storage"
 version = "0.1.0"
 source = "../.."
+
+[package.dependencies]
+byte_fields = "../../../byte-fields"
+
+[[package]]
+name = "byte_fields"
+version = "0.1.0"
+source = "../../../byte-fields"
 
 [package.dependencies]
