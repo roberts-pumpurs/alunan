@@ -1,0 +1,197 @@
+use http_codec::{BodyError, Framing, readBody, startBody};
+use core::bytes::equal;
+
+fn stream(framing: Framing, wire: Bytes, payload: Bytes, suffix: Bytes, split: usize, single: Bool) -> Bool {
+    let mut body = startBody(framing, payload.len());
+    let mut scratch = [0u8; 64];
+    let mut at = 0;
+    let mut delivered = 0;
+    while at < wire.len() {
+        let boundary = if at < split { split } else { wire.len() };
+        let limit = if single { at + 1 } else { boundary };
+        if limit <= at || limit > wire.len() { return false; }
+        let input = &wire[at..limit];
+        let Ok(step) = readBody(&mut body, &mut scratch, input, limit == wire.len()) else { return false; };
+        let start = step.start;
+        let end = step.end;
+        let consumed = step.consumed;
+        if start > end || end > consumed || consumed > input.len() { return false; }
+        let mut i = start;
+        while i < end {
+            if delivered >= payload.len() || input[i] != payload[delivered] { return false; }
+            delivered += 1;
+            i += 1;
+        }
+        if consumed > wire.len() - at { return false; }
+        if step.done {
+            return delivered == payload.len() && equal(&wire[at + consumed..wire.len()], suffix);
+        }
+        if consumed == 0 { return false; }
+        at += consumed;
+    }
+    false
+}
+
+fn everySplit(framing: Framing, wire: Bytes, payload: Bytes, suffix: Bytes) -> Bool {
+    let mut split = 0;
+    while split < wire.len() {
+        if !stream(framing, wire, payload, suffix, split, false) { return false; }
+        split += 1;
+    }
+    stream(framing, wire, payload, suffix, 0, true)
+}
+
+fn testChunkedSplits() -> Bool {
+    let wire = b"A \t; flag; name = token ; q=\";\\\"\\\\\t\"\r\n0123456789\r\n2\r\n\x00\xff\r\n00;end=\"\"\r\nX-Check: ok\r\nY:\t\x80\r\n\r\nNEXT";
+    everySplit(Framing.Chunked, wire, b"0123456789\x00\xff", b"NEXT") &&
+        everySplit(Framing.Chunked, b"0\r\n\r\nNEXT", b"", b"NEXT")
+}
+
+fn testOtherFramingSplits() -> Bool {
+    everySplit(Framing.Fixed, b"abcNEXT", b"abc", b"NEXT") &&
+        everySplit(Framing.Fixed, b"NEXT", b"", b"NEXT") &&
+        everySplit(Framing.Empty, b"NEXT", b"", b"NEXT") &&
+        everySplit(Framing.UntilClose, b"abc\x00", b"abc\x00", b"")
+}
+
+fn testCloseOnEmptyRead() -> Bool {
+    let mut body = startBody(Framing.UntilClose, 0);
+    let mut scratch = [0u8; 1];
+    let Ok(data) = readBody(&mut body, &mut scratch, b"abc", false) else { return false; };
+    let Ok(wait) = readBody(&mut body, &mut scratch, b"", false) else { return false; };
+    let Ok(end) = readBody(&mut body, &mut scratch, b"", true) else { return false; };
+    data.start == 0 && data.end == 3 && data.consumed == 3 && !data.done &&
+        wait.consumed == 0 && !wait.done && end.consumed == 0 && end.done
+}
+
+fn truncated(framing: Framing, input: Bytes, start: usize) -> Bool {
+    let mut body = startBody(framing, 4);
+    let mut scratch = [0u8; 1];
+    let Ok(step) = readBody(&mut body, &mut scratch, input, true) else { return false; };
+    if step.start != start || step.end != input.len() || step.consumed != input.len() || step.done {
+        return false;
+    }
+    match readBody(&mut body, &mut scratch, b"", true) {
+        Err(BodyError.UnexpectedEof) => true,
+        Err(_) => false,
+        Ok(_) => false,
+    }
+}
+
+fn testReturnsPayloadBeforeTruncation() -> Bool {
+    truncated(Framing.Fixed, b"ab", 0) &&
+        truncated(Framing.Chunked, b"4\r\nab", 3) &&
+        truncated(Framing.Chunked, b"2\r\nab", 3)
+}
+
+fn rejects(wire: Bytes, expected: BodyError) -> Bool {
+    let mut body = startBody(Framing.Chunked, 0);
+    let mut scratch = [0u8; 64];
+    let mut at = 0;
+    while at < wire.len() {
+        let step = match readBody(&mut body, &mut scratch, &wire[at..wire.len()], true) {
+            Err(BodyError.InvalidChunk) => { return expected == BodyError.InvalidChunk; },
+            Err(BodyError.InvalidTrailer) => { return expected == BodyError.InvalidTrailer; },
+            Err(BodyError.ForbiddenTrailer) => { return expected == BodyError.ForbiddenTrailer; },
+            Err(BodyError.SizeOverflow) => { return expected == BodyError.SizeOverflow; },
+            Err(BodyError.UnexpectedEof) => { return expected == BodyError.UnexpectedEof; },
+            Err(BodyError.LineTooLong) => { return expected == BodyError.LineTooLong; },
+            Err(BodyError.Failed) => { return false; },
+            Ok(s) => move s,
+        };
+        let n = step.consumed;
+        if n == 0 || n > wire.len() - at || step.done { return false; }
+        at += n;
+    }
+    false
+}
+
+fn testBadChunkLines() -> Bool {
+    rejects(b"\r\n", BodyError.InvalidChunk) &&
+        rejects(b" 1\r\n", BodyError.InvalidChunk) &&
+        rejects(b"0x1\r\n", BodyError.InvalidChunk) &&
+        rejects(b"1 \r\n", BodyError.InvalidChunk) &&
+        rejects(b"1;\r\n", BodyError.InvalidChunk) &&
+        rejects(b"1;x=\r\n", BodyError.InvalidChunk) &&
+        rejects(b"1;x=\"a\"b\r\n", BodyError.InvalidChunk) &&
+        rejects(b"1;x=\"a\\\r\n", BodyError.InvalidChunk) &&
+        rejects(b"1;x=\"\\\x7f\"\r\n", BodyError.InvalidChunk) &&
+        rejects(b"10000000000000000\r\n", BodyError.SizeOverflow)
+}
+
+fn testStrictLineEndings() -> Bool {
+    rejects(b"1\n", BodyError.InvalidChunk) &&
+        rejects(b"1\rX", BodyError.InvalidChunk) &&
+        rejects(b"1\r\na\n", BodyError.InvalidChunk) &&
+        rejects(b"1\r\naX\r\n", BodyError.InvalidChunk) &&
+        rejects(b"1\r\na\rX", BodyError.InvalidChunk) &&
+        rejects(b"0\r\nX:v\rX", BodyError.InvalidTrailer) &&
+        rejects(b"0\r\n\n", BodyError.InvalidTrailer)
+}
+
+fn testRejectBadTrailers() -> Bool {
+    rejects(b"0\r\n X: folded\r\n", BodyError.InvalidTrailer) &&
+        rejects(b"0\r\nX : v\r\n", BodyError.InvalidTrailer) &&
+        rejects(b"0\r\nX\r\n", BodyError.InvalidTrailer) &&
+        rejects(b"0\r\nX: \x00\r\n", BodyError.InvalidTrailer) &&
+        rejects(b"0\r\ncontent-LENGTH: 1\r\n", BodyError.ForbiddenTrailer) &&
+        rejects(b"0\r\nTRANSFER-encoding: chunked\r\n", BodyError.ForbiddenTrailer)
+}
+
+fn testTruncatedMetadata() -> Bool {
+    rejects(b"2\r", BodyError.UnexpectedEof) &&
+        rejects(b"2\r\n", BodyError.UnexpectedEof) &&
+        rejects(b"2\r\nab\r", BodyError.UnexpectedEof) &&
+        rejects(b"2\r\nab\r\n", BodyError.UnexpectedEof) &&
+        rejects(b"0\r\nT: a\r\n\r", BodyError.UnexpectedEof)
+}
+
+fn testOnlyMetadataNeedsScratch() -> Bool {
+    let mut body = startBody(Framing.Chunked, 0);
+    let mut scratch = [0u8; 3];
+    let Ok(data) = readBody(&mut body, &mut scratch, b"a;x\r\n0123456789", false) else { return false; };
+    if data.start != 5 || data.end != 15 || data.consumed != 15 || data.done { return false; }
+    let Ok(step) = readBody(&mut body, &mut scratch, b"\r\n0\r\nX:a\r\nY:b\r\n\r\n!", true) else { return false; };
+    step.done && step.consumed == 17 && step.start == step.end
+}
+
+fn tooLong(first: Bytes, second: Bytes) -> Bool {
+    let mut body = startBody(Framing.Chunked, 0);
+    let mut scratch = [0u8; 3];
+    let Ok(step) = readBody(&mut body, &mut scratch, first, false) else { return false; };
+    if step.done || step.consumed != first.len() { return false; }
+    match readBody(&mut body, &mut scratch, second, false) {
+        Err(BodyError.LineTooLong) => true,
+        Err(_) => false,
+        Ok(_) => false,
+    }
+}
+
+fn testMetadataLimitAcrossReads() -> Bool {
+    tooLong(b"1;x", b"y") && tooLong(b"0\r\nX:a", b"b")
+}
+
+fn testLargeChunkDoesNotWaitForFullPayload() -> Bool {
+    let mut body = startBody(Framing.Chunked, 0);
+    let mut scratch = [0u8; 24];
+    let Ok(step) = readBody(&mut body, &mut scratch, b"0000000000000000fFffFffF\r\nx", false) else { return false; };
+    step.start == 26 && step.end == 27 && step.consumed == 27 && !step.done
+}
+
+fn terminal(framing: Framing, first: Bytes, retry: Bytes) -> Bool {
+    let mut body = startBody(framing, 1);
+    let mut scratch = [0u8; 3];
+    match readBody(&mut body, &mut scratch, first, true) {
+        Ok(_) => { return false; },
+        Err(_) => {},
+    };
+    match readBody(&mut body, &mut scratch, retry, true) {
+        Err(BodyError.Failed) => true,
+        Err(_) => false,
+        Ok(_) => false,
+    }
+}
+
+fn testErrorsAreTerminal() -> Bool {
+    terminal(Framing.Fixed, b"", b"a") && terminal(Framing.Chunked, b"\n", b"0\r\n\r\n")
+}
