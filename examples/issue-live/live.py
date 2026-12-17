@@ -73,7 +73,9 @@ class Subscribers:
                 return response
             peer.field = fields[0].encode("latin-1") if len(fields) == 1 else b""
             if not peer.field or not await authorized(peer):
-                return peer.respond(401, "Unauthorized\n")
+                denied = peer.respond(401, "Unauthorized\n")
+                denied.headers["WWW-Authenticate"] = "Bearer"
+                return denied
             if not peer.transport.is_closing():
                 peer.queue = asyncio.Queue(QUEUE_SIZE)
                 peers.add(peer)
