@@ -25,6 +25,9 @@ in that crate. The [word counter](../../../examples/rust-std/README.md)
 exercises [native std](../0179-native-rust-std.md). The
 [hash map](../../../examples/rust-hashmap/README.md) needs a separate
 [entropy grant](../0232-rust-native-entropy.md) to seed the default hasher.
+The [duplicate key check](../../../examples/rust-json-keys/README.md)
+uses a [graph grant](../0251-rust-entropy-graph.md) because the Rust
+library also depends on a JSON parser.
 
 ## Decisions in this series
 

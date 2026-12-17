@@ -49,6 +49,10 @@ and permit std on the dependency. Recheck the grant under
 `--locked`. The lock records dependency selection. The manifest grants
 authority.
 
+For a Rust library with Cargo dependencies, see the separate
+[graph grant](0251-rust-entropy-graph.md). The following limits apply
+to the direct grant.
+
 A linked image cannot attribute a shared symbol to one Cargo crate.
 The root must declare the only Rust dependency. Cargo must select a
 single user library, and its compiler metadata must show it uses std. This excludes

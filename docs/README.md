@@ -289,6 +289,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0245. Check UTF-8 progress across live WebSocket fragments](adr/0245-split-utf8-dispatch.md) | Accepted for the prototype | Track the validated prefix of a fragmented text message while another peer makes progress. Check close code 1007 for invalid and truncated text. |
 | [0246. Run reviewed project rules on checked discards](adr/0246-project-lint-rules.md) | Proposed | Inspect pinned WebAssembly rules before approving a policy. Each rule sees four bytes per discard and has a fixed execution budget. |
 | [0250. Check two suspended writers at different offsets](adr/0250-two-suspended-writers.md) | Accepted for the prototype | Check that two parked tasks retry the right suffix in either wake order and keep their separate counts on shutdown. |
+| [0251. Grant native entropy to one locked Rust dependency graph](adr/0251-rust-entropy-graph.md) | Accepted on native targets | Pin randomness access to the selected Rust libraries, features and dependency edges. A changed graph needs a fresh review. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

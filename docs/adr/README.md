@@ -215,6 +215,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0130. Rust system allocator](0130-rust-system-allocator.md)
 * [0179. Admit Rust std for a native executable](0179-native-rust-std.md)
 * [0232. Grant native entropy to one Rust std crate](0232-rust-native-entropy.md)
+* [0251. Grant native entropy to one locked Rust dependency graph](0251-rust-entropy-graph.md)
 
 ## Compiler and tooling
 

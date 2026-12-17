@@ -24,9 +24,13 @@ the remaining P2 extensions.
    The [default Rust hash map](../examples/rust-hashmap/README.md) needs
    a separate [entropy grant](adr/0232-rust-native-entropy.md). Remove
    the grant and require rejection even when the host already imports
-   `getrandom` and `poll`. This grant covers one direct Rust std crate
-   with no Cargo dependencies. The import check cannot restrict how
-   foreign code uses the process.
+   `getrandom` and `poll`. The direct grant covers one crate without
+   Cargo dependencies. The [JSON key checker](../examples/rust-json-keys/README.md)
+   uses a separate [graph grant](adr/0251-rust-entropy-graph.md).
+   Enable `std` on `hifijson` without changing `Cargo.lock` and require
+   rejection. The grant pins the selection, features and edges. Review
+   local source edits separately. The import check cannot restrict
+   how foreign code uses the process.
 2. **Partial.** [Automatic totality](adr/0180-automatic-totality.md)
    handles acyclic graphs and [counting loops](adr/0184-counted-loops.md).
    Run `python3 -Bu tests/obligations.py` for changed guards, byte reads,
