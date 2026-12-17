@@ -34,6 +34,14 @@ def refusal (request : Nat) : List Event :=
   else [read first, .growth 2 true none, read (input.drop 2),
         .growth 4 false none, .cleanup (some ⟨1, 2, first⟩)]
 
+def cancelled : List Event :=
+  [read [97], .growth 1 true none, .input 8192 (.error .Cancelled),
+   .cleanup (some ⟨1, 1, [97]⟩)]
+
+def brokenPipe : List Event :=
+  [read [97], .growth 1 true none, read [], .output [97] (some .BrokenPipe),
+   .cleanup (some ⟨1, 1, [97]⟩)]
+
 -- Supply only the external decisions. The machine computes the request sizes,
 -- line contents, block identities and release snapshots.
 def observe (expected : List Event) : Option (Value × List Event) := do
@@ -57,18 +65,22 @@ private def release : Option Alunan.V3.Buffer → String
 
 private def render : Event → String
   | .input n (.bytes data) => s!" read {n} {data}"
+  | .input n (.error .Cancelled) => s!" read {n} Cancelled"
+  | .output data (some .BrokenPipe) => s!" write {data} BrokenPipe"
   | .output data none => s!" write {data}"
   | .growth n ok old => s!" alloc {n}" ++ (if ok then "" else " failed") ++ release old
   | .cleanup old => release old
   | _ => " unexpected event"
 
-def trace (cut fail : Nat) : String := Id.run do
-  let some (result, events) := observe (if fail == 0 then success cut else refusal fail)
+def trace (expected : List Event) : String := Id.run do
+  let some (result, events) := observe expected
     | return "incomplete run"
   let status := match result with
     | .ok (.scalar .bool 1) => " Some(Ok(true))"
     | .error .memory => " Some(Err(OutOfMemory))"
+    | .error (.read .Cancelled) => " Some(Err(ReadCancelled))"
+    | .error (.write .BrokenPipe) => " Some(Err(Write(BrokenPipe)))"
     | _ => " unexpected result"
-  return s!"trace {cut} {fail}" ++ String.join (events.map render) ++ status
+  return String.join (events.map render) ++ status
 
 end StreamChecks
