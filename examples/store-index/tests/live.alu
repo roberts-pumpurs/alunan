@@ -1,0 +1,13 @@
+use store_index::{Entry, emptyIndex, entryAt, lookup};
+
+fn testEmptyIndexHidesRetiredSlots() -> Bool {
+    let index = emptyIndex();
+    let items = &[Entry { keyStart: 0, keyEnd: 1, valueStart: 1, valueEnd: 2 }];
+    match entryAt(&index, items, 0) {
+        Ok(_) => false,
+        Err(_) => match lookup(&index, items, b"kv", b"k") {
+            Ok(_) => false,
+            Err(_) => true,
+        },
+    }
+}
