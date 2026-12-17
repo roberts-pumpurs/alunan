@@ -12,6 +12,8 @@ replays a lost reply and finds two ways to charge twice.
 The [report refinement](../0139-report-refinement.md) relates every
 prefix of one report to an abstract action. [Required Lean proofs](../0140-required-lean-proofs.md)
 bind package claims to the checked graph and locked proof inputs.
+[Finite checks](../0141-finite-models.md) explore a WebSocket fragment
+model and replay the retry counterexample.
 
 The repository has no payment application.
 
@@ -31,8 +33,10 @@ Run `cargo build --locked` and `python3 tests/lean.py` with Lean 4.36.0.
 The [exporter](../../../src/adr_0102_lean.rs) takes the successful program
 after erasure. The [Lean library](../../../verification/Alunan.lean)
 defines execution. Run `python3 tests/verification.py` on macOS for
-the package checks. Open work includes stateful handlers, Veil jobs,
-trace replay and the stream loop.
+the proof package checks. For Veil, follow the
+[setup](../0141-finite-models.md#running-the-checks) and run
+`python3 tests/finite.py`. Open work includes concrete replay,
+stateful handlers, temporal checks and the stream loop.
 
 ## Decisions
 

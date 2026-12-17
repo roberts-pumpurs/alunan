@@ -360,12 +360,11 @@ pub struct Export {
     pub map: String,
 }
 
-pub fn extract(
+pub fn locate(
     program: &Program,
     sources: &Sources,
     item: &str,
-    assumptions: &[String],
-) -> std::result::Result<Export, String> {
+) -> std::result::Result<usize, String> {
     let (path, name) = item
         .rsplit_once("::")
         .map_or((None, item), |(path, name)| (Some(path), name));
@@ -375,12 +374,25 @@ pub fn extract(
         declaration_name(&sig.name) == name
             && path.is_none_or(|p| files[file_id(&sig.span)].0.ends_with(p))
     });
-    let (index, sig) = candidates
+    let (index, _) = candidates
         .next()
         .ok_or_else(|| format!("no checked function named {item}"))?;
     if candidates.next().is_some() {
         return Err(format!("ambiguous function {item}, select FILE.alu::NAME"));
     }
+    Ok(index)
+}
+
+pub fn extract(
+    program: &Program,
+    sources: &Sources,
+    item: &str,
+    assumptions: &[String],
+) -> std::result::Result<Export, String> {
+    let index = locate(program, sources, item)?;
+    let sig = &program.signatures[index];
+    let files = sources.diagnostic_sources().collect::<Vec<_>>();
+    let file_id = |span: &Span| files.partition_point(|(_, _, base)| *base <= span.start) - 1;
     let mut selection = Selection::new(index, sig, assumptions);
     let mut definitions = Vec::new();
     let mut sites = Vec::new();

@@ -1,0 +1,7 @@
+[verify.fragments]
+kind = "veil"
+project = "model"
+root = "server::frames.alu::receive"
+model = "FragmentCases"
+check = "interleaved"
+spec = "Fragments.sameType"

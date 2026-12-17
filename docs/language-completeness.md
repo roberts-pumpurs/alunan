@@ -44,7 +44,8 @@ subset leaves the rest of a proposal open.
 | 0100, 0103, 0137 | [Matcher totality](adr/0137-matcher-totality.md) covers all valid byte inputs. The native and wasm32 handler graphs terminate and request the entire line exactly once on a match. | The proof excludes the stdin loop, terminal delivery and code generation. |
 | 0106, 0107, 0108, 0138 | The [retry model](adr/0138-retry-model.md) checks 1,832 states with key reuse and replays two duplicate-charge mutations. | The finite model assumes durable provider receipts. No payment implementation or liveness claim. |
 | 0104, 0105, 0106, 0139 | [Report refinement](adr/0139-report-refinement.md) preserves every request, reply and return under two installed handlers. Lean detects duplicate requests and hidden errors despite identical final values. | The proof covers one report. The stream loop and host delivery remain open. |
-| 0110, 0111, 0140 | [Required Lean proofs](adr/0140-required-lean-proofs.md) check the selected packages before installation or launch. The [WebSocket test](../tests/verification.py) changes a parser guard and proof imports and checks the resulting failures. | Dependency-free projects on macOS. No evidence reuse, Veil jobs or CLI replay. |
+| 0110, 0111, 0140 | [Required Lean proofs](adr/0140-required-lean-proofs.md) check the selected packages before installation or launch. The [WebSocket test](../tests/verification.py) changes a parser guard and proof imports and checks the resulting failures. | Dependency-free Lean projects on macOS. No evidence reuse. |
+| 0107, 0110, 0111, 0112, 0141 | [Finite Veil jobs](adr/0141-finite-models.md) check nine WebSocket fragment states and replay two charges after a lost reply. Protocol and trace views preserve repeated actions. | Deterministic action labels on macOS. Replay covers the model. Implementation replay, temporal checks and proof dependency views remain open. |
 
 ### What changed after writing the WebSocket pair
 

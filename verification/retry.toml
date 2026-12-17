@@ -1,0 +1,6 @@
+[verify.retry]
+kind = "veil"
+project = "protocol"
+model = "RetryCases"
+check = "twoWorkers"
+spec = "Retry.atMostOnce"

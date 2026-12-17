@@ -45,6 +45,13 @@ copy of the package. Ordinary builds need no Lean installation.
 See [ADR 0140](../../docs/adr/0140-required-lean-proofs.md) for the
 review and lock steps.
 
+The [fragment model](model/Fragments.lean) checks that pings preserve
+the message type. Search `FragmentCases.interleaved` in [the wire
+test](verify.py) for the corresponding exchange. The [model
+declaration](fragments.toml) runs separately from the version proof.
+[ADR 0141](../../docs/adr/0141-finite-models.md) shows how to replay
+the four steps and render the full nine-state graph.
+
 The upgrade calls [SHA-1](../../src/library/sha1.alu) and
 [Base64](../../src/library/base64.alu) in core. The client asks the
 host for random mask bytes. The [masking loop](../../src/library/bytes.alu)

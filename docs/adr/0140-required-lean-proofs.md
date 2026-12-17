@@ -112,4 +112,5 @@ before any job runs.
 
 This implements the Lean portion of [package verification](0100_formal_verification/0110-packages.md)
 and [evidence reporting](0100_formal_verification/0111-diagnostics.md).
-Veil jobs, replay and evidence reuse remain open.
+[Finite Veil jobs](0141-finite-models.md) add model replay. Neither
+kind of job reuses prior results.

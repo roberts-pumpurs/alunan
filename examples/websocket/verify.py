@@ -431,6 +431,10 @@ async def framing(port):
     reader, writer = await raw(port)
     writer.write(frame(1, b"\xf0\x9f") + frame(137, b"?") + frame(128, b"\x8c\x8d"))
     assert await reader.readexactly(9) == b"\x8a\x01?\x81\x04\xf0\x9f\x8c\x8d"
+    # FragmentCases.interleaved starts text, responds to a ping, then
+    # accepts both a nonfinal continuation and a final continuation.
+    writer.write(frame(1, b"") + frame(137, b"?") + frame(0, b"a") + frame(128, b"b"))
+    assert await reader.readexactly(7) == b"\x8a\x01?\x81\x02ab"
     # The next message starts with an empty binary fragment. Its length
     # cannot distinguish it from an idle connection.
     writer.write(frame(2, b"") + frame(0, b"\xff") + frame(128, b"!"))

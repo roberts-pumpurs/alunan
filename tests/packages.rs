@@ -3378,3 +3378,79 @@ fn invalid_proof_declarations_fail_before_resolution() {
         assert!(!dir.join("alunan.lock").exists());
     }
 }
+
+const MODEL: &str = "
+[verify.retry]
+kind = 'veil'
+project = 'protocol'
+model = 'RetryCases'
+check = 'twoWorkers'
+spec = 'Retry.atMostOnce'
+";
+
+#[test]
+fn model_selection_does_not_inherit_claims_or_require_an_implementation() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(
+        dir,
+        "shared/alunan.toml",
+        &(manifest("shared") + MODEL + PROOF),
+    );
+    ok(dir, &["run", "-p", "app"]);
+    err(dir, &["verify", "prove", "retry"], "select a Lean proof");
+    err(dir, &["verify", "extract", "retry"], "select a Lean proof");
+    err(dir, &["verify", "explore", "answer"], "select a Veil model");
+    err(
+        dir,
+        &["verify", "explore", "retry", "--locked"],
+        "verification lock",
+    );
+    err(
+        dir,
+        &["check", "-p", "shared", "--locked"],
+        "verification lock",
+    );
+}
+
+#[test]
+fn a_model_requires_a_registered_case_and_a_resolvable_coverage_root() {
+    let tmp = setup();
+    let dir = tmp.path();
+    for (job, reason) in [
+        (MODEL.replace("twoWorkers", "wrong.case"), "named check"),
+        (MODEL.replace("RetryCases", "../Retry"), "model module"),
+        (
+            MODEL.replace("Retry.atMostOnce", "retry"),
+            "Module.declaration",
+        ),
+        (format!("{MODEL}proof = 'Other.p'"), "unknown field"),
+        (
+            format!("{MODEL}root = 'unknown::value'"),
+            "unknown verification root",
+        ),
+    ] {
+        write(dir, "shared/alunan.toml", &(manifest("shared") + &job));
+        err(dir, &["check"], reason);
+    }
+    write(
+        dir,
+        "shared/alunan.toml",
+        &(manifest("shared") + MODEL + "root = 'lib::absent'"),
+    );
+    err(
+        dir,
+        &["verify", "explore", "retry"],
+        "no checked function named absent",
+    );
+    write(
+        dir,
+        "record.json",
+        r#"{"version":1,"outcome":"established"}"#,
+    );
+    err(
+        dir,
+        &["verify", "replay", "record.json"],
+        "invalid model trace",
+    );
+}

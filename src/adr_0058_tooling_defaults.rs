@@ -3,7 +3,7 @@ use crate::{
     adr_0040_compiler_distribution as distribution,
     adr_0068_packages::{Graph, Root},
     adr_0069_compilation_targets as targets, adr_0091_cargo_integration as cargo,
-    adr_0110_verification::{Command as Verify, Plan},
+    adr_0110_verification::{Command as Verify, Level, Plan},
     compiler,
     explicit::sources::{LoadedRoot, Sources},
 };
@@ -14,7 +14,7 @@ use std::{
 };
 
 const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
-       alunan verify [lock | prove NAME | explain NAME | extract NAME] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
+       alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
 
 #[derive(Default)]
 struct Options {
@@ -238,11 +238,25 @@ pub fn command() -> Result<u8, String> {
     }
     let (action, args) = if cmd == "verify" {
         match args.first().and_then(|a| a.to_str()) {
+            Some("graph") => {
+                let name = args.get(1).and_then(|a| a.to_str()).ok_or(USAGE)?;
+                if args.get(2).is_none_or(|a| a != "--level") {
+                    return Err(USAGE.into());
+                }
+                let level = match args.get(3).and_then(|a| a.to_str()) {
+                    Some("protocol") => Level::Protocol,
+                    Some("trace") => Level::Trace,
+                    _ => return Err("expected graph level protocol or trace".into()),
+                };
+                (Verify::Graph(name, level), &args[4..])
+            }
             Some("lock") => (Verify::Lock, &args[1..]),
-            Some(op @ ("prove" | "explain" | "extract")) => {
+            Some(op @ ("prove" | "explain" | "extract" | "explore" | "replay")) => {
                 let name = args.get(1).and_then(|a| a.to_str()).ok_or(USAGE)?;
                 let action = match op {
                     "prove" => Verify::Prove(name),
+                    "explore" => Verify::Explore(name),
+                    "replay" => Verify::Replay(name),
                     "explain" => Verify::Explain(name),
                     _ => Verify::Extract(name),
                 };

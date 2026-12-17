@@ -1,5 +1,6 @@
 use super::{Job, Map, Pin, identifier};
 use serde::Deserialize;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -113,13 +114,48 @@ impl Tools {
     }
 }
 
-// This profile uses Lake's data files only. No package discovery hooks,
-// downloaded dependencies or precompiled project modules enter the job.
+// Lake prepares these libraries outside the verifier. Only exact, locally
+// approved artifacts enter Lean's search path. Never invoke Lake during a job.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Lake {
     name: String,
     version: String,
+    #[serde(default)]
+    require: Vec<Require>,
+    #[serde(default)]
+    lean_lib: Vec<Library>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Library {
+    name: String,
+    roots: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Require {
+    name: String,
+    git: String,
+    rev: String,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Dependency {
+    name: String,
+    rev: String,
+    url: String,
+    #[serde(rename = "type")]
+    kind: String,
+    sub_dir: Option<String>,
+    scope: String,
+    manifest_file: String,
+    input_rev: String,
+    inherited: bool,
+    config_file: String,
 }
 
 #[derive(Deserialize)]
@@ -127,19 +163,90 @@ struct Lake {
 struct Manifest {
     name: String,
     version: String,
-    packages: [(); 0],
+    packages: Vec<Dependency>,
     packages_dir: String,
     lake_dir: String,
     fixed_toolchain: bool,
 }
 
+pub const FINITE: &str = include_str!("../../verification/AlunanFinite.lean");
+const VEIL_LOCK: &str = include_str!("../../verification/protocol/lake-manifest.json");
+
+#[derive(Deserialize, Serialize, PartialEq, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Artifact {
+    revision: String,
+    sha256: String,
+}
+
+#[derive(Default)]
+pub struct Libraries {
+    pub modules: Vec<PathBuf>,
+    pub sources: Vec<PathBuf>,
+    pins: Map<String, Artifact>,
+}
+
+impl Libraries {
+    fn read(dir: &Path, lake: &Lake, lock: &Manifest) -> Result<Self, String> {
+        let supported: Manifest = serde_json::from_str(VEIL_LOCK).map_err(|e| e.to_string())?;
+        let root = &supported.packages[0];
+        let [dep] = lake.require.as_slice() else {
+            return Err("expected one Veil dependency".into());
+        };
+        if dep.name != root.name
+            || dep.rev != root.rev
+            || dep.git != root.url
+            || lock.packages != supported.packages
+        {
+            return Err(format!("expected the Veil {} dependency graph", root.rev));
+        }
+        for lib in &lake.lean_lib {
+            if !identifier(&lib.name) || !lib.roots.iter().all(|s| identifier(s)) {
+                return Err("invalid Lean library declaration".into());
+            }
+        }
+        let base = std::env::var_os("ALUNAN_VEIL_PACKAGES")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| dir.join(".lake/packages"));
+        let base = base
+            .canonicalize()
+            .map_err(|e| format!("missing Veil libraries {}: {e}", base.display()))?;
+        let mut result = Self::default();
+        for entry in lock.packages.iter().rev() {
+            let src = base.join(&entry.name);
+            let revision = fs::read_to_string(src.join(".git/HEAD"))
+                .map_err(|e| format!("{}: {e}", src.display()))?;
+            if revision.trim() != entry.rev {
+                return Err(format!("expected {} at {}", entry.name, entry.rev));
+            }
+            let lib = src.join(".lake/build/lib/lean");
+            if lib.canonicalize().as_ref().ok() != Some(&lib) {
+                return Err(format!("expected prepared Lean library {}", lib.display()));
+            }
+            let mut hash = Sha256::new();
+            hash_tree(&lib, &mut hash)?;
+            result.modules.push(lib);
+            result.sources.push(src);
+            result.pins.insert(
+                entry.name.clone(),
+                Artifact {
+                    revision: entry.rev.clone(),
+                    sha256: hex(&hash.finalize()),
+                },
+            );
+        }
+        Ok(result)
+    }
+}
+
 pub struct Project {
     pub files: Map<String, String>,
+    pub libraries: Libraries,
 }
 
 impl Project {
     pub fn read(package: &Path, job: &Job) -> Result<Self, String> {
-        let dir = package.join(&job.project);
+        let dir = package.join(job.project());
         if dir
             .canonicalize()
             .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -157,7 +264,7 @@ impl Project {
                 .unwrap()
                 .to_str()
                 .ok_or("invalid verification filename")?;
-            if name == ".lake" {
+            if matches!(name, ".lake" | ".gitignore") {
                 continue;
             }
             if path.is_symlink() || !path.is_file() {
@@ -185,6 +292,9 @@ impl Project {
                             | "audit"
                             | "checkproof"
                             | "lakefile"
+                            | "alunanfinite"
+                            | "runmodel"
+                            | "veil"
                     )
                 {
                     return Err(format!("reserved or invalid proof module {name}"));
@@ -207,22 +317,34 @@ impl Project {
             toml::from_str(input("lakefile.toml")?).map_err(|e| format!("lakefile.toml: {e}"))?;
         semver::Version::parse(&lake.version).map_err(|e| e.to_string())?;
         let lock: Manifest = serde_json::from_str(input("lake-manifest.json")?)
-            .map_err(|e| format!("expected dependency-free lake-manifest.json: {e}"))?;
+            .map_err(|e| format!("invalid lake-manifest.json: {e}"))?;
         if lock.name != lake.name
             || lock.version != "1.3.0"
             || lock.packages_dir != ".lake/packages"
             || lock.lake_dir != ".lake"
             || lock.fixed_toolchain
-            || !lock.packages.is_empty()
         {
-            return Err(
-                "Lake manifest does not match the supported dependency-free project".into(),
-            );
+            return Err("Lake manifest does not match the project".into());
         }
-        for item in [&job.spec, &job.proof] {
-            input(&format!("{}.lean", module(item)))?;
-        }
-        Ok(Self { files })
+        let libraries = match job {
+            Job::Lean { spec, proof, .. } => {
+                if !lake.require.is_empty()
+                    || !lake.lean_lib.is_empty()
+                    || !lock.packages.is_empty()
+                {
+                    return Err("expected dependency-free Lean project".into());
+                }
+                for item in [spec, proof] {
+                    input(&format!("{}.lean", module(item)))?;
+                }
+                Libraries::default()
+            }
+            Job::Veil { model, .. } => {
+                input(&format!("{model}.lean"))?;
+                Libraries::read(&dir, &lake, &lock)?
+            }
+        };
+        Ok(Self { files, libraries })
     }
 
     pub fn pin(&self, job: &Job, tools: &Tools) -> Pin {
@@ -232,8 +354,21 @@ impl Project {
             host: crate::adr_0069_compilation_targets::NATIVE.into(),
             lean: TOOLCHAIN.into(),
             tools: tools.digest.clone(),
-            semantics: digest(SEMANTICS.as_bytes()),
-            audit: digest(AUDIT.as_bytes()),
+            semantics: digest(
+                match job {
+                    Job::Lean { .. } => SEMANTICS,
+                    Job::Veil { .. } => FINITE,
+                }
+                .as_bytes(),
+            ),
+            audit: digest(
+                match job {
+                    Job::Lean { .. } => AUDIT,
+                    Job::Veil { .. } => include_str!("finite.rs"),
+                }
+                .as_bytes(),
+            ),
+            libraries: self.libraries.pins.clone(),
             inputs: self
                 .files
                 .iter()

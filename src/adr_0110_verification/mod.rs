@@ -1,4 +1,6 @@
 //! Required checks on selected packages. Dependencies never contribute proof jobs.
+mod finite;
+pub use finite::Level;
 mod project;
 mod runner;
 
@@ -12,19 +14,22 @@ use std::collections::{BTreeMap as Map, BTreeSet as Set};
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "lowercase")]
-enum Kind {
-    Lean,
-}
-
-#[derive(Deserialize, Serialize, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Job {
-    kind: Kind,
-    root: String,
-    project: PathBuf,
-    spec: String,
-    proof: String,
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Job {
+    Lean {
+        root: String,
+        project: PathBuf,
+        spec: String,
+        proof: String,
+    },
+    Veil {
+        project: PathBuf,
+        model: String,
+        check: String,
+        spec: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        root: Option<String>,
+    },
 }
 
 fn identifier(s: &str) -> bool {
@@ -32,39 +37,72 @@ fn identifier(s: &str) -> bool {
         && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
 
+fn qualified(item: &str) -> Result<(), String> {
+    if !item
+        .split_once('.')
+        .is_some_and(|(m, n)| identifier(m) && identifier(n))
+    {
+        return Err(format!("expected Module.declaration, found {item:?}"));
+    }
+    Ok(())
+}
+
 impl Job {
+    fn project(&self) -> &Path {
+        match self {
+            Self::Lean { project, .. } | Self::Veil { project, .. } => project,
+        }
+    }
+
+    fn spec(&self) -> &str {
+        match self {
+            Self::Lean { spec, .. } | Self::Veil { spec, .. } => spec,
+        }
+    }
+
+    fn root(&self) -> Option<&str> {
+        match self {
+            Self::Lean { root, .. } => Some(root),
+            Self::Veil { root, .. } => root.as_deref(),
+        }
+    }
+
     pub fn validate(&self, bins: &Map<String, PathBuf>, lib: bool) -> Result<(), String> {
-        if self.project.as_os_str().is_empty()
+        if self.project().as_os_str().is_empty()
             || self
-                .project
+                .project()
                 .components()
                 .any(|c| !matches!(c, Component::Normal(_)))
         {
             return Err("expected a package-relative verification project".into());
         }
-        let (root, item) = self.root.split_once("::").ok_or("expected CRATE::ITEM")?;
-        let function = item.rsplit_once("::").map_or(item, |(_, name)| name);
-        if !identifier(function) || !(bins.contains_key(root) || root == "lib" && lib) {
-            return Err(format!("unknown verification root {}", self.root));
-        }
-        if root == "lib" && lib && bins.contains_key(root) {
-            return Err("ambiguous verification root lib".into());
-        }
-        for item in [&self.spec, &self.proof] {
-            if !item
-                .split_once('.')
-                .is_some_and(|(m, n)| identifier(m) && identifier(n))
-            {
-                return Err(format!("expected Module.declaration, found {item:?}"));
+        if let Some(subject) = self.root() {
+            let (root, item) = subject.split_once("::").ok_or("expected CRATE::ITEM")?;
+            let function = item.rsplit_once("::").map_or(item, |(_, name)| name);
+            if !identifier(function) || !(bins.contains_key(root) || root == "lib" && lib) {
+                return Err(format!("unknown verification root {subject}"));
+            }
+            if root == "lib" && lib && bins.contains_key(root) {
+                return Err("ambiguous verification root lib".into());
             }
         }
-        if project::module(&self.spec) == project::module(&self.proof) {
-            return Err("specification and proof require separate modules".into());
+        qualified(self.spec())?;
+        match self {
+            Self::Lean { spec, proof, .. } => {
+                qualified(proof)?;
+                if project::module(spec) == project::module(proof) {
+                    return Err("specification and proof require separate modules".into());
+                }
+            }
+            Self::Veil { model, check, .. } if !identifier(model) || !identifier(check) => {
+                return Err("expected a model module and named check".into());
+            }
+            _ => {}
         }
         Ok(())
     }
-    fn subject(&self) -> (&str, &str) {
-        self.root.split_once("::").unwrap()
+    fn subject(&self) -> Option<(&str, &str)> {
+        self.root().and_then(|s| s.split_once("::"))
     }
 }
 
@@ -79,6 +117,8 @@ pub struct Pin {
     semantics: String,
     audit: String,
     inputs: Map<String, String>,
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    libraries: Map<String, project::Artifact>,
 }
 
 impl Pin {
@@ -101,12 +141,16 @@ pub enum Command<'a> {
     Prove(&'a str),
     Explain(&'a str),
     Extract(&'a str),
+    Explore(&'a str),
+    Replay(&'a str),
+    Graph(&'a str, Level),
 }
 
 pub struct Plan<'a> {
     jobs: Vec<(&'a Path, &'a str, &'a Job)>,
     packages: Set<&'a Path>,
     command: Command<'a>,
+    replay: Option<finite::Report>,
 }
 
 impl<'a> Plan<'a> {
@@ -119,52 +163,77 @@ impl<'a> Plan<'a> {
             .iter()
             .map(|r| graph.nodes.get_key_value(&r.package).unwrap().0.as_path())
             .collect();
-        if matches!(
-            command,
-            Command::Prove(_) | Command::Explain(_) | Command::Extract(_)
-        ) {
+        let replay = if let Command::Replay(file) = command {
+            Some(finite::Report::read(file)?)
+        } else {
+            None
+        };
+        let focus = match command {
+            Command::Prove(name)
+            | Command::Extract(name)
+            | Command::Explain(name)
+            | Command::Graph(name, _)
+            | Command::Explore(name) => Some(name),
+            Command::Replay(_) => replay.as_ref().map(|r| r.claim.as_str()),
+            _ => None,
+        };
+        if focus.is_some() {
             roots.clear();
         }
         let mut jobs = vec![];
         for &package in &packages {
             let node = &graph.nodes[package];
+            if replay.as_ref().is_some_and(|r| r.package != node.name) {
+                continue;
+            }
             for (name, job) in &node.verify {
-                if let Command::Prove(n) | Command::Explain(n) | Command::Extract(n) = command
-                    && name != n
-                {
+                if focus.is_some_and(|n| name != n) {
                     continue;
                 }
-                let (krate, _) = job.subject();
-                let (file, binary) = match node.bins.get(krate) {
-                    Some(bin) => (bin, Some(krate.to_owned())),
-                    None => (node.lib.as_ref().unwrap(), None),
-                };
-                if !roots.iter().any(|r| r.file == *file) {
-                    roots.push(Root {
-                        file: file.clone(),
-                        package: package.into(),
-                        binary,
-                    });
+                if let Some((krate, _)) = job.subject() {
+                    let (file, binary) = match node.bins.get(krate) {
+                        Some(bin) => (bin, Some(krate.to_owned())),
+                        None => (node.lib.as_ref().unwrap(), None),
+                    };
+                    if !roots.iter().any(|r| r.file == *file) {
+                        roots.push(Root {
+                            file: file.clone(),
+                            package: package.into(),
+                            binary,
+                        });
+                    }
                 }
                 jobs.push((package, name.as_str(), job));
             }
         }
-        match command {
-            Command::Prove(n) | Command::Explain(n) | Command::Extract(n) if jobs.len() != 1 => {
+        if let Some(n) = focus {
+            if jobs.len() != 1 {
                 return Err(format!(
                     "expected one claim named {n:?}, found {}. Select a package with -p",
                     jobs.len()
                 ));
             }
-            Command::Suite if jobs.is_empty() => {
-                return Err("no verification jobs in selected packages".into());
+            match (command, jobs[0].2) {
+                (Command::Prove(_) | Command::Extract(_), Job::Veil { .. }) => {
+                    return Err("select a Lean proof".into());
+                }
+                (
+                    Command::Explore(_) | Command::Replay(_) | Command::Graph(..),
+                    Job::Lean { .. },
+                ) => {
+                    return Err("select a Veil model".into());
+                }
+                _ => {}
             }
-            _ => {}
+        }
+        if command == Command::Suite && jobs.is_empty() {
+            return Err("no verification jobs in selected packages".into());
         }
         Ok(Self {
             jobs,
             packages,
             command,
+            replay,
         })
     }
 
@@ -242,16 +311,16 @@ impl<'a> Evidence<'a> {
             subject.data.as_bytes(),
         ]);
         let property_digest = key(&[
-            pin.job.spec.as_bytes(),
+            pin.job.spec().as_bytes(),
             &serde_json::to_vec(&pin.inputs).unwrap(),
         ]);
         Self {
             version: 1,
             package,
             claim,
-            subject: &pin.job.root,
+            subject: pin.job.root().unwrap(),
             subject_digest,
-            property: &pin.job.spec,
+            property: pin.job.spec(),
             property_digest,
             dependencies: pin,
             target,
@@ -320,13 +389,13 @@ struct Execution<'a> {
 }
 
 impl<'a> Execution<'a> {
-    fn run(
+    fn run<T>(
         &mut self,
         package: &'a Path,
         name: &str,
         pin: &'a Pin,
-        subject: &adr_0102_lean::Export,
-    ) -> Result<runner::Audit, runner::Failure> {
+        execute: impl FnOnce(&Project, &Tools) -> Result<T, runner::Failure>,
+    ) -> Result<T, runner::Failure> {
         use runner::Failure::Error;
         let id = pin.trust(package, name);
         let trust = std::env::var("ALUNAN_VERIFY_TRUST").unwrap_or_default();
@@ -345,7 +414,7 @@ impl<'a> Execution<'a> {
             return Err(Error(stale()));
         }
         self.started.push((package, pin));
-        runner::prove(&pin.job, &project, tools, &subject.render())
+        execute(&project, tools)
     }
 
     fn recheck(self) -> Result<(), String> {
@@ -365,6 +434,44 @@ impl<'a> Execution<'a> {
     }
 }
 
+fn checked_subject<'a>(
+    job: &'a Job,
+    package: &Path,
+    units: &'a [Checked],
+) -> Result<Option<(&'a Checked, &'a str)>, String> {
+    let Some((krate, item)) = job.subject() else {
+        return Ok(None);
+    };
+    let unit = units
+        .iter()
+        .find(|u| u.root.package == package && u.root.binary.as_deref().unwrap_or("lib") == krate)
+        .ok_or("verification root not checked")?;
+    Ok(Some((unit, item)))
+}
+
+// Coverage intent has no simulation theorem. Bind it conservatively to the
+// checked crate and all its original sources, including the source map.
+fn coverage(checked: Option<(&Checked, &str)>) -> Result<String, String> {
+    let Some((unit, item)) = checked else {
+        return Ok(String::new());
+    };
+    adr_0102_lean::locate(&unit.program, &unit.sources, item)?;
+    let mut program = unit.program.dump(&unit.sources.text);
+    for (path, text, _) in unit.sources.diagnostic_sources() {
+        program.push_str(&key(&[
+            path.as_os_str().as_encoded_bytes(),
+            text.as_bytes(),
+        ]));
+    }
+    Ok(program)
+}
+
+enum Report<'a> {
+    Kernel(Box<Evidence<'a>>),
+    Model(Box<finite::Report>),
+    View(String, u8),
+}
+
 impl Plan<'_> {
     pub fn execute(
         &self,
@@ -375,7 +482,10 @@ impl Plan<'_> {
     ) -> Result<u8, String> {
         let locks = &resolution.verify;
         if self.command == Command::Lock {
-            for &(package, name, _) in &self.jobs {
+            for &(package, name, job) in &self.jobs {
+                if let Some((unit, item)) = checked_subject(job, package, units)? {
+                    adr_0102_lean::locate(&unit.program, &unit.sources, item)?;
+                }
                 let pin = &locks[&relative(&graph.root, package)][name];
                 println!(
                     "{} {name} {}",
@@ -404,31 +514,70 @@ impl Plan<'_> {
         let mut execution = Execution::default();
         let mut results = Vec::new();
         for &(package, name, job) in &self.jobs {
-            let (krate, item) = job.subject();
-            let unit = units
-                .iter()
-                .find(|u| {
-                    u.root.package == package && u.root.binary.as_deref().unwrap_or("lib") == krate
-                })
-                .ok_or("verification root not checked")?;
-            let subject = adr_0102_lean::extract(&unit.program, &unit.sources, item, &[])?;
-            if matches!(self.command, Command::Extract(_)) {
-                print!("{}", subject.render());
-                return Ok(0);
+            let checked = checked_subject(job, package, units)?;
+            let locked = || {
+                locks
+                    .get(&relative(&graph.root, package))
+                    .and_then(|m| m.get(name))
+                    .filter(|pin| pin.job == *job)
+                    .ok_or_else(stale)
+            };
+            let owner = &graph.nodes[package].name;
+            match job {
+                Job::Lean { spec, proof, .. } => {
+                    let (unit, item) = checked.ok_or("missing proof subject")?;
+                    let subject = adr_0102_lean::extract(&unit.program, &unit.sources, item, &[])?;
+                    if matches!(self.command, Command::Extract(_)) {
+                        print!("{}", subject.render());
+                        return Ok(0);
+                    }
+                    let pin = locked()?;
+                    let result = execution.run(package, name, pin, |project, tools| {
+                        runner::prove(spec, proof, project, tools, &subject.render())
+                    });
+                    results.push(Report::Kernel(Box::new(Evidence::new(
+                        owner,
+                        name,
+                        pin,
+                        subject,
+                        result.into(),
+                    ))));
+                }
+                Job::Veil {
+                    model, check, spec, ..
+                } => {
+                    let program = coverage(checked)?;
+                    let pin = locked()?;
+                    let mut report = finite::Report::new(owner, name, pin, model, check, &program);
+                    let replay = self.replay.as_ref();
+                    if replay.is_some_and(|old| !report.matches(old)) {
+                        return Err(
+                            "stale model trace. Check the program, proof inputs and target".into(),
+                        );
+                    }
+                    match execution.run(package, name, pin, |project, tools| {
+                        runner::explore(model, check, spec, project, tools)
+                    }) {
+                        Ok(graph) => {
+                            if let Err(message) = report.check(&graph, replay) {
+                                report.failed(message);
+                            } else if report.completed()
+                                && let Command::Graph(_, level) = self.command
+                            {
+                                results.push(Report::View(
+                                    graph.render(&report, level, json)?,
+                                    report.status(),
+                                ));
+                                continue;
+                            }
+                        }
+                        Err(runner::Failure::Error(message) | runner::Failure::Open(message)) => {
+                            report.failed(message)
+                        }
+                    }
+                    results.push(Report::Model(Box::new(report)));
+                }
             }
-            let pin = locks
-                .get(&relative(&graph.root, package))
-                .and_then(|m| m.get(name))
-                .filter(|pin| pin.job == *job)
-                .ok_or_else(stale)?;
-            let result = execution.run(package, name, pin, &subject);
-            results.push(Evidence::new(
-                &graph.nodes[package].name,
-                name,
-                pin,
-                subject,
-                result.into(),
-            ));
         }
         execution.recheck()?;
         if Graph::discover()? != *graph
@@ -439,8 +588,19 @@ impl Plan<'_> {
         }
         let mut status = 0;
         for result in results {
-            status = status.max(result.emit(self.command, json)?);
+            let code = match result {
+                Report::Kernel(report) => report.emit(self.command, json)?,
+                Report::Model(report) => report.emit(self.command, json)?,
+                Report::View(text, code) => {
+                    println!("{text}");
+                    code
+                }
+            };
+            status = status.max(code);
         }
         Ok(status)
     }
 }
+
+#[cfg(test)]
+mod tests;

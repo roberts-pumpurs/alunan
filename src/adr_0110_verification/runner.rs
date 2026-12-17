@@ -1,5 +1,5 @@
+use super::Set;
 use super::project::{self, Project, Tools};
-use super::{Job, Set};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -27,6 +27,7 @@ impl From<std::io::Error> for Failure {
 struct Run<'a> {
     dir: &'a Path,
     tools: &'a Tools,
+    libraries: &'a project::Libraries,
 }
 
 impl Run<'_> {
@@ -39,12 +40,16 @@ impl Run<'_> {
                 "no offline Lean runner for this host".into(),
             ));
         }
+        let search = |dirs: &[std::path::PathBuf]| {
+            std::env::join_paths(std::iter::once(self.dir).chain(dirs.iter().map(|p| p.as_path())))
+                .map_err(|e| Failure::Error(e.to_string()))
+        };
         let output = Command::new("/usr/bin/sandbox-exec")
             .current_dir(self.dir)
             .env_clear()
             .env("HOME", self.dir)
-            .env("LEAN_PATH", self.dir)
-            .env("LEAN_SRC_PATH", self.dir)
+            .env("LEAN_PATH", search(&self.libraries.modules)?)
+            .env("LEAN_SRC_PATH", search(&self.libraries.sources)?)
             .arg("-D")
             .arg(format!("JOB={}", self.dir.display()))
             .args([
@@ -111,21 +116,68 @@ impl Run<'_> {
                 self.visit(module, project, done, stack)?;
             }
         }
-        self.compile(name, true)?;
+        self.compile(name, self.libraries.modules.is_empty())?;
         stack.remove(name);
         done.insert(name.to_owned());
         Ok(())
     }
 }
 
-pub fn prove(job: &Job, project: &Project, tools: &Tools, graph: &str) -> Result<Audit, Failure> {
-    let tmp = tempfile::tempdir()?;
-    let path = tmp.path().canonicalize()?;
-    let run = Run { dir: &path, tools };
+fn prepare<'a>(dir: &'a Path, project: &'a Project, tools: &'a Tools) -> Result<Run<'a>, Failure> {
+    let run = Run {
+        dir,
+        tools,
+        libraries: &project.libraries,
+    };
     let version = run.lean(&["--githash"], false)?;
     if version.trim() != "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9" {
         return Err(Failure::Error(format!("wrong Lean revision {version}")));
     }
+    for (file, data) in &project.files {
+        if file.ends_with(".lean") {
+            fs::write(dir.join(file), data)?;
+        }
+    }
+    Ok(run)
+}
+
+pub fn explore(
+    model: &str,
+    check: &str,
+    spec: &str,
+    project: &Project,
+    tools: &Tools,
+) -> Result<super::finite::Graph, Failure> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().canonicalize()?;
+    let run = prepare(&path, project, tools)?;
+    fs::write(path.join("AlunanFinite.lean"), project::FINITE)?;
+    run.compile("AlunanFinite", false)?;
+    run.visit(model, project, &mut Set::new(), &mut Set::new())?;
+    let namespace = project::module(spec);
+    let driver = format!(
+        "import {model}\nimport AlunanFinite\nopen {namespace} Veil Veil.ModelChecker\n#eval AlunanFinite.run {model}.{check} {{ name := ``{spec}, property := fun th s => {spec} th s }}\n"
+    );
+    fs::write(path.join("RunModel.lean"), driver)?;
+    let result = path.join("graph.json");
+    if result.exists() {
+        return Err(Failure::Error("unexpected prior model record".into()));
+    }
+    run.lean(&["RunModel.lean"], false)?;
+    serde_json::from_slice(&fs::read(result)?)
+        .map_err(|e| Failure::Error(format!("invalid model record: {e}")))
+}
+
+pub fn prove(
+    spec_name: &str,
+    proof_name: &str,
+    project: &Project,
+    tools: &Tools,
+    graph: &str,
+) -> Result<Audit, Failure> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().canonicalize()?;
+    let run = prepare(&path, project, tools)?;
     for (name, data) in [
         ("Alunan", project::SEMANTICS),
         ("Subject", graph),
@@ -134,20 +186,15 @@ pub fn prove(job: &Job, project: &Project, tools: &Tools, graph: &str) -> Result
         fs::write(path.join(format!("{name}.lean")), data)?;
         run.compile(name, false)?;
     }
-    for (file, data) in &project.files {
-        if file.ends_with(".lean") {
-            fs::write(path.join(file), data)?;
-        }
-    }
-    let spec = project::module(&job.spec);
-    let proof = project::module(&job.proof);
+    let spec = project::module(spec_name);
+    let proof = project::module(proof_name);
     let mut done = Set::new();
     for module in [spec, proof] {
         run.visit(module, project, &mut done, &mut Set::new())?;
     }
     let check = format!(
         "import Audit\nimport Subject\nimport {spec}\nimport {proof}\n\nexample : Alunan.V3.Program → Prop := {}\nexample : {} Subject.program := {}\n#record_proof {}\n",
-        job.spec, job.spec, job.proof, job.proof
+        spec_name, spec_name, proof_name, proof_name
     );
     fs::write(path.join("CheckProof.lean"), check)?;
     let result = path.join("audit.json");
@@ -157,7 +204,7 @@ pub fn prove(job: &Job, project: &Project, tools: &Tools, graph: &str) -> Result
     run.lean(&["CheckProof.lean"], true)?;
     let audit: Audit = serde_json::from_slice(&fs::read(result)?)
         .map_err(|e| Failure::Error(format!("invalid proof record: {e}")))?;
-    if audit.theorem != job.proof
+    if audit.theorem != proof_name
         || audit.statement.is_empty()
         || audit
             .axioms
