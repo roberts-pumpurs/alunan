@@ -28,6 +28,7 @@ static long processors(int key) {
 
 static pthread_t parent;
 static char *block;
+static size_t initialized;
 static void *table;
 static size_t started, joined, workers = 2;
 static _Atomic unsigned arrived;
@@ -37,8 +38,9 @@ static void mark(char state) {
     abort();
 }
 static void *allocate_block(size_t size) {
-  if (block || size != 8)
+  if (block || (size != 8 && size != 12))
     abort();
+  initialized = size - 3;
   alarm(10);
   parent = pthread_self();
   mark('a');
@@ -64,7 +66,7 @@ static void release_block(void *ptr) {
     free(ptr);
     return;
   }
-  if (table || ptr != block || memcmp(block + 5, "XYZ", 3))
+  if (table || ptr != block || memcmp(block + initialized, "XYZ", 3))
     abort();
   mark('r');
   free(ptr);
@@ -102,7 +104,7 @@ static ssize_t observe(int fd, const void *data, size_t size) {
   if (fd != 1)
     return write(fd, data, size);
   if (pthread_equal(parent, pthread_self())) {
-    if (data != block || size != 5 || joined != started)
+    if (data != block || size != initialized || joined != started)
       abort();
     mark('p');
     return write(fd, data, size);
@@ -113,10 +115,12 @@ static ssize_t observe(int fd, const void *data, size_t size) {
       [3] = {"AA", "BB", "C"},
       [6] = {"A", "B", "C", "D", "E", ""},
   };
+  static const char *const records[6] = {"A|", "BB|", "CCC|"};
+  const char *const *expected = initialized == 9 ? records : slices[workers];
   unsigned part = 0;
   size_t offset = 0;
   for (size_t i = 0; i < workers; i++) {
-    const char *slice = slices[workers][i];
+    const char *slice = expected[i];
     if (!slice)
       abort();
     size_t len = strlen(slice);

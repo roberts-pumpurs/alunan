@@ -1,0 +1,33 @@
+use alloc::*;
+use std::io::{Stdin, Stdout};
+use std::thread::{Threads, WorkerCut, cutOnWorkers};
+
+fn worker(index: usize, data: &mut [u8]) -> Int needs Threads, Stdout {
+    let labels = b"ABC";
+    if index >= labels.len() { return 7; }
+    let byte = labels[index];
+    let mut i = 0;
+    while i < data.len() {
+        if data[i] != b'|' { data[i] = byte; }
+        i += 1;
+    }
+    discard Stdout.write(&data[0..data.len()]);
+    if Threads.stopping() { return 9; }
+    if index == 0 { return 17; }
+    0
+}
+
+fn main<A>(alloc: &mut Allocator<A>) -> Int
+    needs Alloc<A>, Free<A>, Threads, Stall, Stdout, Stdin {
+    let mut request = [0u8; 10];
+    let second = match Stdin.read(&mut request) { Ok(n) => n, Err(_) => { return 3; }, };
+    let mut buffer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move buffer, alloc);
+    discard appendGrowing(&mut buffer, b"---------XYZ", alloc);
+    buffer.clear();
+    discard appendGrowing(&mut buffer, b"a|bb|ccc|", alloc);
+    let cuts = &[WorkerCut { at: 2 }, WorkerCut { at: second }];
+    let status = cutOnWorkers(&mut buffer, cuts, worker);
+    discard Stdout.write(buffer.bytes());
+    status
+}

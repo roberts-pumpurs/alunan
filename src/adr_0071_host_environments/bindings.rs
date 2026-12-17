@@ -44,6 +44,7 @@ const NATIVE: &[Binding] = bindings! {
     Threads.mutateOnWorker => mutate_worker in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=one or all";
     Threads.splitOnWorkers => split_workers in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
     Threads.partitionOnWorkers => partition_workers in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
+    Threads.cutOnWorkers => cut_workers in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
     Threads.parallel => run_parallel in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
     Threads.count => Threads_count in "adr_0071_host_environments/native.c", "available CPUs";
     Threads.stopping => Threads_stopping in "adr_0071_host_environments/native.c", "shutdown flag";
@@ -193,7 +194,7 @@ impl Binding {
             (
                 "Threads",
                 "parallel" | "consumeOnWorker" | "mutateOnWorker" | "splitOnWorkers"
-                | "partitionOnWorkers",
+                | "partitionOnWorkers" | "cutOnWorkers",
             ) => "src/adr_0071_host_environments/parallel.alu",
             ("NetAccept", _) => "src/adr_0071_host_environments/serve.alu",
             ("NetConnect" | "Resolve", _) => "src/adr_0071_host_environments/connect.alu",

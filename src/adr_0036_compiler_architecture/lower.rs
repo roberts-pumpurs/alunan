@@ -2425,7 +2425,10 @@ impl Builder<'_> {
                     && args.is_empty()
                     && matches!(
                         self.function.name.as_str(),
-                        crate::host::MUTATE | crate::host::SPLIT | crate::host::PARTITION
+                        crate::host::MUTATE
+                            | crate::host::SPLIT
+                            | crate::host::PARTITION
+                            | crate::host::CUT
                     )
                     && self.defs.aliases.visibility.toolchain(&self.function.span) =>
             {

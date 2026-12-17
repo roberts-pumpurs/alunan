@@ -341,7 +341,8 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                     let single =
                         matches!(request.method, Some("consumeOnWorker" | "mutateOnWorker"));
                     let split = request.method == Some("splitOnWorkers");
-                    let partition = request.method == Some("partitionOnWorkers");
+                    let partition =
+                        matches!(request.method, Some("partitionOnWorkers" | "cutOnWorkers"));
                     let parallel = request.method == Some("parallel");
                     if single || split || partition || parallel {
                         names.extend([
