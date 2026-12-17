@@ -1,6 +1,6 @@
 use crate::{
     aliases::Aliases,
-    data::{Errors, ResultShape, Span, Ty},
+    data::{Binary, Errors, ResultShape, Span, Ty},
     diagnostic::{Error, Result},
     recover::IoVariant,
     stream::Failure,
@@ -106,7 +106,9 @@ impl Case {
 
 #[derive(Clone, Copy)]
 pub enum Test {
-    Enum(usize),
+    Compare(Binary, usize),
+    Range(usize, usize),
+    Wildcard,
     Member(Scalars),
     Some(Ty),
     None,
@@ -222,7 +224,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
                 ));
             }
             seen[index] = true;
-            tests.push(Test::Enum(index));
+            tests.push(Test::Compare(Binary::Eq, index));
         }
         if let Some(index) = seen.iter().position(|v| !v) {
             return Err(Error::new(
@@ -267,7 +269,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         _ => {
             return Err(Error::new(
                 span.clone(),
-                "match expects a Bool, Result, Option, union or error",
+                "match expects an integer, Bool, enum, Result, Option, union or error",
             ));
         }
     };

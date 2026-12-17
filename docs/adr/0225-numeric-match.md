@@ -33,20 +33,29 @@ and read the gap covering 1004 through 1006. The reader can check
 each accepted interval without tracing earlier exceptions. Reordering
 the three intervals cannot change the answer.
 
-## What the compiler accepts today
+## How the prototype checks a match
 
 ```sh
-rg -n 'MatchArm|^Pattern:|fn coverage|fn match_expression|fn literal\(' src
+rg -n 'MatchArm|^Endpoint:|fn coverage|fn match_expression|fn literal\(' src
 ```
 
 The [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop)
-distinguishes a bare constructor such as `None` from the binding in
-`Ok(n)`. A top-level `n: Int` can select a union member.
-[Coverage](../../src/adr_0020_pattern_matching.rs) checks Boolean values,
-fieldless enums, unions, options, results and errors. It cannot split
-an integer by value. [Match lowering](../../src/adr_0036_compiler_architecture/lower/matching.rs)
-evaluates the input once, asks for coverage and lets the last arm run
-without another test. That last step requires a proof of coverage.
+accepts integer literals only in the outer pattern. It still treats
+`n` in `Ok(n)` as a binding. [Match lowering](../../src/adr_0036_compiler_architecture/lower/matching.rs)
+evaluates the input once. Its type selects
+[integer coverage](../../src/adr_0036_compiler_architecture/lower/matching/integers.rs)
+or the [existing coverage rules](../../src/adr_0020_pattern_matching.rs).
+
+For integers, `Domain::of` uses the target width. `coverage` keeps the
+tests in source order and indexes closed intervals by their lower bound.
+It checks each new interval for overlap, then scans in numeric order for
+gaps. The last arm needs no test once coverage succeeds.
+
+To find which values reach `_`, follow both exits of each earlier
+comparison. For example, `8..16` sends values below 8 and above 15 to
+the next arm. The [constraint checker](../../src/adr_0061_constraint_checking.rs)
+follows those branches just as it does for an `if`. Searching for
+`match` in the checker misses the proof.
 
 ## Decision
 
@@ -216,27 +225,27 @@ Defer named constants until their spelling and lookup can distinguish
 them from bindings. Defer `Float` until a proposal defines coverage for
 NaN, signed zero and infinities. Use comparisons for dynamic bounds.
 
-## Acceptance tests for a future implementation
+## Prototype checks
 
-Run the same rejection cases through `alunan check`, build and run
-before execution, as [ADR 0058](0058-tooling-defaults.md) requires.
+```sh
+cargo test --locked --test integer_match
+cargo test --locked --bin alunan matching::integers
+cargo test --locked --test cli integer_matches
+```
 
-1. Check literals and `_` first. Compare all 256 inputs of a byte
-   classifier with an equality chain in the interpreter and native
-   backend. Count one call to an effectful input and one selected
-   body. Reject duplicate values, mismatched widths, names and nested
-   literals.
-2. Add both ranges. Compare the proposed close-code match with
-   `validClose` for every two-byte input. Check empty, reversed,
-   overlapping and adjacent intervals, the 127 gap with and without
-   `_`, and a redundant fallback. Exercise both signed minima, a
-   range crossing zero and the full `u64` domain. Repeat the `usize`
-   example in both target orders with a warm cache. Reject
-   `2147483648` on 32-bit `Int` and accept `-2147483648`.
-3. Check `mask` and the failing inclusive edit. In a second version,
-   return `0u32` for `32..=4294967295` and shift in `_`. Prove the
-   shift on 32-bit `usize`. Reject it on 64-bit `usize` because
-   4294967296 reaches `_`. Reject a stale bound after assignment and an
-   unguarded shift after the arms rejoin. Accept the shift after a
-   fallback that returns early. Inspect generated comparisons for a
-   repeated input call or redundant final test.
+The [execution tests](../../tests/integer_match.rs) copy `readShort`
+and `validClose` into a temporary program. They compare the proposed
+match with `validClose` for all 65,536 two-byte payloads.
+A second program checks all 256 byte values, signed ranges across zero,
+and the output of an effectful input and its selected arm. Both programs
+run in the interpreter and, on Apple silicon, as native executables.
+
+The target tests check the same source on `wasm32-wasip2` and
+`aarch64-apple-darwin` in both orders. After `32..=4294967295`,
+a shift in `_` passes on the 32-bit target. On the 64-bit target,
+4294967296 reaches the shift.
+
+The [coverage tests](../../src/adr_0036_compiler_architecture/lower/matching/integers.rs)
+check source spans, assignments, joins, and early returns. The
+[command tests](../../tests/cli.rs) require `check`, `build`, and `run`
+to reject invalid arms with the same diagnostic before execution.

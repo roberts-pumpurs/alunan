@@ -65,6 +65,7 @@ enum FieldAllocator {
 struct Builder<'a> {
     lints: Option<&'a mut Vec<Fact>>,
     lint_statement: usize,
+    match_gaps: Vec<(Span, i128)>,
     required: Vec<(Effect, Span)>,
     directory_callbacks: Vec<(usize, Vec<Ty>)>,
     library: Vec<LibraryBody>,
@@ -89,6 +90,7 @@ struct Builder<'a> {
 }
 
 pub struct Lowered {
+    pub match_gaps: Vec<(Span, i128)>,
     pub required: Vec<(Effect, Span)>,
     pub directory_callbacks: Vec<(usize, Vec<Ty>)>,
     pub library: Vec<LibraryBody>,
@@ -115,6 +117,7 @@ pub fn lower(
     let mut b = Builder {
         lints,
         lint_statement: function.span.start,
+        match_gaps: vec![],
         required: vec![],
         directory_callbacks: vec![],
         library: vec![],
@@ -212,6 +215,7 @@ pub fn lower(
     }
     b.held.resolve(&mut b.body);
     Ok(Lowered {
+        match_gaps: b.match_gaps,
         required: b.required,
         directory_callbacks: b.directory_callbacks,
         library: b.library,

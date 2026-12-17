@@ -66,7 +66,7 @@ impl Names {
             Pattern::Binding(n, _) => bind(n),
             Pattern::Pair(pair) => pair.iter().for_each(|n| bind(n)),
             Pattern::Variant(_, _, args) => args.iter().for_each(|n| bind(n)),
-            Pattern::Empty | Pattern::Bool(_) => {}
+            Pattern::Empty | Pattern::Bool(_) | Pattern::Integer(_) => {}
         }
     }
 

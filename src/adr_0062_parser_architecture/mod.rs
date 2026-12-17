@@ -227,7 +227,13 @@ pub struct Variant {
     pub span: Span,
 }
 
+pub struct RangeEnd {
+    pub end: Expr,
+    pub inclusive: bool,
+}
+
 pub enum Pattern {
+    Integer(Box<(Expr, Option<RangeEnd>)>),
     Pair([String; 2]),
     Empty,
     Variant(String, String, Vec<String>),
@@ -348,6 +354,19 @@ fn diagnostic(issue: Issue<'_>, tokens: &[Spanned<'_>]) -> Error {
     };
     let wants = |s: &str| expected.iter().any(|e| e.trim_matches('"') == s);
     let preceding = tokens.partition_point(|(_, _, end)| *end <= span.start);
+    if wants("number")
+        && !wants("identifier")
+        && let [.., (_, Token::Fixed(".." | "..="), _)] = &tokens[..preceding]
+        && tokens
+            .get(preceding)
+            .and_then(|(_, token, _)| lexer::name(token))
+            .is_some()
+    {
+        return Error::new(
+            span,
+            "expected an integer literal, use an `if` comparison for a name in scope",
+        );
+    }
     if wants(".")
         && let [.., (_, Token::Name(_), _)] = &tokens[..preceding]
         && let [

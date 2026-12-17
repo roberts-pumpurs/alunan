@@ -149,14 +149,25 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
                 _ if first.is_ascii_digit() => match integer(word) {
                     Ok(n) => n,
                     Err(message) => {
-                        errors.push(Error::new(start..start + size, message));
-                        rest = &rest[size..];
-                        continue;
+                        let mut error = Error::new(start..start + size, message);
+                        if let Some(digits) = word.strip_suffix("u8")
+                            && matches!(integer(digits), Ok(Token::Number(256)))
+                            && let [.., (a, Token::Byte(_), b), (_, Token::Fixed(".."), _)] =
+                                tokens.as_slice()
+                        {
+                            error
+                                .message
+                                .push_str(&format!(", use `{}..=255u8`", &source[*a..*b]));
+                        }
+                        errors.push(error);
+                        Token::Number(0)
                     }
                 },
                 _ => Token::Name(word),
             };
             (token, size)
+        } else if rest.starts_with("..=") {
+            (Token::Fixed("..="), 3)
         } else if matches!(
             rest.get(..2),
             Some("=>" | ".." | "->" | "==" | "!=" | "+=" | "-=" | "<=" | ">=" | "&&" | "||")

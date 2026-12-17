@@ -2219,3 +2219,45 @@ fn explicit_discard_requires_the_effect_and_accounts_for_the_success_value() {
         assert!(error.contains(expected), "{error}");
     }
 }
+
+#[test]
+fn integer_matches_reject_invalid_arms_before_execution() {
+    for (ty, arms, reason) in [
+        ("usize", "0..=10 => 1, 9..20 => 0, _ => 1", "repeats 9..=10"),
+        ("u8", "b'A' => 1, 0x41u8 => 0, _ => 1", "repeats 65"),
+        (
+            "u8",
+            "0u8..127u8 => 1, 128u8..=255u8 => 0",
+            "missing u8 value 127",
+        ),
+        ("u8", "0u8..256u8 => 1", "0u8..=255u8"),
+        ("usize", "4..4 => 1, _ => 0", "empty integer range"),
+        ("usize", "5..=4 => 1, _ => 0", "reversed integer range"),
+        ("usize", "_ => 1, 4 => 0", "unreachable arm after"),
+        ("usize", "_ => 1, _ => 0", "unreachable arm after"),
+        ("u32", "0..=4294967295 => 1, _ => 0", "unreachable `_`"),
+        ("Int", "1i64 => 1, _ => 0", "expected Int pattern"),
+        ("usize", "-0 => 1, _ => 0", "expected usize pattern"),
+        ("u8", "65 => 1, _ => 0", "expected u8 pattern"),
+        ("u64", "0..1u32 => 1, _ => 0", "expected u64 pattern"),
+        ("usize", "0..limit => 1, _ => 0", "use an `if` comparison"),
+        ("usize", "limit => 1, _ => 0", "use an `if` comparison"),
+        ("usize", "Limits.max => 1, _ => 0", "use an `if` comparison"),
+        ("usize", "k: Int => 1, _ => 0", "use an `if` comparison"),
+        ("usize", "", "missing usize value 0"),
+        (
+            "{ k: usize | k < 32 }",
+            "0..32 => 1",
+            "missing usize value 32",
+        ),
+        (
+            "{ k: usize | k < 32 }",
+            "0..32 => 1, _ => true",
+            "same type",
+        ),
+    ] {
+        let source = format!("fn f(n: {ty}, limit: usize) -> usize {{ match n {{ {arms} }} }}");
+        let diagnostic = rejection("integer-match", &source);
+        assert!(diagnostic.contains(reason), "{source}: {diagnostic}");
+    }
+}
