@@ -173,8 +173,9 @@ independent of the log decoder.
 The [tracker](general-purpose.md#wave-5-serve-an-issue-tracker-and-build-the-tools)
 needs one observable result across the service, database and live clients.
 
-- [ ] Decode create, read and edit requests. Reject an edit with a missing
-      or stale version before it can overwrite a newer issue.
+- [x] [Decode create, read and edit requests](adr/0720-issue-routes.md).
+      Reject missing versions at decoding and stale versions in storage.
+- [ ] Verify both refusals through HTTP and check the event count.
 - [x] [Save an edit and its notification](adr/0710-issue-storage.md) in one SQLite transaction. Reopen
       after interruption and verify that both changes survived or neither did.
 - [ ] Authenticate callers and enforce permissions on reads, writes and live

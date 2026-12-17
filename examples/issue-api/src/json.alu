@@ -1,0 +1,91 @@
+use core::bytes::{copyBytes, validUtf8};
+use core::fmt::formatInto;
+
+pub enum JsonError { InvalidId, InvalidVersion, InvalidEventId, TitleTooLong, InvalidUtf8, Full }
+
+pub fn issueJson(id: u64, version: u64, title: Bytes, open: Bool, dest: &mut [u8])
+    -> Result<{ n: usize | n <= dest.len() }, JsonError> {
+    writeJson(id, version, title, open, 0, &mut dest)
+}
+
+pub fn editJson(id: u64, version: u64, title: Bytes, open: Bool, eventId: u64, dest: &mut [u8])
+    -> Result<{ n: usize | n <= dest.len() }, JsonError> {
+    if !positiveSqliteInteger(eventId) { return Err(JsonError.InvalidEventId); }
+    writeJson(id, version, title, open, eventId, &mut dest)
+}
+
+fn positiveSqliteInteger(value: u64) -> Bool {
+    value > 0 && value <= 9223372036854775807
+}
+
+fn writeJson(id: u64, version: u64, title: Bytes, open: Bool, eventId: u64, dest: &mut [u8])
+    -> Result<{ n: usize | n <= dest.len() }, JsonError> {
+    if !positiveSqliteInteger(id) { return Err(JsonError.InvalidId); }
+    if !positiveSqliteInteger(version) { return Err(JsonError.InvalidVersion); }
+    if title.len() > 1024 { return Err(JsonError.TitleTooLong); }
+    if !validUtf8(title) { return Err(JsonError.InvalidUtf8); }
+
+    // At most six bytes per title byte and 110 for the fields with three 19-digit integers.
+    let mut json = [0u8; 6254];
+    let mut n = append(&mut json, 0, b"{\"id\":")?;
+    n = number(&mut json, n, id)?;
+    n = append(&mut json, n, b",\"version\":")?;
+    n = number(&mut json, n, version)?;
+    n = append(&mut json, n, b",\"title\":\"")?;
+    n = escape(&mut json, n, title)?;
+    let state = if open { b"\",\"open\":true" } else { b"\",\"open\":false" };
+    n = append(&mut json, n, state)?;
+    if eventId != 0 {
+        n = append(&mut json, n, b",\"eventId\":")?;
+        n = number(&mut json, n, eventId)?;
+    }
+    let end = append(&mut json, n, b"}")?;
+    if end > dest.len() { return Err(JsonError.Full); }
+    copyBytes(&json[0..end], &mut dest);
+    Ok(end)
+}
+
+fn append(out: &mut [u8], at: { i: usize | i <= out.len() }, data: Bytes)
+    -> Result<{ n: usize | n <= out.len() }, JsonError> {
+    if data.len() > out.len() - at { return Err(JsonError.Full); }
+    let end = at + data.len();
+    copyBytes(data, &mut out[at..end]);
+    Ok(end)
+}
+
+fn number(out: &mut [u8], at: { i: usize | i <= out.len() }, value: u64)
+    -> Result<{ n: usize | n <= out.len() }, JsonError> {
+    let Ok(n) = formatInto(value, &mut out[at..out.len()]) else { return Err(JsonError.Full); };
+    Ok(at + n)
+}
+
+fn escape(out: &mut [u8], at: { start: usize | start <= out.len() }, title: Bytes)
+    -> Result<{ n: usize | n <= out.len() }, JsonError> {
+    let hex = b"0123456789abcdef";
+    let mut n = at;
+    let mut i = 0;
+    while i < title.len() {
+        let c = title[i];
+        if c < 32u8 {
+            if out.len() - n < 6 { return Err(JsonError.Full); }
+            out[n] = b'\\';
+            out[n + 1] = b'u';
+            out[n + 2] = b'0';
+            out[n + 3] = b'0';
+            out[n + 4] = hex[widenUsize(c) / 16];
+            out[n + 5] = hex[widenUsize(c) % 16];
+            n += 6;
+        } else {
+            if c == b'"' || c == b'\\' {
+                if n >= out.len() { return Err(JsonError.Full); }
+                out[n] = b'\\';
+                n += 1;
+            }
+            if n >= out.len() { return Err(JsonError.Full); }
+            out[n] = c;
+            n += 1;
+        }
+        i += 1;
+    }
+    Ok(n)
+}

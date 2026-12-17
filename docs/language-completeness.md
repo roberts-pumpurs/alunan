@@ -231,6 +231,7 @@ subset leaves the rest of a proposal open.
 | 0650 | [Store publication](adr/0650-store-publication.md) replaces one complete log while open readers keep the old file. | The exclusive writer must establish equivalent live contents. File and directory sync depend on filesystem guarantees. |
 | 0700 | [JSON diagnostics](adr/0700-check-diagnostics.md) report primary and related source ranges in saved UTF-8 bytes. | First failing root and stage. Read the exit status and stderr for proof or operational failures. |
 | 0710 | [SQLite issue storage](adr/0710-issue-storage.md) saves a versioned edit and its event in one transaction. | The granted Python child has OS access. A lost reply can follow a successful commit. |
+| 0720 | [Issue routes](adr/0720-issue-routes.md) require an expected version on edits and render the committed version and event ID. | The HTTP caller must handle duplicate fields, authentication and storage errors. |
 
 ### What changed after writing the WebSocket pair
 

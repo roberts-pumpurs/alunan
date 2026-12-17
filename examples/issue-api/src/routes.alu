@@ -1,0 +1,70 @@
+use core::bytes::{equal, validUtf8};
+
+pub struct EditRequest { pub id: u64, pub expected: u64, pub open: Bool }
+pub enum Route { Create(Bool), Fetch(u64), Edit(EditRequest) }
+
+pub enum RequestError {
+    UnsupportedMethod, InvalidPath, InvalidId, UnexpectedField,
+    MissingVersion, InvalidVersion, MissingOpen, InvalidOpen, TitleTooLong, InvalidUtf8
+}
+
+fn positiveDecimal(data: Bytes, invalid: RequestError) -> Result<u64, RequestError> {
+    if data.len() == 0 || data[0] == b'0' { return Err(invalid); }
+    let mut value = 0u64;
+    let mut i = 0;
+    while i < data.len() {
+        let c = data[i];
+        if c < b'0' || c > b'9' { return Err(invalid); }
+        let digit = widenU64(c) - 48;
+        if value > 922337203685477580u64 { return Err(invalid); }
+        value = value * 10 + digit;
+        i += 1;
+    }
+    if value > 9223372036854775807u64 { return Err(invalid); }
+    Ok(value)
+}
+
+fn version(ifMatch: Bytes) -> Result<u64, RequestError> {
+    let n = ifMatch.len();
+    if n == 0 { return Err(RequestError.MissingVersion); }
+    if n < 3 || ifMatch[0] != b'"' || ifMatch[n - 1] != b'"' {
+        return Err(RequestError.InvalidVersion);
+    }
+    positiveDecimal(&ifMatch[1..n - 1], RequestError.InvalidVersion)
+}
+
+fn writeFields(issueOpen: Bytes, title: Bytes) -> Result<Bool, RequestError> {
+    if issueOpen.len() == 0 { return Err(RequestError.MissingOpen); }
+    let open = equal(issueOpen, b"true");
+    if !open && !equal(issueOpen, b"false") { return Err(RequestError.InvalidOpen); }
+    if title.len() > 1024 { return Err(RequestError.TitleTooLong); }
+    if !validUtf8(title) { return Err(RequestError.InvalidUtf8); }
+    Ok(open)
+}
+
+pub fn decode(method: Bytes, path: Bytes, ifMatch: Bytes, issueOpen: Bytes, title: Bytes)
+    -> Result<Route, RequestError> {
+    if equal(method, b"POST") {
+        if !equal(path, b"/issues") { return Err(RequestError.InvalidPath); }
+        if ifMatch.len() != 0 { return Err(RequestError.UnexpectedField); }
+        let open = writeFields(issueOpen, title)?;
+        return Ok(Route.Create(open));
+    }
+    let fetch = equal(method, b"GET");
+    if !fetch && !equal(method, b"PUT") { return Err(RequestError.UnsupportedMethod); }
+    let prefix = b"/issues/";
+    if path.len() < prefix.len() || !equal(&path[0..prefix.len()], prefix) {
+        return Err(RequestError.InvalidPath);
+    }
+    let id = positiveDecimal(&path[prefix.len()..path.len()], RequestError.InvalidId)?;
+    if fetch {
+        if ifMatch.len() != 0 || issueOpen.len() != 0 || title.len() != 0 {
+            return Err(RequestError.UnexpectedField);
+        }
+        return Ok(Route.Fetch(id));
+    }
+    let expected = version(ifMatch)?;
+    let open = writeFields(issueOpen, title)?;
+    let edit = EditRequest { id, expected, open };
+    Ok(Route.Edit(move edit))
+}

@@ -242,6 +242,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0640. Check recovery against the running log reader](0640-store-recovery.md)
 * [0650. Publish one checked store generation](0650-store-publication.md)
 * [0710. Commit each issue edit and its event together](0710-issue-storage.md)
+* [0720. Require a version before dispatching an issue edit](0720-issue-routes.md)
 
 ### Hardware libraries
 

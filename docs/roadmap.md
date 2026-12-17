@@ -216,6 +216,9 @@ tracks construction of the compact log and proof of the decoder itself.
 
 ### Issue tracker and developer tools
 
+The [route decoder](adr/0720-issue-routes.md) requires a quoted
+`If-Match` version on edits. The [JSON writer](../examples/issue-api/src/json.alu)
+uses the committed version and event ID.
 The [storage package](../examples/issue-storage/README.md) runs an
 explicitly granted Python adapter in a private directory. [SQLite](adr/0710-issue-storage.md)
 commits the edit and event together. Two writers that present the same
