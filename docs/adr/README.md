@@ -173,6 +173,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0190. Prove consecutive loops from the state at each exit](0190-consecutive-loops.md)
 * [0191. Record writes to fixed byte arrays in the executing frame](0191-local-byte-arrays.md)
 * [0192. Keep suspended callers in loop proofs](0192-loop-callers.md)
+* [0193. Check native admission counts against worker reservations](0193-admission-accounting.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
 * [0157. Share a read deadline across WebSocket fragments](0157-websocket-message-deadlines.md)
 * [0168. Leave room for outbound sockets when accepting a connection](0168-tcp-admission.md)

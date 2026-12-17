@@ -129,6 +129,94 @@ def instrument():
     )
 
 
+def observe_admission(source, fail_first):
+    source = once(
+        source,
+        "atomic_store(&admission_slots, slots);",
+        'atomic_store(&admission_slots, slots); fprintf(stderr, "limit %ld\\n", slots);',
+    )
+    source = once(
+        source,
+        "return close(listener);",
+        'fprintf(stderr, "final %ld\\n", atomic_load(&admission_slots)); return close(listener);',
+    )
+    source = once(source, "reserve_admission(void)", "reserve_admission(Task *slot)")
+    source = once(source, "reserve_admission())", "reserve_admission(free_slot))")
+    cas = "atomic_compare_exchange_weak(&admission_slots, &available, available - 1)"
+    source = once(
+        source,
+        f"if ({cas})\n      return 1;",
+        f"""if ({cas}) {{
+      fprintf(stderr, "reserve %zu %td %ld\\n", (size_t)pthread_self(), slot - tasks, available);
+      return 1;
+    }}""",
+    )
+    release = "atomic_fetch_add(&admission_slots, 1);"
+    for marker, event, index in [
+        ("if (free_slot->incoming.fd < 0)", "rollback", "free_slot - tasks"),
+        ("s->mapping = NULL;", "retire", "s - tasks"),
+    ]:
+        # Keep the actual fetch-add on each path. Its return is the old value.
+        at = source.index(release, source.index(marker))
+        source = (
+            source[:at]
+            + f"""{{
+          long old = {release}
+          fprintf(stderr, "{event} %zu %td %ld\\n", (size_t)pthread_self(), {index}, old);
+        }}"""
+            + source[at + len(release) :]
+        )
+    if fail_first:
+        source = once(
+            source,
+            "int fd = accept(listener, NULL, NULL);",
+            """static int retry;
+      int fd = retry++ ? accept(listener, NULL, NULL) : (errno = ENFILE, -1);""",
+        )
+    return source
+
+
+def accounting(log, records, failed):
+    (start, limit), *events, (stop, final) = log
+    assert start == "limit" and stop == "final", log
+    if failed:
+        assert [e[0] for e in events[:2]] == ["reserve", "rollback"], events
+    places = {row[0]: tuple(row[1][1:3]) for row in records}
+    assert sorted(places.values()) == sorted(
+        (int(w), int(s)) for kind, w, s, _ in events if kind == "retire"
+    )
+
+    # A worker can be preempted between the atomic operation and fprintf.
+    # Find a merge of the per-worker logs consistent with every old value.
+    streams = {}
+    for kind, worker, slot, old in events:
+        assert kind in ("reserve", "rollback", "retire")
+        streams.setdefault(worker, []).append(
+            (kind == "reserve", worker, slot, int(old))
+        )
+
+    def merge(free, remaining):
+        if not remaining:
+            return []
+        for stream in streams.values():
+            if not stream or stream[0][-1] != free:
+                continue
+            change = stream.pop(0)
+            tail = merge(free + (-1 if change[0] else 1), remaining - 1)
+            stream.insert(0, change)
+            if tail is not None:
+                return [change, *tail]
+        return None
+
+    path = merge(int(limit), len(events))
+    assert path is not None, log
+    rows = [
+        f"⟨{str(take).lower()}, ({worker}, {slot}), {old}⟩"
+        for take, worker, slot, old in path
+    ]
+    return limit, final, rows
+
+
 def masked(header, data):
     mask = bytes([37, 83, 91, 17])
     return (
@@ -138,7 +226,9 @@ def masked(header, data):
     )
 
 
-def trace(binary, source, reuse=False, parallel=False):
+def trace(binary, source, reuse=False, parallel=False, admission=None):
+    if admission is not None:
+        source = observe_admission(source, fail_first=reuse)
     subprocess.run(
         ["cc", "-std=c11", "-O1", "-x", "c", "-", "-o", binary],
         input=f"#define PROBE_WORKERS {2 if parallel else 1}\n" + source,
@@ -158,10 +248,13 @@ def trace(binary, source, reuse=False, parallel=False):
     ):
 
         def read():
-            assert select.select([server.stderr], [], [], 5)[0], "no dispatch"
-            line = server.stderr.readline().decode().strip()
-            assert line, server.poll()
-            return line.split()
+            while True:
+                assert select.select([server.stderr], [], [], 5)[0], "no dispatch"
+                line = server.stderr.readline().decode().split()
+                assert line, server.poll()
+                if line[0] not in ("limit", "reserve", "rollback", "retire", "final"):
+                    return line
+                admission.append(line)
 
         def sample(binding):
             row = read()
@@ -234,6 +327,8 @@ def trace(binary, source, reuse=False, parallel=False):
             retire(1)
             server.terminate()
             assert server.wait(timeout=5) == 0
+            if admission is not None:
+                admission.extend(line.decode().split() for line in server.stderr)
             return records
         finally:
             if server.poll() is None:
@@ -288,14 +383,21 @@ def check(work):
         work / "text", once(source, body, once(body, "UINT64_C(2)", "UINT64_C(1)"))
     )
     assert wrong[-2][4] == [129, 2, 97, 98]
-    dual = trace(work / "dual", source, parallel=True)
+    parallel_log, reuse_log = [], []
+    dual = trace(work / "dual", source, parallel=True, admission=parallel_log)
     # Erase the worker distinction. All other fields, including mappings
     # and descriptors, still differ between the live connections.
     merged = [
         (actor, [place[0], dual[0][1][1], *place[2:]], *rest)
         for actor, place, *rest in dual
     ]
-    recycled_run = trace(work / "reuse", source, reuse=True)
+    recycled_run = trace(work / "reuse", source, reuse=True, admission=reuse_log)
+    limit, final, changes = accounting(parallel_log, dual, False)
+    capacity, end, retried = accounting(reuse_log, recycled_run, True)
+
+    def history(rows):
+        return "[" + ", ".join(rows) + "]"
+
     # Carry the previous text validation offset into the new binary reader.
     # Binary echo ignores that offset, so the replies alone still agree.
     (state,) = re.findall(r"unsigned active = \(unsigned\)(v\d+)->f0;", source)
@@ -313,8 +415,21 @@ def check(work):
     retired = recycled_run.copy()
     retired[4] = (0, retired[0][1], *retired[4][2:])
     (work / "Observed.lean").write_text(f"""import Dispatch
-open Dispatch
+import Admission
+open Dispatch Admission
 set_option maxHeartbeats 4000000
+theorem parallelBudget : balanced {limit} {final} {history(changes)} = true := by decide +kernel
+theorem retryBudget : balanced {capacity} {end} {history(retried)} = true := by decide +kernel
+#print axioms Admission.prefixes
+#print axioms Admission.restored
+#print axioms parallelBudget
+#print axioms retryBudget
+example : balanced {limit} {final} {history(changes[:-1])} = false := by decide +kernel
+-- Returning the wrong slot preserves all the counter values.
+example : balanced {capacity} {end} (match ({history(retried)} : List Change) with
+    | first :: second :: rest => first :: {{second with slot := (0, 0)}} :: rest
+    | _ => []) = false := by decide +kernel
+example : balanced {capacity} {end} {history(retried[:1] + retried[2:])} = false := by decide +kernel
 theorem observed : {witness(records)} = true := by decide +kernel
 theorem execution : {witness(records).replace("accepts", "Verified")} := refines observed
 #print axioms execution
@@ -342,6 +457,7 @@ def main(work):
         APP / "model/Fragments.lean",
         APP / "model/FragmentCases.lean",
         VERIFY / "Dispatch.lean",
+        VERIFY / "Admission.lean",
     ]:
         shutil.copy(path, work)
         subprocess.run(
@@ -361,11 +477,11 @@ def main(work):
     print(result.stdout)
     result.check_returncode()
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 3
+    assert len(audits) == 7
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
-        "Checked eight frames each on one and two workers, six across slot reuse. Rejected five mutations."
+        "Checked eight frames each on one and two workers, six across slot reuse. Checked capacity and rollback. Rejected eight mutations."
     )
 
 

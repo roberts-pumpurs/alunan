@@ -239,6 +239,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0190. Prove consecutive loops from the state at each exit](adr/0190-consecutive-loops.md) | Accepted for the prototype | Lean checks the jump to each new header and progress in each loop. |
 | [0191. Record writes to fixed byte arrays in the executing frame](adr/0191-local-byte-arrays.md) | Accepted for the prototype | The machine records each store and immutable slice. |
 | [0192. Keep suspended callers in loop proofs](adr/0192-loop-callers.md) | Accepted for the prototype | Both search exits must resume the caller and finish the root. |
+| [0193. Check native admission counts against worker reservations](adr/0193-admission-accounting.md) | Accepted for the prototype | Lean checks reservation ownership, rollback and the final count. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
