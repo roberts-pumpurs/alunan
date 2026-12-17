@@ -924,7 +924,15 @@ fn statement(
                 file_failure(failed, "Result")
             )
         }
-        Op::FileRead(file, data) | Op::FileAppend(file, data) => {
+        Op::FileRead(file, Some(offset), data) => {
+            format!(
+                "read_regular_at({}.context, {}, {})",
+                local(*file),
+                local(*offset),
+                local(*data)
+            )
+        }
+        Op::FileRead(file, None, data) | Op::FileAppend(file, data) => {
             let f = local(*file);
             format!("{f}.call({f}.context, {})", local(*data))
         }

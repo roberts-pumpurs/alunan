@@ -144,7 +144,7 @@ independent of the log decoder.
 - [x] [Encode puts and deletes](adr/0600-store-log.md) in one transaction.
       Cut the log at every byte and compare the recovered history with complete transactions.
       Distinguish an incomplete tail from a corrupt record.
-- [ ] Read a value at its recorded offset under an existing file grant.
+- [x] [Read a value at its offset](adr/0610-positioned-file-reads.md) under an existing file grant.
       Preserve the file position used by sequential reads.
 - [ ] Build an ordered index of keys and value offsets. Check replacement,
       deletion, duplicate keys and allocation failure.

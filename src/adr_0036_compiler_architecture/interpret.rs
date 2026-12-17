@@ -1625,18 +1625,22 @@ impl Program {
                         };
                         Value::plain(file.close().map(|()| 0).map_err(|_| *failed))
                     }
-                    Op::FileRead(file, data) => {
+                    Op::FileRead(file, offset, data) => {
                         let Value::File(f) = *get(*file) else {
                             unreachable!("read requires an opened reader")
                         };
+                        let offset = offset.map(|id| i64::try_from(get(id).scalar()));
                         let out = writable(stack, scope.slot(*data));
-                        Value::plain(f.read(out).map_err(Failure::from_read).and_then(|n| {
-                            if n <= out.len() {
-                                Ok(n)
-                            } else {
-                                Err(Failure::ReadBinding)
-                            }
-                        }))
+                        let result = match offset {
+                            None => f.read(out).map_err(Failure::from_read),
+                            Some(Err(_)) => Err(Failure::Overflow),
+                            Some(Ok(_)) if out.is_empty() => Ok(0),
+                            Some(Ok(at)) => f.read_at(at, out).map_err(Failure::from_read),
+                        };
+                        Value::plain(match result {
+                            Ok(n) if n > out.len() => Err(Failure::ReadBinding),
+                            other => other,
+                        })
                     }
                     Op::SyncFile(file, failed) => {
                         let result = match get(*file) {

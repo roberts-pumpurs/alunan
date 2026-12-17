@@ -38,6 +38,9 @@ for cpu in aarch64 x86_64; do
     cp tests/library/walk.py "$dir/"
     "$alu" build --target "$target" tests/library/tree.alu -o "$dir/tree"
     "$alu" build --target "$target" tests/library/tree-read.alu -o "$dir/tree-read"
+    "$alu" build --target "$target" tests/library/read-at.alu -o "$dir/read-at"
+    printf K1=value > "$dir/first.log"
+    printf X2=other > "$dir/second.log"
     compile tests/library/tree-provider.c -o "$dir/tree-provider"
     cp tests/library/tree.py "$dir/"
     "$alu" build --target "$target" tests/library/visit-dir.alu -o "$dir/visit"
@@ -88,6 +91,13 @@ for cpu in aarch64 x86_64; do
             python3 list.py ./list ./list-errors ./visit
             python3 walk.py ./walk ./walk-errors
             python3 tree.py ./tree ./tree-read
+            code=0
+            ALUNAN_DIR_READ_Store=managed:/checks ./read-at || code=$?
+            case "$code" in
+                0) ;;
+                26) echo "openat2 unsupported, managed readAt unavailable" ;;
+                *) exit "$code" ;;
+            esac
             (cd /tmp && mkdir -p tree/a/b && touch tree/a/b/leaf && /checks/tree-provider)
             python3 child.py ./child ./observed ./probe
             ./tool-provider ./tool-probe

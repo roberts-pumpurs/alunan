@@ -155,6 +155,7 @@ a hardware-independent example before adopting it as a general rule.
 ### Scoped access and I/O
 
 * [0029. Scoped file I/O](0029-scoped-io.md)
+* [0610. Read a stored value without moving the file cursor](0610-positioned-file-reads.md)
 * [0033. Checked paths](0033-checked-paths.md)
 * [0286. Prove a path from the bytes written into a caller's array](0286-assembled-paths.md)
 * [0035. Library policies](0035-library-policies.md)

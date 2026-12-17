@@ -154,7 +154,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 Op::OpenFile {
                     dir: x, path: y, ..
                 }
-                | Op::FileRead(x, y)
+                | Op::FileRead(x, None, y)
                 | Op::FileAppend(x, y)
                 | Op::FileAppendSome(x, y)
                 | Op::Concat(x, y)
@@ -180,7 +180,10 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                     rename(x);
                     rename(y);
                 }
-                Op::SliceText(x, y, z) | Op::Slice(x, y, z) | Op::Store(x, y, z) => {
+                Op::FileRead(x, Some(y), z)
+                | Op::SliceText(x, y, z)
+                | Op::Slice(x, y, z)
+                | Op::Store(x, y, z) => {
                     rename(x);
                     rename(y);
                     rename(z);

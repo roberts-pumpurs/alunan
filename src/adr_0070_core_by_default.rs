@@ -35,6 +35,7 @@ pub const SOURCES: &[Source] = &[
     library!("std::fs", "record", "record"; "RecordError"),
     library!("std::fs", "recordSynced", "recordSynced"; "SyncedError"),
     library!("std::fs", "readInto", "readInto"),
+    library!("std::fs", "readAt", "readAt"),
     library!("std::fs", "readFile", "readFile"),
     library!("std::fs", "visitDir", "visitDir"),
     Source {

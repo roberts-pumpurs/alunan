@@ -230,7 +230,7 @@ fn direct_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         | Op::GetByte(x, _)
         | Op::Index(x, _)
         | Op::Read(x)
-        | Op::FileRead(_, x)
+        | Op::FileRead(.., x)
         | Op::Take(x)
         | Op::SliceText(x, ..)
         | Op::Utf8(x)
@@ -554,7 +554,7 @@ fn transfer(
                 Op::GetByte(id, _)
                 | Op::Index(id, _)
                 | Op::Array(crate::moves::ArrayInit::Copy(id), _) => *id == owner && mutable,
-                Op::Read(id) | Op::FileRead(_, id) => *id == owner,
+                Op::Read(id) | Op::FileRead(.., id) => *id == owner,
                 Op::Swap(places) => places
                     .iter()
                     .any(|p| p.field.is_none() && body.storage(p.local) == owner),

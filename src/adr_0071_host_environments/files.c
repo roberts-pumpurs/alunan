@@ -122,6 +122,27 @@ static Result read_regular(void *ctx, Array dest) {
   int fd = (int)(intptr_t)ctx;
   return read_input(&fd, dest);
 }
+static Result read_regular_at(void *ctx, size_t offset, Array dest) {
+  _Static_assert(sizeof(off_t) == sizeof(int64_t) && (off_t)-1 < 0,
+                 "expected signed 64-bit off_t");
+  if (offset > INT64_MAX)
+    return (Result){.error = OVERFLOW};
+  if (!dest.len)
+    return (Result){0};
+  int fd = (int)(intptr_t)ctx;
+  if (fd < 0)
+    return (Result){.error = READ_ERROR, .value = EBADF};
+  size_t request = io_request_size(dest.len);
+  ssize_t n;
+  do {
+    n = pread(fd, dest.data, request, (off_t)offset);
+  } while (n < 0 && errno == EINTR);
+  if (n < 0)
+    return (Result){.error = READ_ERROR, .value = errno};
+  if ((size_t)n > request)
+    return (Result){.error = READ_ERROR, .value = IO_BINDING};
+  return (Result){.value = (size_t)n};
+}
 static int sync_regular(void *ctx) {
   if (!fsync((int)(intptr_t)ctx))
     return 0;

@@ -43,6 +43,7 @@ The table includes proposed helpers. Declare effects on
 | fs.record on an AppendDir<S> | Unit | FsOpenAppend<S>, FsAppend<S>, FsClose<S> |
 | fs.recordSynced | Unit | fs.record set plus FsSync<S> |
 | fs.readInto on a ReadFile<S> | count | FsRead<S> |
+| [fs.readAt](../adr/0610-positioned-file-reads.md) on a ReadFile<S> | count at the requested offset, sequential position unchanged | FsRead<S> |
 | fs.readFile on a ReadDir<S> with allocator A | owned Buffer<A> | FsOpenRead<S>, FsRead<S>, FsClose<S>, Alloc<A>, Free<A>, Stall |
 | fs.copy on borrowed read and append handles | bytes appended | FsRead<Source>, FsAppend<Dest>, Stall |
 | time.elapsed between two supplied marks | duration | None |

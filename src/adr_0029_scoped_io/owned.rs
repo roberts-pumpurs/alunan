@@ -751,3 +751,105 @@ fn record_synced_preserves_delayed_space_failure_after_a_successful_append() {
     assert_eq!(host.calls.into_inner(), "owwwsc");
     assert_eq!(host.bytes.into_inner(), b"record\n");
 }
+
+#[derive(Clone, Copy)]
+enum ReadReply {
+    Data,
+    Cancelled,
+    Oversize,
+}
+
+struct Reader {
+    bytes: &'static [u8],
+    cursor: std::cell::Cell<usize>,
+    closes: std::cell::Cell<usize>,
+    reply: ReadReply,
+}
+
+impl Directory for [Reader; 2] {
+    fn open_read(&self, path: &[u8]) -> Option<&dyn File> {
+        match path {
+            b"first.log" => Some(&self[0]),
+            b"second.log" => Some(&self[1]),
+            _ => None,
+        }
+    }
+    fn open_append(&self, _: &[u8]) -> Option<&dyn File> {
+        unreachable!()
+    }
+}
+
+impl File for Reader {
+    fn read(&self, into: &mut [u8]) -> io::Result<usize> {
+        let n = io::Read::read(&mut &self.bytes[self.cursor.get()..], into)?;
+        self.cursor.set(self.cursor.get() + n);
+        Ok(n)
+    }
+    fn read_at(&self, offset: i64, into: &mut [u8]) -> io::Result<usize> {
+        assert!(!into.is_empty());
+        let offset = usize::try_from(offset).unwrap();
+        match self.reply {
+            ReadReply::Data => {
+                let mut bytes = self.bytes.get(offset..).unwrap_or_default();
+                io::Read::read(&mut bytes, into)
+            }
+            ReadReply::Cancelled => Err(rustix::io::Errno::CANCELED.into()),
+            ReadReply::Oversize => Ok(into.len() + 1),
+        }
+    }
+    fn append(&self, _: &[u8]) -> io::Result<()> {
+        unreachable!()
+    }
+    fn close(&self) -> io::Result<()> {
+        self.closes.set(self.closes.get() + 1);
+        Ok(())
+    }
+}
+
+#[test]
+fn read_at_preserves_the_cursor_and_checks_offsets_and_counts() {
+    let root = crate::adr_0068_packages::Root {
+        file: "tests/library/read-at.alu".into(),
+        package: Default::default(),
+        binary: Some("read-at".into()),
+    };
+    let unit = crate::explicit::sources::Sources::load_root(&root, None, None).unwrap();
+    let program =
+        crate::compiler::compile_saved(unit.declarations, unit.visibility, false, None).unwrap();
+    for (reply, status) in [
+        (ReadReply::Data, 0),
+        (ReadReply::Cancelled, 6),
+        (ReadReply::Oversize, 27),
+    ] {
+        let files = [b"K1=value", b"X2=other"].map(|bytes| Reader {
+            bytes,
+            cursor: Default::default(),
+            closes: Default::default(),
+            reply,
+        });
+        let actual = program.command_with_grants(
+            &[b"test"],
+            &mut io::empty(),
+            &mut io::sink(),
+            &mut io::sink(),
+            &mut NoHeap,
+            Grants {
+                directories: &[&files],
+                ..Default::default()
+            },
+        );
+        assert_eq!(actual.unwrap().unwrap(), status);
+        assert_eq!(files.map(|file| file.closes.get()), [1, 1]);
+    }
+}
+
+#[test]
+fn read_at_requires_the_read_grant_for_the_borrowed_file() {
+    let src =
+        "fn read<S, G, H>(file: &mut ReadFile<S, G>, other: &mut ReadFile<S, H>, buf: &mut [u8])
+        -> Result<usize, ReadError | Overflow> needs FsRead<S, H> {
+        file.readAt(2, &mut buf)
+    }";
+    let error = compile(src).err().unwrap();
+    assert_eq!(error.message, "ReadFile.readAt requires FsRead<S, G>");
+}

@@ -165,9 +165,11 @@ explicit authority for the provider's runtime dependencies.
 The [binary log](adr/0600-store-log.md) groups puts and deletes into
 transactions. Both engines replayed the same operations as the Python
 reference at all 81 byte cuts of a three-transaction history.
-The [store checklist](implementation.md#durable-store) tracks file I/O,
-indexing and recovery after interrupted writes and compaction.
-The current comparison runs in memory.
+This comparison runs in memory. On a managed file,
+[`readAt`](adr/0610-positioned-file-reads.md) lets a lookup read a value
+without changing where a sequential scan resumes.
+The [store checklist](implementation.md#durable-store) tracks indexing
+and recovery after interrupted writes and compaction.
 
 ## Implementation order
 

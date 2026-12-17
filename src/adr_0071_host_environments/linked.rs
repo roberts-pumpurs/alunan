@@ -281,6 +281,7 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                     "strcmp",
                     "fcntl",
                 ]),
+                "FsRead" if request.method == Some("readAt") => names.extend(["pread"]),
                 "FsRead" => names.extend(["read"]),
                 "FsAppend" => names.extend(["write"]),
                 "FsSync" => names.extend(["fsync"]),

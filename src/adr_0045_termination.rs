@@ -248,7 +248,7 @@ impl<'a> StreamReads<'a> {
         let read = body.locals[inst.dest].0 == Ty::READ;
         match &inst.op {
             Op::Call(Target::Function(call), ..) => self.helpers[call.function] == Reads::OnSuccess,
-            Op::Read(_) | Op::FileRead(..) => read,
+            Op::Read(_) | Op::FileRead(_, None, _) => read,
             Op::Call(Target::Operation { service, slot, .. }, ..) => {
                 let service = &self.defs.services[*service];
                 let op = &service.operations[*slot];

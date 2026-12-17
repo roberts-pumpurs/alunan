@@ -71,6 +71,12 @@ cp "$REPLACEMENT" "$2"
     tree = Path("tests/library/tree.alu").read_text()
     reject(tree.replace("walkTree", "walkDir"), tree, b"unexpected native import")
     reject(tree, Path("tests/library/tree-read.alu").read_text(), b"unexpected native import")
+    sequential = Path("tests/read-file.alu").read_text()
+    positional = sequential.replace("file.read(", "file.readAt(3, ").replace(
+        "ReadError>", "ReadError | Overflow>"
+    )
+    reject(sequential, positional, b"unexpected native import pread")
+    reject(positional, sequential, b"unexpected native import read")
     copy = Path("tests/library/copy-errors.alu").read_text()
     copy = copy.replace("FsClose,", "FsSync, FsClose,").replace(
         "FsClose<Logs>", "FsSync<Logs>, FsClose<Logs>"

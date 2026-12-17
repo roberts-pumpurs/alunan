@@ -89,6 +89,7 @@ const NATIVE: &[Binding] = bindings! {
     FsOpenRead.openRead => grant_read in "adr_0071_host_environments/files.c", "ReadDir loan";
     FsOpenAppend.openAppend => grant_append in "adr_0071_host_environments/files.c", "AppendDir loan";
     FsRead.read => read_regular in "adr_0071_host_environments/files.c", "ReadFile loan";
+    FsRead.readAt => read_regular_at in "adr_0071_host_environments/files.c", "ReadFile loan";
     FsAppend.append => append_regular in "adr_0071_host_environments/files.c", "AppendFile loan";
     FsAppend.appendSome => append_prefix in "adr_0071_host_environments/files.c", "AppendFile loan";
     FsSync.sync => sync_regular in "adr_0071_host_environments/files.c", "AppendFile loan";
