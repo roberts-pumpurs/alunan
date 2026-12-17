@@ -6,28 +6,31 @@ import shutil
 import subprocess
 import tempfile
 
+from rejection import rejections
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+CLIENT = (HERE / "client").relative_to(ROOT)
 ALUNAN = os.environ.get("ALUNAN", "")
 
 
-def invoke(*command, expected=b""):
-    result = subprocess.run(command, input=b"", capture_output=True, timeout=120)
-    if result.returncode or result.stderr or result.stdout != expected:
-        raise AssertionError((expected, result))
-    if Path("alunan.lock").read_bytes() != (HERE / "client/alunan.lock").read_bytes():
-        raise AssertionError((command, "alunan.lock changed"))
+def execute(client, name, expected, wrong):
+    lock = (HERE / "client/alunan.lock").read_bytes()
 
+    def invoke(*command, stdout=b"", status=0):
+        result = subprocess.run(command, cwd=client, input=b"", capture_output=True, timeout=120)
+        if result.returncode != status or result.stderr or result.stdout != stdout:
+            raise AssertionError((status, stdout, result))
+        if (client / "alunan.lock").read_bytes() != lock:
+            raise AssertionError((command, "alunan.lock changed"))
 
-def execute(name, expected):
     invoke(ALUNAN, "check", "--locked")
-    # Modular Stdout selects native execution. Compare the bytes without it in the interpreter.
-    invoke(ALUNAN, "run", "--locked", "--bin", "compare", "--", expected)
-    line = expected + b"\n"
-    invoke(ALUNAN, "run", "--locked", "--bin", "client", expected=line)
+    compare = (ALUNAN, "run", "--locked", "--bin", "compare", "--")
+    invoke(*compare, expected)
+    invoke(*compare, wrong, status=1)
     invoke(ALUNAN, "build", "--locked", "--bin", "client", "-o", name)
-    invoke(f"./{name}", expected=line)
-    print(f"{name} interpreter matched {expected!r}, run and built client printed {line!r}")
+    invoke(f"./{name}", stdout=expected + b"\n")
+    print(f"{name} interpreter matched {expected!r}, native printed {expected!r} with a newline")
 
 
 def main():
@@ -37,18 +40,24 @@ def main():
         os.environ.update(HOME=work, TMPDIR=work, XDG_CACHE_HOME=work,
                           CLANG_MODULE_CACHE_PATH=f"{work}/clang", XCRUN_NO_CACHE="1",
                           ZIG_GLOBAL_CACHE_DIR=f"{work}/zig", ZIG_LOCAL_CACHE_DIR=f"{work}/local")
-        client = (HERE / "client").relative_to(ROOT)
-        for package in (client, client / "roles", "examples/issue-auth", "examples/base64"):
+        for package in (CLIENT, CLIENT / "roles", "examples/issue-auth", "examples/base64"):
             dest = Path(work) / package
             shutil.copytree(ROOT / package / "src", dest / "src")
             shutil.copyfile(ROOT / package / "alunan.toml", dest / "alunan.toml")
-        os.chdir(Path(work) / client)
-        shutil.copyfile(HERE / "client/alunan.lock", "alunan.lock")
-        execute("original", b"cmVhZA==")
-        codec = Path(work) / "examples/base64/src/lib.alu"
-        codec.write_text(codec.read_text().replace("b'='", "b'!'"))
-        execute("mutant", b"cmVhZA!!")
-        os.chdir(HERE)
+        client = Path(work) / CLIENT
+        shutil.copyfile(HERE / "client/alunan.lock", client / "alunan.lock")
+        original, mutant = b"cmVhZA==", b"cmVhZA!!"
+        execute(client, "original", original, mutant)
+        examples = Path(work) / "examples"
+        codec = examples / "base64/src/lib.alu"
+        source = codec.read_bytes()
+        codec.write_bytes(source.replace(b"b'='", b"b'!'"))
+        execute(client, "mutant", mutant, original)
+        codec.write_bytes(source)
+
+        caller = "issue-auth/tests/caller"
+        shutil.copytree(ROOT / "examples" / caller, examples / caller)
+        rejections(ALUNAN, examples)
 
 
 if __name__ == "__main__":
