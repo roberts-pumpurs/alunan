@@ -114,9 +114,15 @@ pub(crate) fn compile_observed(
         signatures,
         functions,
     } = lower_declarations(declarations, visibility, diagnostics)?;
+    let mut cursors: Vec<Vec<_>> = (0..functions.len()).map(|_| Vec::new()).collect();
     let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = functions
         .into_iter()
-        .map(|l| (l.body, l.stream_loops))
+        .map(|l| {
+            for (method, proof) in l.cursor_loops {
+                cursors[method].push(proof);
+            }
+            (l.body, l.stream_loops)
+        })
         .unzip();
     if crate::adr_0069_compilation_targets::current().bits == 32 {
         for body in &bodies {
@@ -228,6 +234,7 @@ pub(crate) fn compile_observed(
             trace.then_some(sig.name.as_str()),
             cache,
             remaining,
+            &cursors[index],
         ).map_err(explain)?;
         transfers.extend(forwarding.into_iter().map(|(to, site)| crate::termination::Transfer { from: index, to, site }));
         before_erasure(index, body);

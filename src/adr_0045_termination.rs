@@ -129,6 +129,89 @@ pub fn progress(
     Ok(())
 }
 
+pub struct CursorLoop {
+    pub header: Span,
+    pub counters: Vec<(usize, String)>,
+}
+
+// The head is a direct match on next(). Only the Some edge may repeat.
+// Walk backwards from fallthrough to exclude writes followed by break or return.
+pub fn cursor_loop(
+    body: &Body,
+    head: BlockId,
+    back: BlockId,
+    receiver: LocalId,
+    held: &crate::adr_0023_mixed_field_borrows::Held,
+    aliases: &crate::aliases::Aliases,
+    header: &Span,
+) -> Result<CursorLoop> {
+    let Exit::Branch { no, .. } = body.blocks[head].exit else {
+        unreachable!()
+    };
+    let mut incoming = HashMap::<_, Vec<_>>::new();
+    for (id, block) in body.blocks.iter().filter(|(id, _)| *id > head) {
+        for next in block.exit.successors() {
+            incoming.entry(next).or_default().push(id);
+        }
+    }
+    let mut pending = vec![back];
+    let mut repeating = std::collections::BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if repeating.insert(id) {
+            pending.extend(incoming.remove(&id).unwrap_or_default());
+        }
+    }
+    if repeating.contains(&no) {
+        return Err(Error::new(
+            header.clone(),
+            "cannot prove cursor progress if None can repeat",
+        ));
+    }
+    let receiver = held.root(receiver);
+    let record = body.locals[receiver].0.record().unwrap();
+    let mut counters = Vec::new();
+    let mut conflict = None;
+    for (index, field) in aliases.records.get(record).fields.iter().enumerate() {
+        if !field.ty.is_counter() {
+            continue;
+        }
+        let write = repeating
+            .iter()
+            .flat_map(|&id| &body.blocks[id].instructions)
+            .find(|inst| {
+                inst.dest == receiver
+                    || matches!(
+                        inst.op,
+                        Op::StoreField(base, i, _) | Op::ForgetField(base, i)
+                            if held.root(base) == receiver && i == index
+                    )
+            });
+        if let Some(inst) = write {
+            conflict = Some(Error::new(
+                body.sites[inst.site].clone(),
+                format!(
+                    "cannot prove cursor progress, this write can reset `{}`",
+                    field.name
+                ),
+            ));
+        } else {
+            counters.push((index, field.name.clone()));
+        }
+    }
+    if counters.is_empty() {
+        return Err(conflict.unwrap_or_else(|| {
+            Error::new(
+                header.clone(),
+                "cannot prove cursor progress without an unsigned field",
+            )
+        }));
+    }
+    Ok(CursorLoop {
+        header: header.clone(),
+        counters,
+    })
+}
+
 // A successful call can witness stream progress even when its result is a
 // decoded frame. Compute the guarantee once, with callees before callers.
 pub struct StreamReads<'a> {
@@ -592,6 +675,62 @@ mod tests {
             );
         let err = compile(&skipped).err().unwrap();
         assert!(err.message.contains("unconditional read"), "{err:?}");
+    }
+
+    #[test]
+    fn value_cursor_requires_a_named_exclusive_step_even_for_one_pull() {
+        let source = "struct Cursor { at: usize }
+            impl Cursor { fn next(&mut self) -> Option<u8> { Some(0u8) } }
+            fn scan() -> Unit {
+                let mut cur = Cursor { at: 0 };
+                for byte from cur.next() { break; }
+            }";
+        compile(source).unwrap();
+        for (old, new) in [
+            ("cur.next()", "cur"),
+            ("cur.next()", "Cursor { at: 0 }.next()"),
+            ("&mut self", "&self"),
+            ("next", "other"),
+        ] {
+            let error = compile(&source.replace(old, new)).err().unwrap();
+            assert!(error.message.contains("named cursor"), "{error:?}");
+        }
+        for traversal in [
+            "for byte from cur.next() {}",
+            "loop { match cur.next() { Some(_) => {}, None => { break; } }; }",
+        ] {
+            let repeating = source
+                .replace("-> Unit", "-> Unit needs Stall")
+                .replace("for byte from cur.next() { break; }", traversal);
+            let error = compile(&repeating).err().unwrap();
+            assert!(error.message.contains("cursor progress"), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn value_cursor_manual_match_cannot_repeat_on_none() {
+        let source = include_str!("../tests/programs/value-cursor.alu")
+            .replace("None => { break; }", "None => {}");
+        let err = compile(&source).err().unwrap();
+        assert!(err.message.contains("None can repeat"), "{err:?}");
+    }
+
+    #[test]
+    fn value_cursor_bytes_outlive_the_input_loan_but_another_pull_needs_it() {
+        let src = include_str!("../tests/programs/value-cursor.alu");
+        let probe = "fn read() -> Option<u8> {
+            let mut buf = [1u8; 3];
+            let mut cur = byteIter(&buf[0..3]);
+            let first = cur.next();
+            buf[0] = 2u8;
+            move first
+        }";
+        let source = format!("{src}\n{probe}");
+        compile(&source).unwrap();
+        let err = compile(&source.replace("move first", "discard cur.next(); move first"))
+            .err()
+            .unwrap();
+        assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
     }
 
     #[test]

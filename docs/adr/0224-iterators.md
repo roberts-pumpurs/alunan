@@ -12,7 +12,7 @@ another parser? Can the caller refill the input before that second read?
 ```sh
 rg -n 'fn containsZero|data\[i\]' tests/programs/obligations.alu
 rg -n 'Input\.read|i < n|chunk\[i\]|pending\.clear|defer' examples/stream.alu
-rg -n 'fn skipZero|cur\.next|impl ByteCursor|from data' docs/adr/0224-iterators.md
+rg -n 'fn skipZero|cur\.next|impl ByteCursor|from data' tests/programs/value-cursor.alu
 ```
 
 [The indexed search](../../tests/programs/obligations.alu) returns a
@@ -25,9 +25,8 @@ read can overwrite `chunk`.
 
 An iterator is an ordinary value that stores a position. Call this
 value a cursor. The loop needs one method, `next(&mut self) -> Option<T>`.
-Here `T` stands for the concrete item type. Adding `Option<u8>`
-to the supported options is part of this proposal. The examples use proposed
-Alunan syntax.
+The compiler supports `u8` items in this loop. Composition, fallible
+steps and lending remain proposals.
 
 ```alunan
 struct ByteCursor { data: Bytes, at: usize }
@@ -81,8 +80,8 @@ Use the same graph as a call followed by an exhaustive
 inside a loop. Keep the header span on the call and the back edge.
 Reuse [loop exits and cleanup](../../src/adr_0036_compiler_architecture/lower.rs).
 The [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop)
-currently has `while`, `loop` and `break`. This proposal adds one
-statement. It adds no `continue` or loop result.
+expands the byte loop into a `match` with a `break` on `None`.
+The loop has no result or `continue` statement.
 
 ### Composition and exhaustion
 
@@ -332,20 +331,40 @@ Changing it to mean stop would change existing programs.
 
 ## Adoption and checks
 
-The [type representation](../../src/adr_0059_compiler_data.rs) limits
-`Optional` to views. [Trait resolution](../../src/adr_0036_compiler_architecture/resolve/traits.rs)
-also excludes optional results, borrowed views and owners. Extend
-only the shapes below. These are acceptance tests for future work.
-Run the same [required checks](0058-tooling-defaults.md) on check,
-build and run. Compare interpreter and native behavior.
+### Stage 1. Value cursors
 
-1. **Value cursors.** Admit `Option<u8>`, including ordinary calls
-   and matches. Check the finite proof and loop against an indexed
-   scan on empty input, a single zero and `b"a\0b"`. Require one
-   call on empty input and two calls to reach the zero in `b"a\0b"`.
-   Repeat with `break` and check that the next call returns `b'b'`
-   inside `Some`. Reject a repeating loop over a constant `Some`,
-   a counter reset on a back edge and use after move.
+The [byte scan](../../tests/programs/value-cursor.alu) compares `skipZero`
+with an indexed search. The [interpreter and native test](../../tests/native_grep.rs)
+checks one call for empty input, one for a single zero and two for
+`b"a\0b"`. After a `break` at that zero, the next call returns
+`Some(b'b')`. A stored [option](../../src/adr_0059_compiler_data.rs)
+can also pass through a function and a `match`. The native backend
+uses a 16-bit integer for `Option<u8>` and reserves 256 for `None`.
+
+For a repeating loop, the [checker](../../src/adr_0045_termination.rs)
+excludes fields the body can write on a path back to the header.
+The [solver](../../src/adr_0061_constraint_checking.rs) compares
+the remaining `usize`, `u32` and `u64` fields with their values at
+method entry. One field must increase on every `Some` return or
+decrease on every `Some` return. The comparison runs at compile time.
+The same rule applies to a `loop` whose first statement matches
+`cur.next()` directly. The `None` arm must exit before the back edge.
+
+The [diagnostic tests](../../tests/incremental.rs) change the method
+and the loop body after a successful check. They cover a stalled
+step, a change of direction, direct and aliased resets, use after
+move and a missing effect. A single pull needs no progress proof.
+The header requires a named receiver and an inherent
+`next(&mut self) -> Option<u8>`. It rejects temporary receivers,
+borrowed items and `?`.
+
+### Remaining stages
+
+[Trait resolution](../../src/adr_0036_compiler_architecture/resolve/traits.rs)
+still excludes optional results, borrowed views and owners. Apply
+the same [required checks](0058-tooling-defaults.md) on check, build
+and run. Compare interpreter and native behavior.
+
 2. **Composition.** Compare `Prefix` with a manual limit of zero, one
    and more than the input length. Check repeated exhaustion. Feed
    a resuming test source to an adapter promising permanent exhaustion

@@ -4074,6 +4074,11 @@ fn selected_storage_preserves_both_owners_through_read_and_failure() {
 }
 
 #[test]
+fn value_cursor_stops_at_zero_and_resumes_without_read_ahead() {
+    compare_statuses("value-cursor", &[0]);
+}
+
+#[test]
 fn loop_progress_reduction_matches_a_reference_through_the_break_boundary() {
     let statuses = (1..=24)
         .map(|input| {

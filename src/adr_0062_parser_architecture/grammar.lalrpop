@@ -339,6 +339,10 @@ Simple: Statement = {
 };
 Control: Statement = {
     "if" <test:Expr> <yes:Block> <no:OptionalElse> => Statement::If(test, yes, no),
+    <l:@L> "for" <item:Name> "from" <step:Expr> <r:@R> <body:Block> <end:@R> => {
+        if let Some(p) = positions { p.bind(&item, Space::Value, r..end); }
+        super::cursor_loop(item, step, body, l..r)
+    },
     "loop" <body:Block> => Statement::Loop(body),
     "while" <Expr> <Block> => Statement::While(<>),
 };

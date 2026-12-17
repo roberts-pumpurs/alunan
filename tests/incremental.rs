@@ -5250,6 +5250,68 @@ fn loop_progress_rechecks_repetition_after_an_update_changes() {
 }
 
 #[test]
+fn value_cursor_rechecks_the_step_and_repeating_paths_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = "struct Cursor { left: usize }
+        impl Cursor {
+            fn next(&mut self) -> Option<u8> {
+                if self.left == 0 { return None; }
+                self.left -= 1;
+                Some(0u8)
+            }
+        }
+        fn reset(c: &mut Cursor) -> Unit { c.left = 3; }
+        fn main(argv: &[Bytes]) -> Int {
+            let mut cur = Cursor { left: 3 };
+            for byte from cur.next() {
+                if byte != 0u8 { cur.left = 3; break; }
+            }
+            0
+        }";
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    for (old, new, reason) in [
+        ("self.left -= 1;", "", "cursor progress for `left`"),
+        (
+            "return None;",
+            "return Some(0u8);",
+            "cursor progress for `left`",
+        ),
+        (
+            "return None;",
+            "self.left = 3; return Some(0u8);",
+            "cursor progress for `left`",
+        ),
+        ("cur.left = 3; break;", "cur.left = 3;", "reset `left`"),
+        (
+            "if byte != 0u8",
+            "reset(&mut cur); if byte != 0u8",
+            "reset `left`",
+        ),
+        (
+            "for byte from cur.next() {",
+            "let alias = &mut cur; for byte from alias.next() { alias.left = 3;",
+            "reset `left`",
+        ),
+        (
+            "for byte",
+            "let moved = move cur; for byte",
+            "use of a moved struct",
+        ),
+        (
+            "-> Option<u8> {",
+            "-> Option<u8> needs Stall {",
+            "requires Stall",
+        ),
+    ] {
+        let errors = rejected_edits(home, &file, &source.replace(old, new));
+        assert!(errors.contains(reason), "{errors}");
+    }
+}
+
+#[test]
 fn loop_progress_preserves_the_target_across_steps_and_edits() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();

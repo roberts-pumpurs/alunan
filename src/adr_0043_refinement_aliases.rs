@@ -641,14 +641,9 @@ impl Aliases {
             ("Int", []) => Ok(Ty::Int),
             ("Unit", []) => Ok(Ty::Unit),
             ("Bool", []) => Ok(Ty::Bool),
-            ("Option", [item]) => match self.ty(item)? {
-                Ty::Text => Ok(Ty::Optional(crate::data::View::Text)),
-                Ty::Bytes => Ok(Ty::Optional(crate::data::View::Bytes)),
-                _ => Err(Error::new(
-                    item.span.clone(),
-                    "Option currently requires &str or Bytes",
-                )),
-            },
+            ("Option", [item]) => crate::data::OptionItem::from_ty(self.ty(item)?)
+                .map(Ty::Optional)
+                .ok_or_else(|| Error::new(item.span.clone(), "Option requires u8, &str or Bytes")),
             ("&str", []) => Ok(Ty::Text),
             ("Bytes", []) => Ok(Ty::Bytes),
             ("u8", []) => Ok(Ty::U8),
