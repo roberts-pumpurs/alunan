@@ -48,4 +48,21 @@ theorem refines {h log xs} (ok : accepts h log xs) : Verified h log xs := by
     obtain ⟨r, action, _⟩ := Option.bind_eq_some_iff.mp rest
     exact ⟨p, r, first, inv, action, inv.preserve action⟩
 
+-- Even when a worker reuses a slot, the new admission starts with no prefix.
+theorem firstText {p q r : State} {b : Binding} {s : Sample} {recipient}
+    (inv : Invariant p) (admit : step p (.admit b) = some q)
+    (read : step q (.frame s recipient) = some r)
+    (bound : s.storage = b) (text : s.frame = .StartText) :
+    s.entry.active = 0 ∧ s.entry.used = 0 ∧ s.entry.validated = 0 ∧
+    (r.pool s.actor).data = s.chunk := by
+  obtain ⟨_, fresh, same⟩ := admission inv admit
+  obtain ⟨_, actor, _, next, _, bytes, rfl⟩ := frameStep read
+  have entry : represents s.entry (q.pool s.actor) := by
+    simp only [matchesStep, matchesInput, Bool.and_eq_true] at bytes
+    exact bytes.1.1.1.2
+  rw [same, actor, bound, fresh] at entry
+  change (s.entry.active == 0 && s.entry.used == 0 && s.entry.validated == 0) = true at entry
+  simp at entry
+  exact ⟨entry.1.1, entry.1.2, entry.2, by simp [Sample.update, text]⟩
+
 end Storage
