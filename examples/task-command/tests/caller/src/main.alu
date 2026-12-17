@@ -1,0 +1,63 @@
+use core::bytes::{equal, writeBig};
+use std::io::{Stdin, Stdout, WriteFailure, readToEnd, writeAll};
+use std::process::{Spawn, ChildWait, SignalSend, ToolError};
+use task_config::{task, validate};
+use task_command::{prepare, runPrepared};
+
+fn declaration(data: Bytes, wanted: Bytes) -> usize {
+    let mut at = 0;
+    while at < data.len() {
+        let Ok(current) = task(data, at) else { return data.len(); };
+        let { name, next, ..rest } = move current;
+        if name.start > name.end || name.end > data.len() || next <= at { return data.len(); }
+        if equal(&data[name.start..name.end], wanted) { return at; }
+        at = next;
+    }
+    data.len()
+}
+
+fn capture(data: Bytes, at: usize) -> Result<Unit, ToolError | WriteFailure>
+    needs Spawn, ChildWait, SignalSend, Stdout, Stall {
+    let mut args = [0u8; 16384];
+    let mut env = [0u8; 16384];
+    let request = prepare(data, at, &mut args, &mut env)?;
+    let mut out = [0u8; 4096];
+    let mut err = [0u8; 4096];
+    let result = runPrepared(data, &request, &args[0..args.len()], &env[0..env.len()], &mut out, &mut err)?;
+    let n = result.outLen;
+    let m = result.errLen;
+    let mut header = [0u8; 7];
+    if n > out.len() || m > err.len() || !writeBig(&mut header[0..1], result.status) ||
+        !writeBig(&mut header[3..5], n) || !writeBig(&mut header[5..7], m) {
+        return Err(ToolError.Invalid);
+    }
+    if result.outTruncated { header[1] = 1u8; }
+    if result.errTruncated { header[2] = 1u8; }
+    writeAll(&header[0..header.len()])?;
+    writeAll(&out[0..n])?;
+    writeAll(&err[0..m])?;
+    Ok(())
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout, Spawn, ChildWait, SignalSend, Stall {
+    if argv.len() < 2 { return 2; }
+    let mut buffer = [0u8; 16384];
+    let Ok(n) = readToEnd(&mut buffer) else { return 2; };
+    let data = &buffer[0..n];
+    match validate(data) { Ok(_) => {}, Err(_) => { return 3; }, };
+    let mut i = 1;
+    while i < argv.len() {
+        let at = declaration(data, argv[i]);
+        if at == data.len() { return 4; }
+        match capture(data, at) {
+            Ok(_) => {},
+            Err(e: ToolError) => match move e {
+                ToolError.Denied => { return 5; },
+                _: ToolError => { return 6; },
+            },
+            Err(_: WriteFailure) => { return 7; },
+        };
+        i += 1;
+    }
+    0
+}
