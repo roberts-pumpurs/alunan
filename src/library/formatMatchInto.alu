@@ -1,0 +1,21 @@
+use core::bytes::copyBytes;
+use core::fmt::formatInto;
+
+pub fn formatMatchInto(path: Bytes, line: usize, text: Bytes, dest: &mut [u8])
+    -> Result<{ n: usize | n <= dest.len() }, Full> {
+    if path.len() >= dest.len() { return Err(Full); }
+    let digitsStart = path.len() + 1;
+    let remaining = dest.len() - digitsStart;
+    if remaining < 2 || text.len() > remaining - 2 { return Err(Full); }
+    let digitsLimit = dest.len() - text.len() - 2;
+    let digits = formatInto(line, &mut dest[digitsStart..digitsLimit])?;
+
+    copyBytes(path, &mut dest[0..path.len()]);
+    dest[path.len()] = b':';
+    dest[digitsStart + digits] = b':';
+    let textStart = digitsStart + digits + 1;
+    let newline = textStart + text.len();
+    copyBytes(text, &mut dest[textStart..newline]);
+    dest[newline] = b'\n';
+    Ok(newline + 1)
+}
