@@ -94,9 +94,10 @@ fn arithmetic_key(body: &Body, budget: u32, checker: &str) -> blake3::Hash {
         .hash(&mut hash);
     // ADR 0061 selects bounds by local kind. A scalar projection fits
     // the machine word, while a nested Result can still carry an error.
-    for local in body.locals.values() {
+    for (id, local) in body.locals.iter() {
         std::mem::discriminant(&local.0).hash(&mut hash);
         local.0.record().map(|r| r.width).hash(&mut hash);
+        body.sequence_owner(id).hash(&mut hash);
     }
     // ADR 0061 compares calls to the same numeric helper. Number
     // functions on first use in this body, so inserting a declaration

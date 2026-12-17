@@ -920,24 +920,46 @@ impl Builder<'_> {
                     let Kind::Index(array, index) = &place.kind else {
                         return Err(Error::new(
                             place.span.clone(),
-                            "expected an indexed byte array",
+                            "expected an indexed byte array or Sequence",
                         ));
                     };
                     let Kind::Name(name) = &array.kind else {
                         return Err(Error::new(
                             array.span.clone(),
-                            "expected a local byte array",
+                            "expected a local byte array or Sequence",
                         ));
                     };
-                    let (id, mutable) = self.lookup(name, &array.span)?;
-                    if !mutable || self.ty(id) != Ty::ByteArray {
-                        return Err(Error::new(
-                            array.span.clone(),
-                            "expected a mutable byte array",
-                        ));
-                    }
+                    let (id, mutable) = self.access(name, &array.span, Access::Exclusive)?;
+                    let start = self.loans.len();
+                    let item = match self.ty(id) {
+                        Ty::ByteArray if mutable => Ty::U8,
+                        Ty::Buffer(Storage {
+                            view: View::Records(element),
+                            ..
+                        }) => {
+                            if !mutable {
+                                return Err(Error::new(
+                                    array.span.clone(),
+                                    "expected a mutable Sequence",
+                                ));
+                            }
+                            self.loans.push(Loan {
+                                place: Place::whole(id),
+                                access: Access::Exclusive,
+                                span: array.span.clone(),
+                            });
+                            Ty::Record(element.record())
+                        }
+                        _ => {
+                            return Err(Error::new(
+                                array.span.clone(),
+                                "expected a mutable byte array or Sequence",
+                            ));
+                        }
+                    };
                     let offset = self.expect(index, Ty::Usize)?;
-                    let value = self.expect(rhs, Ty::U8)?;
+                    let value = self.expect(rhs, item)?;
+                    self.loans.truncate(start);
                     if let Some(lints) = &mut self.lints
                         && let Kind::Constant(index, Ty::Usize) = index.kind
                         && let Kind::Constant(_, Ty::U8) = rhs.kind

@@ -68,7 +68,7 @@ impl State {
             .chain(self.utf8_lengths.values())
     }
 
-    fn assign(&mut self, inst: &Instruction, result: Int, vars: &mut Vec<Int>) {
+    fn assign(&mut self, body: &Body, inst: &Instruction, result: Int, vars: &mut Vec<Int>) {
         if self.utf8_lengths.get(inst.dest).is_some() {
             let length = match inst.op {
                 Op::Utf8(bytes) => Some(&self[bytes]),
@@ -80,7 +80,19 @@ impl State {
                 length.cloned().unwrap_or_else(|| Int::from_i64(-1)),
             );
         }
+        // A store preserves the initialized length. Growth, a mutable call
+        // or a handler capture can change it without defining a new owner.
+        let mut forget_length = |id: LocalId| {
+            if let Some(owner) = body.sequence_owner(id) {
+                let length = Int::fresh_const("sequence_length");
+                vars.push(length.clone());
+                self.locals.insert(owner, length);
+            }
+        };
         match inst.op {
+            Op::Append { buffer, .. } => forget_length(buffer.local),
+            Op::CheckLive(id) => forget_length(id),
+            Op::Call(_, ref args, _) => args.iter().copied().for_each(forget_length),
             Op::StoreRef(reference, rhs) => {
                 self.locals.insert(reference, self[rhs].clone());
             }
@@ -250,7 +262,13 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
         Op::Array(crate::moves::ArrayInit::Copy(src), _) => state[*src].clone(),
         Op::Array(crate::moves::ArrayInit::Fill(_), _) => state[inst.dest].clone(),
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
-        Op::Field(src, index) | Op::FieldAddress(src, index) => state.fields[*src][*index].clone(),
+        Op::BufferView(id) if let Some(owner) = body.sequence_owner(*id) => state[owner].clone(),
+        // A field can grow or clear before the record is split.
+        Op::Field(src, index) | Op::FieldAddress(src, index)
+            if body.sequence_owner(inst.dest).is_none() =>
+        {
+            state.fields[*src][*index].clone()
+        }
         Op::Record(_)
         | Op::LendFields(..)
         | Op::Pair(_)
@@ -264,7 +282,6 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
         | Op::EndAllocator(_)
         | Op::Reset(_)
         | Op::CheckLive(_)
-        | Op::MoveBuffer(_)
         | Op::EmptyBuffer
         | Op::Free { .. }
         | Op::Clear(_)
@@ -292,6 +309,7 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
         Op::Convert(Conversion::WidenU32 | Conversion::WidenU64 | Conversion::WidenUsize, x)
         | Op::Convert(Conversion::ToInt, x)
         | Op::SnapshotLimit(x)
+        | Op::MoveBuffer(x)
         | Op::Take(x)
         | Op::SetInfoExit(x, _)
         | Op::Inject(x, _)
@@ -372,6 +390,8 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
         | Op::Utf8Offset(_)
         | Op::Utf8Incomplete(_)
         | Op::PanicCode(_)
+        | Op::Field(..)
+        | Op::FieldAddress(..)
         | Op::FieldView(..)
         | Op::BufferView(_)
         | Op::GetByte(..)
@@ -425,7 +445,7 @@ pub fn check(
         && !body.blocks.values().any(|b| {
             b.instructions
                 .iter()
-                .any(|i| requirement(&i.op, body.locals[i.dest].0).is_some())
+                .any(|i| requirement(body, i).is_some())
         })
     {
         return Ok(Vec::new());
@@ -751,7 +771,7 @@ fn check_with_budget(
                     satisfies(&state[value], bound, |id| state[id].clone()),
                 ]);
             }
-            if let Some(message) = requirement(&inst.op, body.locals[inst.dest].0) {
+            if let Some(message) = requirement(body, inst) {
                 let safe = match &inst.op {
                     Op::CheckDecrease(pairs) => decreases(&state, pairs.iter().copied()),
                     Op::CheckProgress(counters) => decreases(
@@ -786,10 +806,10 @@ fn check_with_budget(
                         state[*end].le(&state[*array]),
                     ]),
                     Op::ByteRef(bytes, ByteIndex::First) => state[*bytes].gt(0),
-                    Op::Index(bytes, i)
-                    | Op::ByteRef(bytes, ByteIndex::At(i))
-                    | Op::Store(bytes, i, _) => {
-                        Bool::and(&[state[*i].ge(0), state[*i].lt(&state[*bytes])])
+                    Op::Index(array, i)
+                    | Op::ByteRef(array, ByteIndex::At(i))
+                    | Op::Store(array, i, _) => {
+                        Bool::and(&[state[*i].ge(0), state[*i].lt(&state[body.storage(*array)])])
                     }
                     _ => fits(&result, upper),
                 };
@@ -949,7 +969,7 @@ fn check_with_budget(
                 path = Bool::and(&[path, length.ge(0).implies(result.lt(length))]);
             }
             observations.observe(inst, &result, &state, &mut history, &mut path);
-            state.assign(inst, result, &mut vars);
+            state.assign(body, inst, result, &mut vars);
         }
         // Diagnose independent sites together. A successor can only
         // execute after every operation in this block succeeded.

@@ -983,6 +983,10 @@ impl Body {
     pub fn storage(&self, id: LocalId) -> LocalId {
         self.borrowed_buffers.get(id).copied().unwrap_or(id)
     }
+
+    pub fn sequence_owner(&self, id: LocalId) -> Option<LocalId> {
+        matches!(self.locals[id].0.storage()?.view, View::Records(_)).then(|| self.storage(id))
+    }
 }
 
 #[cfg(test)]
