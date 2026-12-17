@@ -6,6 +6,7 @@ use super::{
     scalar,
 };
 use crate::{
+    adr_0042_reusable_indices::reverse,
     compiler::Program,
     data::{Binary, BlockId, Body, Exit, LocalId, Op, Target, Ty},
 };
@@ -305,10 +306,21 @@ fn window_induction(
             return None;
         };
         let last = blocks[id].instructions.last()?;
-        let Op::Binary(cmp, _, rhs) = last.op else {
+        let Op::Binary(cmp, lhs, rhs) = last.op else {
             return None;
         };
-        (last.dest == test && cmp == op).then_some((yes, no, rhs))
+        if last.dest != test {
+            return None;
+        }
+        // Select the right operand of the requested comparison. Lean
+        // executes the operands in their original order.
+        if cmp == op {
+            Some((yes, no, rhs))
+        } else if cmp == reverse(op) {
+            Some((yes, no, lhs))
+        } else {
+            None
+        }
     };
     let (reject, start, _) = branch(body.entry, Binary::Gt)?;
     let Exit::Jump(outer) = blocks[start].exit else {

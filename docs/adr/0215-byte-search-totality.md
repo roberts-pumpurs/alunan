@@ -9,7 +9,7 @@ representable length and the pattern is empty, can `start += 1` overflow?
 
 ```sh
 rg -n 'fn matches|start|pattern' tests/programs/comptime.alu
-rg -n 'window_induction|fits|inside|complete|byteAt\?' src/adr_0110_verification/obligations
+rg -n 'window_induction|reverse\(op\)|fits|inside|complete|byteAt\?' src/adr_0110_verification/obligations
 target/debug/alunan prove-lean --item matches tests/programs/comptime.alu
 ```
 
@@ -28,6 +28,13 @@ takes the headers, counters, length operand and step counts from the
 checked graph. Lean executes the exported blocks, including all three
 returns. Equivalent searches with different control flow can leave an
 open goal.
+
+Either operand can come first in each comparison. For `i < pattern.len()`,
+the generator takes the length from the right. For `pattern.len() > i`,
+it takes the length from the left. The same rule pairs `<=` with `>=`
+at the outer header. The exported instructions and their source spans
+stay in source order. If the pattern byte comes first in the equality,
+Lean checks its index before it checks the addition for the line byte.
 
 The first branch returns if the pattern is longer than the line.
 On the other branch, subtraction is safe. The outer guard then gives
@@ -53,10 +60,15 @@ to return.
 Run `python3 -Bu tests/obligations.py`. Prove the original search at
 native and wasm32 widths. The wasm32 launcher rejects the fixture's
 `main(argv)`, so the test copies `matches` verbatim into a temporary
-module. Also prove a renamed search with the parameters reversed.
+module. In a renamed search with the parameters reversed, prove
+`pattern.len() > i` at both widths. Then swap the operands of the other
+four comparisons and prove the search again at both widths.
 
 Break the length checks, each read, each increment and the full match
-test. Each changed graph must type check and fail the proof. Spelling
-the inner guard as `pattern.len() > i` preserves its meaning but falls
-outside the recognized shape. Check that the author sees the fuel goal
-and both inputs' length and byte bounds.
+test. Each changed graph must type check and fail the proof. In
+particular, `pattern.len() >= i` admits a read at the end of the pattern.
+
+Add a separate early return for an empty pattern. This extra branch
+falls outside the recognized control flow. Check that the author sees
+the inner guard's source span, the fuel goal and both inputs' length
+and byte bounds.
