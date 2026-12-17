@@ -1,5 +1,6 @@
+use std::hal::gpio::{InputPin, OutputPin, OutputState, PinError};
 use std::hal::i2c::{I2cWriteRead, BusError};
-use station::{readCode, sample, Fault, Input, Indicator};
+use station::{readCode, setIndicator, sample, Fault, Input, Indicator};
 
 struct Script { value: u8, reads: usize }
 
@@ -19,28 +20,55 @@ handler FixedInput(probe: &mut Script) implements Input {
     }
 }
 
-struct Lamp { requested: u8, writes: usize, fail: Bool }
+struct Lamp { requested: Bool, latch: Bool, heldLow: Bool, writes: usize, fail: Bool }
 
-handler RecordOutput(lamp: &mut Lamp) implements Indicator {
-    fn set(on: Bool) -> Result<Unit, Fault> {
-        if lamp.writes < 2 { lamp.writes += 1; }
-        if on { lamp.requested = 1u8; } else { lamp.requested = 0u8; }
-        if lamp.fail { return Err(Fault.Write); }
+impl OutputPin<{}> for Lamp {
+    fn set(&mut self, high: Bool) -> Result<Unit, PinError> {
+        if self.writes < 2 { self.writes += 1; }
+        self.requested = high;
+        if self.fail { return Err(PinError.Write); }
+        self.latch = high;
         Ok(())
     }
 }
 
-fn cycle(code: u8, fail: Bool, expected: u8) -> Bool {
+impl InputPin<{}> for Lamp {
+    fn sample(&mut self) -> Result<Bool, PinError> { Ok(self.latch && !self.heldLow) }
+}
+
+impl OutputState<{}> for Lamp {
+    fn latched(&mut self) -> Result<Bool, PinError> { Ok(self.latch) }
+}
+
+handler RecordOutput(lamp: &mut Lamp) implements Indicator {
+    fn set(on: Bool) -> Result<Unit, Fault> { setIndicator(&mut lamp, on) }
+}
+
+enum Expected { Off, On, ReadFailed, OffFailed, OnFailed }
+
+fn cycle(code: u8, expected: Expected) -> Bool {
+    let high = expected == Expected.On || expected == Expected.OnFailed;
+    let fail = expected == Expected.OffFailed || expected == Expected.OnFailed;
     let mut probe = Script { value: code, reads: 0 };
-    let mut lamp = Lamp { requested: 2u8, writes: 0, fail: fail };
+    let mut lamp = Lamp { requested: false, latch: !high, heldLow: false, writes: 0, fail: fail };
     let result = handle (handle sample() with FixedInput(&mut probe))
         with RecordOutput(&mut lamp);
-    if probe.reads != 1 || lamp.requested != expected { return false; }
+    if probe.reads != 1 { return false; }
     match move result {
-        Err(Fault.Read) => code == 255u8 && lamp.writes == 0,
-        Err(Fault.Write) => code != 255u8 && fail && lamp.writes == 1,
-        Ok(_) => code != 255u8 && !fail && lamp.writes == 1,
+        Err(Fault.Read) => expected == Expected.ReadFailed && lamp.writes == 0 && lamp.latch,
+        Err(Fault.Write) => fail && lamp.writes == 1 && lamp.requested == high && lamp.latch != high,
+        Ok(_) => expected != Expected.ReadFailed && !fail && lamp.writes == 1 && lamp.requested == high && lamp.latch == high,
     }
+}
+
+fn heldLow() -> Result<Bool, PinError> {
+    let mut lamp = Lamp { requested: false, latch: false, heldLow: true, writes: 0, fail: false };
+    lamp.set(true)?;
+    let high = lamp.latched()?;
+    let level = lamp.sample()?;
+    lamp.heldLow = false;
+    let released = lamp.sample()?;
+    Ok(high && !level && released && lamp.writes == 1)
 }
 
 fn main() -> Int {
@@ -48,9 +76,13 @@ fn main() -> Int {
     let code = match readCode(&mut port) { Ok(c) => c, Err(_) => {return 5;}, };
     if code != 42u8 || port.reads != 1 { return 6; }
     match readCode(&mut port) { Ok(_) => {return 7;}, Err(_) => {}, };
-    if !cycle(29u8, false, 0u8) { return 1; }
-    if !cycle(30u8, false, 1u8) { return 2; }
-    if !cycle(255u8, true, 2u8) { return 3; }
-    if !cycle(29u8, true, 0u8) || !cycle(30u8, true, 1u8) { return 4; }
+    if !cycle(29u8, Expected.Off) { return 1; }
+    if !cycle(30u8, Expected.On) { return 2; }
+    if !cycle(255u8, Expected.ReadFailed) { return 3; }
+    if !cycle(29u8, Expected.OffFailed) || !cycle(30u8, Expected.OnFailed) { return 4; }
+    match heldLow() {
+        Ok(valid) => { if !valid { return 8; } },
+        Err(_) => { return 9; },
+    };
     0
 }

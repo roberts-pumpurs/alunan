@@ -198,3 +198,23 @@ Apply the same rules in `alunan check`, build and run.
    that drain waits for the final frame.
 6. Inspect a fixed, exclusively owned instantiation for effect tags,
    runtime trait lookup, allocation and implicit locks. Require none.
+
+## GPIO evidence
+
+Does switching the lamp on prove that the line is high?
+
+```sh
+rg -n 'setIndicator|impl (OutputPin|InputPin|OutputState)|heldLow' examples/weather src/library -g '*.alu'
+```
+
+Both weather programs call [setIndicator](../../examples/weather/station/src/lib.alu).
+Its [OutputPin](../../src/library/gpio.alu) bound lets it command the
+latch. Follow the receiver to find out what else the pin supports.
+The [simulation](../../examples/weather/simulation/src/main.alu) holds the
+line low during a successful high write. It reads a high latch and a low
+line, releases the line and samples high without a second write.
+
+The [Chip A lamp](../../src/library/lamp.alu) requires LampWrite.
+Its status register reports a write fault. It exposes neither the latch
+nor the line level. The compiler rejects both read methods even when
+the caller imports the traits and has LampWrite.

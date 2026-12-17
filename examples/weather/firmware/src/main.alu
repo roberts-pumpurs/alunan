@@ -1,4 +1,4 @@
-use station::{readCode, sample, Fault, Input, Indicator};
+use station::{readCode, setIndicator, sample, Fault, Input, Indicator};
 use board::{SensorPort, Lamp, Irq0, Events, overrun, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure};
 
 handler ProbeInput(port: &mut SensorPort) implements Input {
@@ -8,8 +8,7 @@ handler ProbeInput(port: &mut SensorPort) implements Input {
 }
 handler LampOutput(lamp: &mut Lamp) implements Indicator {
     fn set(on: Bool) -> Result<Unit, Fault> needs LampWrite {
-        if !LampWrite.set(&mut lamp, on) { return Err(Fault.Write); }
-        Ok(())
+        setIndicator(&mut lamp, on)
     }
 }
 

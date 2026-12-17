@@ -127,7 +127,8 @@ impl Binding {
             ("NetAccept", _) => "src/adr_0071_host_environments/serve.alu",
             ("NetConnect" | "Resolve", _) => "src/adr_0071_host_environments/connect.alu",
             ("ProbeRead" | "ProbeWrite", _) => "src/library/sensor.alu",
-            ("LampWrite" | "EventsQuery" | "LineConfigure" | "OverrunAck", _) => {
+            ("LampWrite", _) => "src/library/lamp.alu",
+            ("EventsQuery" | "LineConfigure" | "OverrunAck", _) => {
                 "src/adr_0071_host_environments/chip_a.alu"
             }
             (s, _) if s.starts_with("Fs") => "src/adr_0036_compiler_architecture/lower/append.rs",

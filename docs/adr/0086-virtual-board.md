@@ -78,7 +78,10 @@ offsets from 0x40000000.
 ## Lamp completion
 
 Can a failed lamp write cause a second sensor read? Search for
-`LampWrite.set` and `Fault.Write` in the [firmware](../../examples/weather/firmware/src/main.alu).
+`Fault.Write` in the [firmware](../../examples/weather/firmware/src/main.alu)
+and [station](../../examples/weather/station/src/lib.alu). Follow
+`setIndicator` through the [lamp's OutputPin implementation](../../src/library/lamp.alu)
+to `LampWrite.set`.
 Follow `LampWrite_set` in the [provider](../../src/adr_0071_host_environments/chip_a.c)
 to see which status bit it checks. The virtual lamp completes each
 request synchronously. A false result means the provider cannot confirm

@@ -16,6 +16,13 @@ port. The script expects command byte 1, returns 42 once and rejects
 a second read. Its effect set is empty. The [chip endpoint](../../src/library/sensor.alu)
 requires ProbeWrite for the transaction and ProbeRead for the result.
 
+Both handlers pass their lamp to `station.setIndicator`. It only needs
+[OutputPin](../../src/library/gpio.alu). The simulator also lets the
+test read the output latch and sample the line. In `heldLow` the latch
+reads high while the line reads low. Releasing the line makes it read
+high without another write. The [Chip A lamp](../../src/library/lamp.alu)
+requires LampWrite and reports write faults. It has no readback.
+
 From the repository root run
 
 ```sh

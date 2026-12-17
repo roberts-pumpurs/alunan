@@ -67,7 +67,7 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     }
     if items
         .iter()
-        .any(|s| chip_service(s) || matches!(s.as_str(), EVENTS | LAMP | IRQ0 | LINE))
+        .any(|s| chip_service(s) || matches!(s.as_str(), EVENTS | IRQ0 | LINE))
     {
         select!("chip_a.alu");
     }
@@ -111,7 +111,6 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         }
         EVENTS => any(&[LINE, "zzAluHostEventsQuery", "zzAluHostOverrunAck"]),
         IRQ0 => any(&[LINE, "zzAluHostLineConfigure"]),
-        LAMP => items.contains("zzAluHostLampWrite"),
         "zzAluHostReadDeadline" => items.contains("zzAluHostNetReceive"),
         "zzAluHostWriteDeadline" => items.contains("zzAluHostNetSend"),
         "zzAluHostRandomError" => items.contains("zzAluHostEntropy"),

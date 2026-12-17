@@ -1,0 +1,13 @@
+pub enum PinError { Read, Write }
+
+pub trait InputPin<E> {
+    fn sample(&mut self) -> Result<Bool, PinError> needs E;
+}
+
+pub trait OutputPin<E> {
+    fn set(&mut self, high: Bool) -> Result<Unit, PinError> needs E;
+}
+
+pub trait OutputState<E> {
+    fn latched(&mut self) -> Result<Bool, PinError> needs E;
+}

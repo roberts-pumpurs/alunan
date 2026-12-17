@@ -1,3 +1,4 @@
+use std::hal::gpio::OutputPin;
 use std::hal::i2c::I2cWriteRead;
 
 pub enum Fault { Read, Write }
@@ -23,4 +24,11 @@ pub fn readCode<E, D: I2cWriteRead<E>>(device: &mut D) -> Result<u8, Fault> need
     };
     if reply[0] == 255u8 { return Err(Fault.Read); }
     Ok(reply[0])
+}
+
+pub fn setIndicator<E, P: OutputPin<E>>(pin: &mut P, on: Bool) -> Result<Unit, Fault> needs E {
+    match pin.set(on) {
+        Ok(_) => Ok(()),
+        Err(_) => Err(Fault.Write),
+    }
 }

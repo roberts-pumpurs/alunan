@@ -1997,7 +1997,7 @@ fn station_simulation_is_core_only_and_board_bindings_are_target_specific() {
         "launch events Events exclusive borrow",
         "ProbeRead.sample",
         "readCode<SensorPort> -> I2cWriteRead<SensorPort>.writeRead -> ProbeWrite.request",
-        "LampWrite.set",
+        "setIndicator<Lamp> -> OutputPin<Lamp>.set -> LampWrite.set at src/library/lamp.alu:",
         "OverrunAck.clear",
         "binding EventsQuery.overrun  Events 0x40000010 bit 1",
         "LineConfigure.enable at src/adr_0071_host_environments/line.alu:",
@@ -2008,6 +2008,9 @@ fn station_simulation_is_core_only_and_board_bindings_are_target_specific() {
     let sim = ok(dir, &["explain", "--host", "-p", "simulation", "--locked"]);
     let trace = String::from_utf8(sim.stdout).unwrap();
     assert!(trace.contains("FixedInput.read -> readCode<Script>"));
+    assert!(trace.contains("RecordOutput.set -> setIndicator<Lamp> -> OutputPin<Lamp>.set"));
+    assert!(trace.contains("heldLow -> InputPin<Lamp>.sample"));
+    assert!(trace.contains("heldLow -> OutputState<Lamp>.latched"));
     assert!(!trace.contains("provider "));
 }
 
@@ -2595,6 +2598,16 @@ fn chip_launch_lends_each_device_once_and_preserves_the_provider_boundary() {
         (
             "fn main() -> Unit needs LampWrite { discard LampWrite.set(true); }",
             "expects 2 arguments",
+        ),
+        (
+            "use std::hal::gpio::InputPin;
+             fn main(pin: &mut Lamp) -> Unit needs LampWrite { discard pin.sample(); }",
+            "Lamp has no method sample",
+        ),
+        (
+            "use std::hal::gpio::OutputState;
+             fn main(pin: &mut Lamp) -> Unit needs LampWrite { discard pin.latched(); }",
+            "Lamp has no method latched",
         ),
         (
             "effect First { fn hit() -> Unit; }

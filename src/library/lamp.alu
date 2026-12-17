@@ -1,0 +1,14 @@
+use std::hal::gpio::{OutputPin, PinError};
+
+pub struct Lamp { reserved: Unit }
+
+pub effect LampWrite {
+    fn set(lamp: &mut Lamp, on: Bool) -> Bool;
+}
+
+impl OutputPin<{LampWrite}> for Lamp {
+    fn set(&mut self, high: Bool) -> Result<Unit, PinError> needs LampWrite {
+        if !LampWrite.set(&mut self, high) { return Err(PinError.Write); }
+        Ok(())
+    }
+}

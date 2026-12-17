@@ -1,9 +1,3 @@
-struct zzAluHostLamp {
-    reserved: Unit
-}
-effect zzAluHostLampWrite {
-    fn set(lamp: &mut zzAluHostLamp, on: Bool) -> Bool;
-}
 struct zzAluHostEvents {
     reserved: Unit
 }

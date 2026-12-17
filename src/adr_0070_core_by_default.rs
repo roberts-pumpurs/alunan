@@ -41,6 +41,11 @@ pub const SOURCES: &[Source] = &[
         provider: true,
         ..library!("std::board::chipA", "sensor", ; "SensorPort", "ProbeRead", "ProbeWrite")
     },
+    Source {
+        provider: true,
+        ..library!("std::board::chipA", "lamp", ; "Lamp", "LampWrite")
+    },
+    library!("std::hal::gpio", "gpio", ; "InputPin", "OutputPin", "OutputState", "PinError"),
     library!("std::hal::i2c", "i2c", ; "BusError", "I2cWriteRead"),
     library!("core::rust", "rust", ; "RustError"),
     library!("core::bytes", "find", "find"),
@@ -127,8 +132,6 @@ const LIBRARIES: &[(&str, &[&str])] = &[
         &[
             "Events",
             "Irq0",
-            "Lamp",
-            "LampWrite",
             "EventsQuery",
             "OverrunAck",
             "LineConfigure",
