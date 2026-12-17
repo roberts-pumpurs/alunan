@@ -139,6 +139,8 @@ ALUNAN_THREADS=all ALUNAN_LISTEN=127.0.0.1:8080 "$bin/server"
 The [package build](../../docs/adr/0154-package-build-outputs.md)
 checks the linked client, named client and server before installing
 any of them. A failed server link leaves the previous clients in place.
+Even with `--bin server`, the compiler [protects package inputs](../../docs/adr/0169-build-inputs.md)
+such as the [client command parser](src/bin/command/mod.alu) from `-o`.
 
 From another terminal in this directory run
 

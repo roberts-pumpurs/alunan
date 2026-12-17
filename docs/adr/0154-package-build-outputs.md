@@ -32,6 +32,8 @@ Reject an output that names a loaded source file, a library or binary
 root in the resolved graph, a manifest in that graph or the workspace lockfile.
 Compare device and inode so hard links count. Standalone commands
 protect their loaded sources and skip package discovery.
+[ADR 0169](0169-build-inputs.md) extends the check to source names,
+Cargo libraries and proof inputs.
 
 Install each checked file by rename. Print the build results after
 the last rename. A failed link or import check leaves every previous

@@ -14,6 +14,12 @@ ALUNAN = ROOT / "target/debug/alunan"
 
 def verify(work):
     shutil.copytree(APP / "src", work / "src")
+    # Only the required server claim brings this module into a client build.
+    server = work / "src/bin/server.alu"
+    server.write_text(server.read_text() + "\nmod extra;\n")
+    module = work / "src/bin/extra/mod.alu"
+    module.parent.mkdir()
+    module.write_text("pub fn flag() -> Bool { true }")
     shutil.copytree(
         APP / "verify", work / "verify", ignore=shutil.ignore_patterns(".lake")
     )
@@ -137,6 +143,20 @@ def verify(work):
     assert binary.exists() and not binary.with_name("server").exists()
     assert "Usage: client" in run("run", *args, trust=token, status=2, **host).stderr
     print("Client selection checked the server claim and only installed the client")
+
+    proof = work / "verify/Version.lean"
+    alias = work / "proof-alias"
+    alias.hardlink_to(proof)
+    project = work / "proof-dir"
+    project.symlink_to(proof.parent, target_is_directory=True)
+    server_alias = work / "server-alias"
+    server_alias.hardlink_to(module)
+    for path in (proof, alias, project / "client", server_alias):
+        before = path.read_bytes() if path.exists() else None
+        error = run("build", *args, "-o", path, status=2, trust=token).stderr
+        assert "cannot replace" in error, error
+        assert (path.read_bytes() if path.exists() else None) == before
+    print("The checked proof and its project survived conflicting client outputs")
 
     installed = binary.stat()
     source.write_text(text.replace("value.len() > 3", "value.len() > 4"))

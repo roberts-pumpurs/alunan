@@ -173,6 +173,66 @@ fn workspace_build_rejects_two_binaries_sharing_a_destination() {
 }
 
 #[test]
+fn selected_binary_cannot_install_over_a_sibling_module_or_add_a_new_root() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(
+        dir,
+        "app/src/bin/client.alu",
+        "mod command; fn main() -> Int { command::status() }",
+    );
+    let module = "app/src/bin/command/mod.alu";
+    let source = "pub fn status() -> Int { 0 }";
+    write(dir, module, source);
+    std::os::unix::fs::symlink("app/src/bin", dir.join("alias")).unwrap();
+    ok(dir, &["check", "-p", "app", "--bin", "client"]);
+    for path in [module, "alias/command/mod.alu", "alias/new.alu"] {
+        err(
+            dir,
+            &["build", "--locked", "-p", "app", "--bin", "app", "-o", path],
+            "cannot replace",
+        );
+    }
+    assert_eq!(fs::read_to_string(dir.join(module)).unwrap(), source);
+    assert!(!dir.join("app/src/bin/new.alu").exists());
+    // The path enters src through one link and leaves it through another.
+    fs::rename(dir.join("app/src/bin/command"), dir.join("parser")).unwrap();
+    std::os::unix::fs::symlink("../../../parser", dir.join("app/src/bin/command")).unwrap();
+    err(
+        dir,
+        &[
+            "build",
+            "--locked",
+            "-p",
+            "app",
+            "--bin",
+            "app",
+            "-o",
+            "alias/command/mod.alu",
+        ],
+        "cannot replace",
+    );
+    ok(dir, &["run", "--locked", "-p", "app", "--bin", "client"]);
+}
+
+#[test]
+fn default_output_does_not_create_directories_inside_a_proof_project() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(
+        dir,
+        "shared/alunan.toml",
+        &(manifest("shared")
+            + "[verify.claim]\nkind='lean'\nroot='lib::value'\nproject='verify'\nspec='Spec.answer'\nproof='Proof.answer'\n"),
+    );
+    let project = dir.join("shared/verify");
+    fs::create_dir(&project).unwrap();
+    std::os::unix::fs::symlink(&project, dir.join("target")).unwrap();
+    err(dir, &["build", "-p", "app"], "cannot replace");
+    assert_eq!(fs::read_dir(project).unwrap().count(), 0);
+}
+
+#[test]
 fn package_build_preserves_manifests_lock_and_unselected_roots() {
     let tmp = setup();
     let dir = tmp.path();

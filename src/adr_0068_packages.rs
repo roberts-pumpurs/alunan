@@ -453,9 +453,9 @@ impl Graph {
             let old = rust.remove(&key);
             let resolution = cargo::resolve(self, root, old.as_ref(), locked)
                 .map_err(|e| format!("{}: {e}", root.file.display()))?;
-            if let Some((selection, report)) = resolution {
-                rust.insert(key, selection.clone());
-                reports.insert(root.file.clone(), cargo::Resolution { selection, report });
+            if let Some(resolved) = resolution {
+                rust.insert(key, resolved.selection.clone());
+                reports.insert(root.file.clone(), resolved);
             }
         }
         let lock = Lock {
@@ -485,6 +485,12 @@ impl Graph {
             lockfile: content,
         })
     }
+    pub fn verification_projects(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.nodes
+            .iter()
+            .flat_map(|(dir, node)| node.verify.values().map(|job| dir.join(job.project())))
+    }
+
     pub fn inputs(&self) -> impl Iterator<Item = PathBuf> + '_ {
         [self.root.join("alunan.toml"), self.root.join("alunan.lock")]
             .into_iter()

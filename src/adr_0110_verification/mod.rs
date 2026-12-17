@@ -84,7 +84,7 @@ impl Job {
         )
     }
 
-    fn project(&self) -> &Path {
+    pub(crate) fn project(&self) -> &Path {
         match self {
             Self::Lean { project, .. } | Self::Veil { project, .. } => project,
         }
@@ -522,6 +522,19 @@ enum Report<'a> {
 }
 
 impl Plan<'_> {
+    // Called after the required checks have matched every project to its pin.
+    pub fn checked_inputs<'a>(
+        &'a self,
+        graph: &'a Graph,
+        resolution: &'a Resolution,
+    ) -> impl Iterator<Item = PathBuf> + 'a {
+        self.jobs.iter().flat_map(move |&(package, name, job)| {
+            let dir = package.join(job.project());
+            let pin = &resolution.verify[&relative(&graph.root, package)][name];
+            pin.inputs.keys().map(move |file| dir.join(file))
+        })
+    }
+
     pub fn execute(
         &self,
         graph: &Graph,

@@ -47,6 +47,38 @@ fn report(dir: &Path, args: &[&str]) -> String {
 }
 
 #[test]
+fn package_build_keeps_transitive_cargo_inputs_and_custom_library_roots() {
+    let work = tempfile::tempdir().unwrap();
+    let dir = work.path();
+    application(dir, "{package='my-checksum',path='checksum'}");
+    checksum(
+        dir,
+        "checksum",
+        1,
+        "[dependencies]\nhelper={path='../helper'}",
+    );
+    write(
+        dir,
+        "helper/Cargo.toml",
+        "[package]\nname='helper'\nversion='1.0.0'\nedition='2021'\n[lib]\npath='entry.data'",
+    );
+    write(dir, "helper/entry.data", "#![no_std]\n");
+    ok(dir, &["check"]);
+    fs::hard_link(dir.join("helper/entry.data"), dir.join("alias")).unwrap();
+    for path in ["checksum/src/lib.rs", "helper/Cargo.toml", "alias"] {
+        let before = fs::read(dir.join(path)).unwrap();
+        err(dir, &["build", "--locked", "-o", path], "cannot replace");
+        assert_eq!(fs::read(dir.join(path)).unwrap(), before);
+    }
+    err(
+        dir,
+        &["build", "--locked", "-o", "helper/build.rs"],
+        "cannot replace",
+    );
+    assert!(!dir.join("helper/build.rs").exists());
+}
+
+#[test]
 fn locked_resolution_restores_a_moved_checkout_and_pins_feature_requests() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("first");

@@ -70,6 +70,8 @@ type Edges<T> = Map<PathBuf, Map<String, T>>;
 pub struct Resolution {
     pub selection: Selection,
     pub report: String,
+    // Cargo manifest to the library source selected for that package.
+    pub library_roots: Map<PathBuf, PathBuf>,
 }
 
 #[derive(Clone, PartialEq, Deserialize, Serialize)]
@@ -175,7 +177,7 @@ pub fn resolve(
     root: &Root,
     old: Option<&Selection>,
     locked: bool,
-) -> Result<Option<(Selection, String)>, String> {
+) -> Result<Option<Resolution>, String> {
     let requests = requests(graph, root)?;
     if requests.is_empty() {
         return Ok(None);
@@ -201,16 +203,14 @@ pub fn resolve(
         }
         format!("{}\n{reason}", entries.join("\n"))
     })?;
-    let resolved = metadata
-        .libraries(&graph.root, &requests, &mut report)?
-        .selected;
+    let libraries = metadata.libraries(&graph.root, &requests, &mut report)?;
     let cargo_lock = workspace.lockfile()?;
     let selection = Selection {
         version: 1,
         resolver: 2,
         adapter: 1,
         requests,
-        resolved,
+        resolved: libraries.selected,
         cargo_lock,
     };
     let path = workspace.publish(&root.file, &selection)?;
@@ -219,7 +219,11 @@ pub fn resolve(
         root.file.display(),
         path.display()
     ));
-    Ok(Some((selection, report)))
+    Ok(Some(Resolution {
+        selection,
+        report,
+        library_roots: libraries.roots,
+    }))
 }
 
 impl Selection {

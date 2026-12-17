@@ -1,7 +1,7 @@
 use crate::{
     adr_0000_first_compiler, adr_0039_native_backend as native,
     adr_0040_compiler_distribution as distribution,
-    adr_0068_packages::{Graph, Root},
+    adr_0068_packages::{Graph, Resolution, Root},
     adr_0069_compilation_targets as targets, adr_0091_cargo_integration as cargo,
     adr_0110_verification::{Command as Verify, Level, Plan},
     compiler,
@@ -183,18 +183,72 @@ fn identity(info: &fs::Metadata) -> (u64, u64) {
     (info.dev(), info.ino())
 }
 
-fn build(units: &[Checked], graph: Option<&Graph>, opts: &Options) -> Result<Vec<PathBuf>, String> {
+// A new file can change discovery even when it replaces no existing inode.
+fn reserved_output(
+    graph: &Graph,
+    resolution: &Resolution,
+    parent: &Path,
+    out: &Path,
+) -> std::io::Result<bool> {
+    let mut dirs: Vec<_> = graph.verification_projects().collect();
+    let extension = |ext: &str| out.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext));
+    if extension("alu") {
+        dirs.extend(graph.nodes.keys().map(|dir| dir.join("src")));
+    } else if extension("rs") {
+        dirs.extend(
+            resolution
+                .rust
+                .values()
+                .flat_map(|r| r.library_roots.keys())
+                .filter_map(|manifest| manifest.parent().map(Path::to_owned)),
+        );
+    }
+    if dirs.is_empty() {
+        return Ok(false);
+    }
+    let mut protected = Vec::new();
+    for dir in dirs {
+        if dir.try_exists()? {
+            protected.push(dir.canonicalize()?);
+        }
+    }
+    // Check before creating target directories. A path can enter src through
+    // one symlink and leave through another, so check each directory in turn.
+    for dir in std::path::absolute(parent)?.ancestors() {
+        if dir.try_exists()? {
+            let real = dir.canonicalize()?;
+            if protected.iter().any(|root| real.starts_with(root)) {
+                return Ok(true);
+            }
+        }
+        if dir.ends_with("..") {
+            break;
+        }
+    }
+    Ok(false)
+}
+
+fn build(
+    units: &[Checked],
+    graph: Option<&Graph>,
+    opts: &Options,
+    resolution: &Resolution,
+    checked_inputs: impl Iterator<Item = PathBuf>,
+) -> Result<Vec<PathBuf>, String> {
     use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
     let target = targets::current().name;
     let mut stages = BTreeMap::new();
     let mut pending = Vec::new();
     // Protect aliases and hard links to any input, including a sibling binary.
     let inputs = std::cell::LazyCell::new(|| {
-        let sources = units
-            .iter()
-            .flat_map(|u| u.sources.files().map(|(p, _, _)| p.to_owned()));
-        sources
+        checked_inputs
             .chain(graph.into_iter().flat_map(Graph::inputs))
+            .chain(resolution.rust.values().flat_map(|r| {
+                r.library_roots
+                    .keys()
+                    .chain(r.library_roots.values())
+                    .cloned()
+            }))
             .filter_map(|path| fs::metadata(path).ok().map(|m| identity(&m)))
             .collect::<BTreeSet<_>>()
     });
@@ -213,24 +267,31 @@ fn build(units: &[Checked], graph: Option<&Graph>, opts: &Options) -> Result<Vec
         } else {
             Path::new("target").join(target).join(name)
         };
-        if let Ok(dest) = fs::metadata(&out) {
-            if dest.is_dir() {
+        let parent = out
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let dest = match fs::metadata(&out) {
+            Ok(info) if info.is_dir() => {
                 return Err(format!(
                     "cannot install {}: destination is a directory",
                     out.display()
                 ));
             }
-            if inputs.contains(&identity(&dest)) {
-                return Err(format!(
-                    "build output cannot replace the source file or package input {}",
-                    out.display()
-                ));
-            }
+            Ok(info) => Some(identity(&info)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("{}: {e}", out.display())),
+        };
+        let reserved = match graph {
+            Some(g) => reserved_output(g, resolution, parent, &out).map_err(|e| e.to_string())?,
+            None => false,
+        };
+        if reserved || dest.is_some_and(|id| inputs.contains(&id)) {
+            return Err(format!(
+                "build output cannot replace the source file or package input {}",
+                out.display()
+            ));
         }
-        let parent = out
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
         if opts.output.is_none() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
@@ -383,8 +444,25 @@ pub fn command() -> Result<u8, String> {
         }
     }
     let units = &checked[..selected];
+    let install = || {
+        // Verification may have checked additional crates, even for --bin.
+        let sources = checked
+            .iter()
+            .flat_map(|u| u.sources.files().map(|(p, _, _)| p.to_owned()));
+        let proofs = graph
+            .iter()
+            .zip(plan.iter())
+            .flat_map(|(g, p)| p.checked_inputs(g, &resolution));
+        build(
+            units,
+            graph.as_ref(),
+            &opts,
+            &resolution,
+            sources.chain(proofs),
+        )
+    };
     if cmd == "build" {
-        let outputs = build(units, graph.as_ref(), &opts)?;
+        let outputs = install()?;
         if opts.output.is_none() || opts.trace {
             for out in outputs {
                 eprintln!("built {target} {}", out.display());
@@ -403,11 +481,7 @@ pub fn command() -> Result<u8, String> {
             "check" => {}
             "run" => {
                 let name = root.binary.as_deref().ok_or("run requires a binary")?;
-                let executable = || {
-                    build(units, graph.as_ref(), &opts)?
-                        .pop()
-                        .ok_or("run requires a binary".to_owned())
-                };
+                let executable = || install()?.pop().ok_or("run requires a binary".to_owned());
                 if matches!(targets::current().backend, targets::Backend::Wasi(_)) {
                     use std::os::unix::process::CommandExt;
                     if !opts.args.is_empty() {

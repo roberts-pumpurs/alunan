@@ -31,6 +31,7 @@ struct Package {
 struct Target {
     name: String,
     kind: Vec<String>,
+    src_path: PathBuf,
 }
 #[derive(Deserialize)]
 struct Node {
@@ -94,6 +95,7 @@ impl Package {
 
 pub(super) struct Libraries {
     pub selected: Edges<Library>,
+    pub roots: Map<PathBuf, PathBuf>,
     // A unit must fit every incoming edge after Cargo unifies its features.
     paths: Map<String, Vec<(Runtime, String)>>,
 }
@@ -162,6 +164,7 @@ impl Metadata {
         };
         let root = node(&self.resolve.root)?;
         let mut result = Map::new();
+        let mut roots = Map::new();
         let mut paths = Map::<String, Vec<_>>::new();
         let mut refusals = Vec::new();
         for (index, (owner, edges)) in requests.iter().enumerate() {
@@ -206,6 +209,7 @@ impl Metadata {
                             continue;
                         }
                     };
+                    roots.insert(pkg.manifest_path.clone(), lib.src_path.clone());
                     writeln!(
                         report,
                         "Rust {chain} library {} ceiling {}",
@@ -262,6 +266,7 @@ impl Metadata {
         }
         Ok(Libraries {
             selected: result,
+            roots,
             paths,
         })
     }

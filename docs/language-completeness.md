@@ -72,6 +72,7 @@ subset leaves the rest of a proposal open.
 | 0041, 0166 | [Unsigned multiplication](adr/0166-unsigned-products.md) checks each intermediate product. The [URI parser](../src/library/uri.alu) uses it to read decimal ports and IPv4 octets. | The checker can reject nonlinear expressions when it runs out of time. |
 | 0155, 0167 | [Upgrade checks](adr/0167-websocket-upgrades.md) validate Host and the request target. Both peers check every Connection token. The client accepts one selected protocol. | Syntax checks grant no network access. The echo server leaves routing and TLS to other applications. |
 | 0089, 0147, 0168 | [TCP admission](adr/0168-tcp-admission.md) counts available descriptors at launch. With four free descriptors, two [relay clients](../examples/websocket-relay/verify.py) can each open an upstream socket while a third client waits. | New file opens and system-wide pressure can still exhaust descriptors. A failed accept can lose a queued peer. |
+| 0068, 0091, 0110, 0169 | [Build outputs](adr/0169-build-inputs.md) cannot replace checked sources, Cargo library roots or required proof inputs. The server build also protects the client's source names. | The compiler does not track arbitrary assets read by Rust or concurrent filesystem changes. |
 
 ### What changed after writing the WebSocket pair
 
