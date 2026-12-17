@@ -42,9 +42,43 @@ structure Message where
 
 def emptyMessage : Message := ⟨interleaved.initial, []⟩
 
+def octets (data : List Nat) : ByteArray := ⟨(data.map Nat.toUInt8).toArray⟩
+
+-- A lone lead byte can still take any legal second byte. After that,
+-- 0x80 can fill every missing position. Lean checks the supplied bytes.
+def incomplete : List Nat → Bool
+  | [a] => 0xc2 ≤ a && a ≤ 0xf4
+  | [a, b] =>
+    0xe0 ≤ a && (octets ([a, b, 0x80] ++ if a < 0xf0 then [] else [0x80])).validateUTF8
+  | [a, b, c] => 0xf0 ≤ a && (octets [a, b, c, 0x80]).validateUTF8
+  | _ => false
+
+def utf8Prefix (data : List Nat) : Option Nat :=
+  if (octets data).validateUTF8 then some data.length
+  else [1, 2, 3].findSome? fun n =>
+    let k := data.length - n
+    if incomplete (data.drop k) && (octets (data.take k)).validateUTF8 then some k else none
+
+theorem validPrefix {data : List Nat} {n : Nat} (ok : utf8Prefix data = some n) :
+    n ≤ data.length ∧ (octets (data.take n)).IsValidUTF8 ∧
+    (n = data.length ∨ incomplete (data.drop n)) := by
+  unfold utf8Prefix at ok
+  split at ok
+  · next valid =>
+    cases ok
+    simp [ByteArray.validateUTF8_eq_true_iff.mp valid]
+  · obtain ⟨k, _, found⟩ := List.exists_of_findSome?_eq_some ok
+    dsimp at found
+    split at found
+    · next part =>
+      cases found
+      simp only [Bool.and_eq_true, ByteArray.validateUTF8_eq_true_iff] at part
+      exact ⟨Nat.sub_le _ _, part.2, Or.inr part.1⟩
+    · contradiction
+
 def represents (p : Progress) (m : Message) : Bool :=
   p.active == tag m.state.active && p.used == m.data.length &&
-  p.validated == (if m.state.active == .Text then m.data.length else 0)
+  (if m.state.active == .Text then utf8Prefix m.data == some p.validated else p.validated == 0)
 
 structure Sample where
   actor : Nat
@@ -63,20 +97,35 @@ def Sample.update (s : Sample) (before : Message) (next : Snapshot) : Message :=
     | .Ping => before.data
     | .Finish => []⟩
 
+def matchesInput (before : Message) (s : Sample) (wire : List Nat) : Bool :=
+  s.chunk.length ≤ 4 && s.chunk.all (· < 256) &&
+    (s.frame == .Ping || before.data.length + s.chunk.length ≤ 125) &&
+    wire == s.input && represents s.entry before
+
 def matchesStep (before : Message) (next : Snapshot) (s : Sample) : Bool :=
   let bytes := exchange before.data s.chunk s.frame next
-  -- One mask cycle per fragment, short replies and complete ASCII characters.
-  s.chunk.length ≤ 4 && s.chunk.all (· < 128) &&
-    (s.frame == .Ping || before.data.length + s.chunk.length ≤ 125) &&
-    bytes.input == s.input && bytes.output == s.output &&
-    represents s.entry before && represents s.result (s.update before next)
+  matchesInput before s bytes.input &&
+    (s.frame != .Finish || before.state.active != .Text ||
+      (octets (before.data ++ s.chunk)).validateUTF8) &&
+    bytes.output == s.output && represents s.result (s.update before next)
+
+-- append leaves state alone on error. finish resets it before checking the suffix.
+def rejectsText (before : Message) (s : Sample) : Bool :=
+  let data := before.data ++ s.chunk
+  let bytes := exchange before.data s.chunk s.frame before.state
+  before.state.active == .Text && matchesInput before s bytes.input &&
+    s.output == [136, 2, 3, 239] &&
+    match s.frame with
+    | .Continue => (utf8Prefix data).isNone && represents s.result before
+    | .Finish => !(octets data).validateUTF8 && represents s.result emptyMessage
+    | _ => false
 
 abbrev Pool := Nat → Message
 
 inductive Action where
   | admit (b : Binding)
   | frame (s : Sample) (recipient : Option Nat)
-  | retire (b : Binding)
+  | retire (b : Binding) (invalid : Option (Sample × Nat) := none)
 
 structure State where
   live : List Binding
@@ -98,8 +147,11 @@ def step (p : State) : Action → Option State
     let next ← interleaved.reference (ready (p.pool s.actor).state) s.frame
     guard (matchesStep (p.pool s.actor) next s)
     return {p with pool := fun i => if i = s.actor then s.update (p.pool s.actor) next else p.pool i}
-  | .retire b =>
-    if b ∈ p.live then
+  | .retire b invalid =>
+    if b ∈ p.live ∧ (match invalid with
+      | none => true
+      | some (s, recipient) => s.storage == b && s.actor == b.admission &&
+          recipient == s.actor && rejectsText (p.pool s.actor) s) = true then
       some {p with live := p.live.filter (·.admission != b.admission)}
     else none
 
@@ -142,7 +194,7 @@ theorem Invariant.preserve {p q : State} {e : Action} (inv : Invariant p)
       · exact ⟨valid, .head _⟩
       · exact ⟨(inv.storage a mem).1, .tail _ (inv.storage a mem).2⟩
     · exact fun i unseen => inv.fresh i (fun mem => unseen (.tail _ mem))
-  | retire b =>
+  | retire b invalid =>
     simp [step] at ok
     obtain ⟨_, rfl⟩ := ok
     exact ⟨fun a mem => inv.storage a (List.mem_filter.mp mem).1,
@@ -180,7 +232,7 @@ theorem prefixes {q : State} {xs ys : List Action}
 def Action.affects (i : Nat) : Action → Prop
   | .admit _ => False
   | .frame s _ => s.actor = i
-  | .retire b => b.admission = i
+  | .retire b _ => b.admission = i
 
 theorem untouched {p q : State} {xs : List Action} {b : Binding}
     (run : replay p xs = some q) (live : b ∈ p.live)
@@ -198,7 +250,7 @@ theorem untouched {p q : State} {xs : List Action} {b : Binding}
         simp [step] at first
         rw [← first.2]
         exact ⟨.tail _ live, rfl⟩
-      | retire a =>
+      | retire a invalid =>
         simp [step] at first
         rw [← first.2]
         exact ⟨List.mem_filter.mpr ⟨live, bne_iff_ne.mpr (Ne.symm diff)⟩, rfl⟩
@@ -211,11 +263,11 @@ theorem untouched {p q : State} {xs : List Action} {b : Binding}
 def State.retired (p : State) (i : Nat) : Prop :=
   i ∈ p.seen ∧ ∀ b ∈ p.live, b.admission ≠ i
 
-theorem retirement {p q : State} {b : Binding} (inv : Invariant p)
-    (ok : step p (.retire b) = some q) :
+theorem retirement {p q : State} {b : Binding} {invalid} (inv : Invariant p)
+    (ok : step p (.retire b invalid) = some q) :
     q.retired b.admission ∧ q.pool = p.pool := by
   simp [step] at ok
-  obtain ⟨mem, rfl⟩ := ok
+  obtain ⟨⟨mem, _⟩, rfl⟩ := ok
   exact ⟨⟨(inv.storage b mem).2, fun _ h => by simpa using (List.mem_filter.mp h).2⟩, rfl⟩
 
 theorem staysRetired {p q : State} {xs : List Action} {i : Nat}
@@ -236,7 +288,7 @@ theorem staysRetired {p q : State} {xs : List Action} {i : Nat}
         rcases List.mem_cons.mp mem with rfl | live
         · exact fun eq => fresh (eq.symm ▸ old.1)
         · exact old.2 _ live
-      | retire b =>
+      | retire b invalid =>
         simp [step] at first
         obtain ⟨_, rfl⟩ := first
         exact ⟨⟨old.1, fun a mem => old.2 a (List.mem_filter.mp mem).1⟩, rfl⟩
@@ -279,6 +331,36 @@ theorem admission {p q : State} {b : Binding} (inv : Invariant p)
   obtain ⟨⟨fresh, _⟩, rfl⟩ := ok
   exact ⟨fresh, inv.fresh _ fresh, rfl⟩
 
+theorem textProgress {p q : State} {s : Sample} {recipient}
+    (ok : step p (.frame s recipient) = some q)
+    (text : (q.pool s.actor).state.active = .Text) :
+    s.result.used = (q.pool s.actor).data.length ∧
+    utf8Prefix (q.pool s.actor).data = some s.result.validated := by
+  obtain ⟨_, _, _, next, _, bytes, rfl⟩ := frameStep ok
+  have result := (Bool.and_eq_true_iff.mp bytes).2
+  simp at text ⊢
+  simp [represents, text] at result
+  exact ⟨result.1.2, result.2⟩
+
+theorem textFinish {p q : State} {s : Sample} {recipient}
+    (ok : step p (.frame s recipient) = some q) (last : s.frame = .Finish)
+    (text : (p.pool s.actor).state.active = .Text) :
+    (octets ((p.pool s.actor).data ++ s.chunk)).IsValidUTF8 := by
+  obtain ⟨_, _, _, next, _, bytes, _⟩ := frameStep ok
+  simp [matchesStep, last, text] at bytes
+  exact bytes.1.1.2
+
+theorem invalidText {p q : State} {b : Binding} {s : Sample} {recipient}
+    (ok : step p (.retire b (some (s, recipient))) = some q) :
+    s.storage = b ∧ s.actor = b.admission ∧ recipient = s.actor ∧
+    s.output = [136, 2, 3, 239] ∧
+    ¬(octets ((p.pool s.actor).data ++ s.chunk)).IsValidUTF8 := by
+  simp [step, rejectsText] at ok
+  obtain ⟨⟨_, ⟨⟨⟨storage, actor⟩, dest⟩, ⟨⟨_, close⟩, bad⟩⟩⟩, _⟩ := ok
+  refine ⟨storage, actor, dest, close, ?_⟩
+  intro valid
+  cases h : s.frame <;> simp [h, utf8Prefix, valid] at bad
+
 theorem inMessage {p q : State} {s : Sample} {recipient}
     (ok : step p (.frame s recipient) = some q)
     (middle : s.frame = .Continue ∨ s.frame = .Ping) :
@@ -302,7 +384,7 @@ theorem finish {p q : State} {s : Sample} {recipient} (inv : Invariant p)
   rw [last] at ref
   obtain ⟨_, delivered, echo⟩ := finishEcho inv.history s.actor (p.pool s.actor).data s.chunk ref
   simp only [matchesStep, Bool.and_eq_true, beq_iff_eq, last] at bytes
-  have sent := bytes.1.1.2.symm.trans echo
+  have sent := bytes.1.2.symm.trans echo
   exact ⟨by simp [dest, Sample.destination, sent], sent, rfl, rfl,
     by simp [Sample.update, last], by simp [Sample.update, ready, delivered]⟩
 

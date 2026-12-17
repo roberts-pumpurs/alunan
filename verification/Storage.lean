@@ -14,12 +14,12 @@ inductive Observation where
 def memory : Action → List Observation
   | .admit b => [.allocate b.worker b.slot b.fd b.base b.stack b.limit]
   | .frame s _ => [.read s.storage]
-  | .retire b => [.read b, .release b.worker b.slot b.base b.limit]
+  | .retire b _ => [.read b, .release b.worker b.slot b.base b.limit]
 
 def schedule : Action → List Event
   | .admit b => [start b]
   | .frame s _ => [.frame s.storage]
-  | .retire b => close b
+  | .retire b _ => close b
 
 def accepts (h : History) (log : List Observation) (xs : List Action) : Bool :=
   checks h (xs.flatMap schedule) && decide (log = xs.flatMap memory) &&

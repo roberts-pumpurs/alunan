@@ -70,6 +70,15 @@ def mutate_echo(source, change):
     )
 
 
+def forget_offset(source):
+    # Store only the newly validated count, losing the previous prefix length.
+    (append,) = re.findall(r"MessageState\.append at line .*?\n\}", source, re.S)
+    ((update, count),) = re.findall(
+        r"(v\d+ = v\d+ \+ (v\d+);[^\n]*\n    v\d+->f2 = v\d+;)", append
+    )
+    return once(source, update, re.sub(r"->f2 = v\d+;", f"->f2 = {count};", update))
+
+
 def observation(row):
     kind, *args = row
     if kind == "read":
@@ -77,9 +86,9 @@ def observation(row):
     return f".{kind} " + " ".join(args)
 
 
-def run(work, name, source):
+def run(work, name, source, *, split=False):
     log, storage = [], []
-    records = trace(work / name, source, admission=log, storage=storage)
+    records = trace(work / name, source, admission=log, storage=storage, split=split)
     observed = accounting(log)
     bindings = {}
     definitions = []
@@ -96,7 +105,12 @@ def run(work, name, source):
         if kind == "start":
             actions.append(f".admit b{actor}")
         elif kind == "free":
-            actions.append(f".retire b{actor}")
+            if split:
+                recipient = records[index][-1]
+                actions.append(f".retire b{actor} (some (s{index}, {recipient}))")
+                index += 1
+            else:
+                actions.append(f".retire b{actor}")
         elif kind == "park":
             recipient = records[index][-1]
             dest = "none" if recipient is None else f"(some {recipient})"
@@ -138,6 +152,15 @@ def check(work):
     assert records[10][-1] == repeated[10][-1] == 3 and wrong[10][-1] == 0
     assert repeated[10][4] == repeated[5][4] == records[5][4]
     assert [r[4] for r in records] == [r[4] for r in wrong]
+    split, text, totals = run(work, "split", source, split=True)
+    lost, reset, reset_totals = run(work, "lost", forget_offset(source), split=True)
+    assert totals == reset_totals
+    assert text[2][6] == [1, 3, 1] and reset[2][6] == [1, 3, 0]
+    assert text[5][6] == [1, 6, 5]
+    assert text[6][4] == list(b"\x82\x03a!b")
+    assert text[7][4] == list(b"\x81\x08" + "a🌍€".encode())
+    assert text[10][4] == text[11][4] == list(b"\x88\x02\x03\xef")
+    assert [r[4] for r in text] == [r[4] for r in reset]
     (work / "ObservedStorage.lean").write_text(f"""import Storage
 open Dispatch Scheduler
 set_option maxHeartbeats 4000000
@@ -197,6 +220,47 @@ example : Storage.accepts native log actions = false ∧
   by decide +kernel
 end Wrong
 
+namespace Split
+{split}
+theorem nativeRun : Storage.accepts native log actions = true := by decide +kernel
+theorem execution : Storage.Verified native log actions := Storage.refines nativeRun
+
+-- Probe the first wrong frame before retirement can affect the outcome.
+def change (i : Nat) (a : Action) := Live.runs (actions.take i ++ [a])
+example : change 4 (.frame {{s2 with result := ⟨1, 3, 3⟩}} none) = false := by decide +kernel
+example : change 7 (.frame {{s5 with entry := ⟨1, 3, 3⟩}} none) = false := by decide +kernel
+example : change 9 (.frame {{s7 with output := s7.output.set 6 142}} (some 0)) = false :=
+  by decide +kernel
+example : change 12 (.frame {{s10 with output := [], result := ⟨1, 3, 1⟩}} none) = false :=
+  by decide +kernel
+example : change 13 (.frame {{s11 with output := [129, 3, 98, 226, 130]}} (some 1)) = false :=
+  by decide +kernel
+example : change 12 (.retire b0 (some ({{s10 with output := [136, 2, 3, 234]}}, 0))) = false :=
+  by decide +kernel
+example : change 13 (.retire b1 (some (s11, 0))) = false := by decide +kernel
+
+-- The same truncated bytes must remain pending when FIN is clear.
+def unfinished := {{s11 with frame := .Continue, input := s11.input.set 0 0, result := s11.entry}}
+example : change 13 (.retire b1 (some (unfinished, 1))) = false ∧
+    change 13 (.frame {{unfinished with output := [], result := ⟨1, 3, 1⟩}} none) = true :=
+  by decide +kernel
+end Split
+
+namespace LostOffset
+{lost}
+example : Storage.accepts native log actions = false := by decide +kernel
+def restore (p : Progress) := {{p with validated := 1}}
+def repaired := (actions.set 4 (.frame {{s2 with result := restore s2.result}} none)).set 6
+  (.frame {{s4 with entry := restore s4.entry, result := restore s4.result}} (some 0))
+example : Storage.accepts native log
+    (repaired.set 7 (.frame {{s5 with entry := restore s5.entry}} none)) = true := by decide +kernel
+end LostOffset
+
+#print axioms Dispatch.validPrefix
+#print axioms Dispatch.textProgress
+#print axioms Dispatch.textFinish
+#print axioms Dispatch.invalidText
+#print axioms Split.execution
 #print axioms Dispatch.disjoint
 #print axioms Dispatch.admission
 #print axioms Dispatch.frameStep
@@ -220,12 +284,13 @@ def main(work):
     )
     result = observations(work, env, "ObservedStorage.lean")
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 11
+    assert len(audits) == 16
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
         "Checked live storage, slot reuse and consecutive binary and text echoes. "
-        "Rejected stale bytes, opcode, frame and wrong recipient."
+        "Checked split UTF-8, invalid continuation and truncated final closes. "
+        "Rejected a lost offset, stale bytes, opcode, frame and wrong recipient."
     )
 
 
