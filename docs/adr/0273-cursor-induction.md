@@ -71,15 +71,16 @@ one path past early returns and expects equal costs for both byte
 returns. A different test such as `left != 3` needs another argument.
 It leaves the fuel goal open with the input bound and both call spans.
 
-For a literal upper guard, the finite proof still checks each count
-through the limit and one case above it. The generator skips that proof
-when the number of cases times the fuel per case exceeds 4,096. This
-budget admits the four-byte example at `6 * 274 = 1,644`. It can leave
-a terminating scan open, but a large literal no longer asks Lean to
-split a billion cases.
+[Guarded induction](0278-guarded-cursor-induction.md) handles a literal
+upper guard before the generator tries a finite proof. The fallback
+checks each count through the limit and one case above it. The
+generator skips that proof when the number of cases times the fuel
+per case exceeds 4,096. This budget admits the four-byte example at
+`6 * 274 = 1,644`. Larger bounds can leave a terminating scan open.
 
 The budget limits work. It does not predict whether Lean can finish
-the proof. With Lean 4.36.0 on the native graph, replace `left > 2`
+the proof. To reproduce the earlier failure, use revision `639af52`
+and Lean 4.36.0 on the native graph. Replace `left > 2`
 with `left > k` and `left == 1` with `left == k - 1`, substituting
 integer literals for both thresholds. Lean proved the scan at `k = 4`.
 At `k = 5`, `6` and `7`, Lean reached its recursion depth limit.
@@ -91,4 +92,5 @@ Run `cargo build --locked` and `python3 -Bu tests/cursor-obligations.py`.
 At 64 and 32 bits the test checks the full theorem type and replays
 the proof against changed graphs. Lean rejects storing the old count,
 storing one forever and following the byte edge on exhaustion. The test
-also checks the open goals for `left != 3` and a limit of one billion.
+also checks that `left != 3` leaves an open goal both without a guard
+and with a limit of one billion.

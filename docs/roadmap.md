@@ -11,10 +11,38 @@ separate design decision. See [language and tooling proposals](#language-and-too
 for syntax and lint designs that await review. The [MLIR experiment](#evaluate-mlir-on-the-websocket-masking-loop)
 has its own decision criteria.
 
+## What counts as done
+
+A developer can check, build and run a locked package. Each crate
+starts with [core](adr/0070-core-by-default.md).
+The [WebSocket client and server](../examples/websocket/README.md)
+exercise explicit network and thread grants, independent peers, all
+available CPUs, backpressure and shutdown. A proof claim must identify
+the checked program, its assumptions and what the author still has to
+prove.
+
+Use the [reference tests](#p0-keep-the-reference-programs-working)
+and the acceptance cases below to decide when to move on. Reopen a
+passing feature for a failing program, a regression or a missing
+guarantee in its contract. A new spelling or another input size belongs
+in the existing test when it exposes a failure.
+
+| Deliverable | Acceptance for this milestone | Remaining boundary |
+| --- | --- | --- |
+| Native Rust libraries | Build the locked word counter, JSON, hash collection and regex examples offline. Reject a missing grant or changed reviewed input. | Foreign code can use process authority. |
+| Automatic proofs | Generate and audit totality proofs for ordinary functions and loops on native and wasm32. Show source sites and hypotheses for an open goal. | Functional specifications such as [byte occurrence](../verification/Occurrence.lean) need a separate proof. |
+| Machine extraction | Compare the actual stream program with its exported steps and both engines. Detect an extra write even when the answer agrees. | The tested inputs and host replies have explicit bounds. |
+| WebSocket refinement | Check admission, per-peer storage, frame recipients and retirement against live runs. Reject mutations that preserve the counters. | The general capacity theorem assumes the native atomic and slot rules. Replay covers recorded schedules. |
+| Rust verification | Regenerate the checksum bridge proof. Reject arithmetic, length and logging changes. Check both loans on all 256 byte inputs. | The native ABI, pointer provenance and absence of hidden retention remain assumptions. |
+
+The [MLIR proposal](#evaluate-mlir-on-the-websocket-masking-loop)
+and deferred extensions have separate decision criteria. Neither blocks
+the reference programs.
+
 ## Implementation order
 
-Keep P0 green throughout. Work through these five contracts before
-the remaining P2 extensions.
+Keep P0 green throughout. The following five priorities link each
+claim to its source, tests and counterexamples.
 
 1. **Verified for the native profile.** [Rust std](adr/0179-native-rust-std.md)
    runs the word counter and [JSON log parser](../examples/rust-json/README.md)
@@ -86,10 +114,11 @@ the remaining P2 extensions.
    proves the variant that removes the upper guard and tests for zero
    after the decrement. Reverse the exhaustion edge and require a
    failure. Change `left != 0` to `left != 3` and check the open goal
-   shows the input bound and both call sites. Next, prove guarded scans
-   without enumerating every smaller count. Start at a cutoff of five,
-   where the current finite proof hits Lean’s recursion depth limit,
-   then test one billion.
+   shows the input bound and both call sites. [Guarded induction](adr/0278-guarded-cursor-induction.md)
+   splits on the result of the comparison. The same proof covers a
+   cutoff of seven or one billion. Reject a subtraction of two when
+   only one byte remains. Next, prove progress when `left != 3` selects
+   the byte and when the two return paths take different numbers of steps.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
@@ -236,6 +265,7 @@ the remaining P2 extensions.
 | --- | --- | --- |
 | Verified | [Modules](../src/adr_0067_modules.rs) and [packages](../src/adr_0068_packages.rs) support visibility, re-exports, local dependencies, workspace selection and a path lock. Edits to ordinary path dependencies stay live. | `cargo test --locked --test packages` must reject private construction, cycles, ambiguous membership and stale locks. Build the [relay package](../examples/websocket-relay/alunan.toml) against the WebSocket library. |
 | Verified | [Build](../src/adr_0058_tooling_defaults.rs) checks one target per invocation. It stages the selected binaries and protects source and proof inputs. Each rename commits separately. | Run the package suite, `python3 tests/native-imports.py` and `python3 tests/verification.py`. Fail the second binary's link check and preserve both old executables. Reject output aliases of required inputs. |
+| Partial | The [arm64 macOS distribution](adr/0040-compiler-distribution.md) includes the compiler and committed example files. | Run `scripts/build-macos.sh` and `python3 -B tests/package-macos.py`. Compare extracted grep with system grep in both engines. Run the [remaining installation checks](implementation.md) on a second Mac without developer tools. |
 | Verified | [Core exports](../src/adr_0070_core_by_default.rs) need no host by default. [Bindings](../src/adr_0071_host_environments/bindings.rs) select explicit services. Native code covers the [twelve initial requests](host/contracts.md#operation-list), TCP and workers. | Check missing grants before entry, partial I/O, failed sync and consuming close in [provider fixtures](../tests/library). Run `python3 tests/wasi.py` for exact imports on both WASI versions. |
 | Verified | [Standard library](../src/library) covers byte slices, UTF-8, unsigned decimal formatting, URI, codecs, bounded streams, file copy, clocks and entropy. [WriteError.Closed](../src/adr_0009_recoverable_errors.rs) distinguishes an unavailable descriptor from a broken pipe. | Distinguish a [closed stream](adr/0170-inherited-streams.md) from a broken pipe in [the inherited stream test](../tests/library/inherited.alu). Preserve confirmed counts on a short write followed by failure. Keep the catchall for unknown errors. |
 | Partial | [Ownership](ownership-correctness.md) covers selected views, cleanup and swaps. The [finite model](../src/adr_0014_explicit_cleanup/model.rs) covers two allocations and two independent shared views. | Run `cargo test --locked ownership_model` for [failed growth and swaps](../tests/programs/arena-swap.alu). The compiler and model agree on 54 single-block and 200 two-block view programs. The [loop](../tests/programs/swap-loop.alu) checks fresh views across swaps and release order on exit. [Failed growth](../tests/programs/arena-join.alu) preserves a view across a join and releases both owners to the right arenas. The [physical model](ownership-correctness.md#when-can-growth-release-the-original-allocation) checks a third live allocation, copy before release and both cleanup orders. Run `cargo test --locked --test native_grep arena`. [Two growth attempts](ownership-correctness.md#can-a-new-request-reuse-the-first-address) cover four allocation outcomes and two release orders. Run `cargo test --locked ownership_model_growth` to check a reused address with a fresh request identity. Longer sequences remain open. [Two allocator parameters](adr/0216-record-allocators.md) keep direct owners separate. Run `cargo test --locked record_arenas` for both field orders and both allocation failures. |

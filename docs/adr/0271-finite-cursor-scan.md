@@ -24,6 +24,9 @@ to distinguish the first pull from the loop.
 
 ## Decision
 
+[ADR 0278](0278-guarded-cursor-induction.md) now tries induction first.
+This section describes the finite fallback and its original bound.
+
 The [generator](../../src/adr_0110_verification/obligations/cursor.rs)
 looks for a repeated call to a leaf function that returns a fallible
 optional byte. A branch that compares the receiver field to a literal
@@ -51,7 +54,7 @@ scan returns.
 
 ## Limits and checks
 
-The proof grows with the literal bound. [ADR 0273](0273-cursor-induction.md)
+The finite proof grows with the literal bound. [ADR 0273](0273-cursor-induction.md)
 limits the work spent splitting cases and proves a scan without an upper
 guard by induction. The [test](../../tests/cursor-obligations.py) changes
 the second comparison to `left != 3` and checks that the open goal
