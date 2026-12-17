@@ -1,0 +1,19 @@
+# Run these commands in examples/task-config.
+[tasks.test]
+tool = "alunan"
+args = ["test", "--locked"]
+deps = ["check", "format", "lint"]
+inputs = ["alunan.toml", "alunan.lock", "src", "tests"]
+env = []
+
+[tasks.check]
+tool = "alunan"
+args = ["check", "--locked"]
+
+[tasks.format]
+tool = "alunan"
+args = ["fmt", "--check"]
+
+[tasks.lint]
+tool = "alunan"
+args = ["lint", "--locked"]

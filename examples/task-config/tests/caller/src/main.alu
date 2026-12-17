@@ -1,0 +1,98 @@
+use core::fmt::formatInto;
+use std::io::*;
+use task_config::{ConfigError, Problem, Span, item, task, validate};
+
+fn writeArray(data: Bytes, key: Bytes, span: &Span)
+    -> Result<Unit, ConfigError | WriteFailure> needs Stdout, Stall {
+    if span.end == 0 { return Ok(()); }
+    writeAll(key)?;
+    writeAll(b" = [")?;
+    if span.start >= span.end || span.end > data.len() {
+        return Err(ConfigError.At(span.start, Problem.Syntax));
+    }
+    let mut at = span.start + 1;
+    while at < span.end {
+        let value = item(data, at)?;
+        if value.done { break; }
+        if value.start > value.end || value.end > span.end || value.next <= at {
+            return Err(ConfigError.At(at, Problem.Syntax));
+        }
+        writeAll(b"\"")?;
+        writeAll(&data[value.start..value.end])?;
+        writeAll(b"\",")?;
+        at = value.next;
+    }
+    writeAll(b"]\n")?;
+    Ok(())
+}
+
+fn writeTask(data: Bytes, at: usize)
+    -> Result<usize, ConfigError | WriteFailure> needs Stdout, Stall {
+    let current = task(data, at)?;
+    let { next, name, tool, args, deps, inputs, outputs, env } = move current;
+    if name.start > name.end || name.end > data.len() || tool.start > tool.end || tool.end > data.len() {
+        return Err(ConfigError.At(at, Problem.Syntax));
+    }
+    writeAll(b"[tasks.")?;
+    writeAll(&data[name.start..name.end])?;
+    writeAll(b"]\ntool = \"")?;
+    writeAll(&data[tool.start..tool.end])?;
+    writeAll(b"\"\n")?;
+    writeArray(data, b"args", &args)?;
+    writeArray(data, b"deps", &deps)?;
+    writeArray(data, b"inputs", &inputs)?;
+    writeArray(data, b"outputs", &outputs)?;
+    writeArray(data, b"env", &env)?;
+    Ok(next)
+}
+
+fn inspect(data: Bytes) -> Result<Unit, ConfigError | WriteFailure> needs Stdout, Stall {
+    let count = validate(data)?;
+    let mut at = 0;
+    let mut i = 0;
+    while i < count {
+        at = writeTask(data, at)?;
+        i += 1;
+    }
+    Ok(())
+}
+
+fn main() -> Int needs Stdin, Stdout, Stderr, Stall {
+    let mut buffer = [0u8; 16384];
+    let n = match readToEnd(&mut buffer) {
+        Ok(n) => n,
+        Err(_) => {
+            discard Stderr.line(b"cannot read manifest within 16384 bytes");
+            return 2;
+        },
+    };
+    match inspect(&buffer[0..n]) {
+        Ok(_) => 0,
+        Err(e: ConfigError) => match move e {
+            ConfigError.At(offset, problem) => {
+                let mut digits = [0u8; 20];
+                let message = match move problem {
+                    Problem.Syntax => b"invalid syntax",
+                    Problem.Unsupported => b"unsupported TOML",
+                    Problem.ExpectedString => b"expected a string",
+                    Problem.ExpectedArray => b"expected a string array",
+                    Problem.InvalidUtf8 => b"invalid UTF-8",
+                    Problem.MissingTask => b"missing task",
+                    Problem.MissingTool => b"missing tool",
+                    Problem.UnknownField => b"unknown field",
+                    Problem.DuplicateField => b"duplicate field",
+                    Problem.DuplicateTask => b"duplicate task",
+                    Problem.InvalidEnv => b"expected KEY=value",
+                    Problem.InvalidDependency => b"invalid dependency name",
+                    Problem.InvalidTool => b"invalid tool name",
+                };
+                discard Stderr.write(message);
+                discard Stderr.write(b" at byte ");
+                let Ok(size) = formatInto(offset, &mut digits) else { return 2; };
+                discard Stderr.line(&digits[0..size]);
+                1
+            },
+        },
+        Err(_: WriteFailure) => 2,
+    }
+}

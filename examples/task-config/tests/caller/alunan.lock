@@ -1,0 +1,16 @@
+version = 1
+
+[[package]]
+name = "inspect_tasks"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+task_config = "../.."
+
+[[package]]
+name = "task_config"
+version = "0.1.0"
+source = "../.."
+
+[package.dependencies]

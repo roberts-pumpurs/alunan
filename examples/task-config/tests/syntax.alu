@@ -1,0 +1,98 @@
+use task_config::{ConfigError, Kind, Problem, item, statement};
+
+fn testStatementOffsets() -> Bool {
+    let data = b"# x\r\n\n\t[tasks.A-0_b] # ok\r\n tool = \"x#\xc3\xa9\" # end";
+    let header = match statement(data, 0) { Ok(s) => move s, Err(_) => { return false; }, };
+    if header.kind != Kind.Table || header.start != 7 || header.keyStart != 14 ||
+        header.keyEnd != 19 || header.next != 27 { return false; }
+    let field = match statement(data, header.next) { Ok(s) => move s, Err(_) => { return false; }, };
+    if field.kind != Kind.Scalar || field.start != 28 || field.keyStart != 28 ||
+        field.keyEnd != 32 || field.valueStart != 36 || field.valueEnd != 40 ||
+        field.next != data.len() { return false; }
+    match statement(data, field.next) {
+        Ok(s) => s.kind == Kind.End && s.start == data.len() && s.next == data.len(),
+        Err(_) => false,
+    }
+}
+
+fn testMultilineArray() -> Bool {
+    let data = b"args = [\r\n # x\n \"\", \"a,]\" # y\n , ] # z\n";
+    let field = match statement(data, 0) { Ok(s) => move s, Err(_) => { return false; }, };
+    if field.kind != Kind.Array || field.valueStart != 7 || field.valueEnd != 34 ||
+        field.next != data.len() { return false; }
+    let first = match item(data, 8) { Ok(i) => move i, Err(_) => { return false; }, };
+    if first.done || first.start != 17 || first.end != 17 || first.next != 19 { return false; }
+    let second = match item(data, first.next) { Ok(i) => move i, Err(_) => { return false; }, };
+    if second.done || second.start != 21 || second.end != 24 || second.next != 32 { return false; }
+    match item(data, second.next) {
+        Ok(i) => i.done && i.next == 33,
+        Err(_) => false,
+    }
+}
+
+fn testClosingBracketWithoutComma() -> Bool {
+    let data = b"[\"a\" ]";
+    let last = match item(data, 1) { Ok(i) => move i, Err(_) => { return false; }, };
+    if last.done || last.next != 5 { return false; }
+    match item(data, last.next) {
+        Ok(i) => i.done && i.next == 5,
+        Err(_) => false,
+    }
+}
+
+fn testEmptyArray() -> Bool {
+    match item(b"[# empty\n]", 1) {
+        Ok(i) => i.done && i.next == 9,
+        Err(_) => false,
+    }
+}
+
+fn rejects(data: Bytes, offset: usize, expected: Problem) -> Bool {
+    match statement(data, 0) {
+        Ok(_) => false,
+        Err(ConfigError.At(at, problem)) => {
+            if at != offset { return false; }
+            match move problem {
+                Problem.Syntax => expected == Problem.Syntax,
+                Problem.Unsupported => expected == Problem.Unsupported,
+                Problem.ExpectedString => expected == Problem.ExpectedString,
+                _: Problem => false,
+            }
+        },
+    }
+}
+
+fn testBareNamesOnly() -> Bool {
+    rejects(b"[other.x]", 1, Problem.Unsupported) &&
+        rejects(b"[[tasks.a]]", 1, Problem.Unsupported) &&
+        rejects(b"[tasks.]", 7, Problem.Syntax) &&
+        rejects(b"[tasks.\"x\"]", 7, Problem.Unsupported) &&
+        rejects(b"[tasks.x.y]", 8, Problem.Unsupported) &&
+        rejects(b"x.y=\"z\"", 1, Problem.Unsupported)
+}
+
+fn testInvalidStrings() -> Bool {
+    rejects(b"x=true", 2, Problem.Unsupported) &&
+        rejects(b"x='a'", 2, Problem.Unsupported) &&
+        rejects(b"x=\"a\\n\"", 4, Problem.Unsupported) &&
+        rejects(b"x=\"a\n\"", 4, Problem.Syntax) &&
+        rejects(b"x=\"a\0\"", 4, Problem.Syntax) &&
+        rejects(b"x=\"a", 4, Problem.Syntax)
+}
+
+fn testLineBoundaries() -> Bool {
+    rejects(b"x=\n\"\"", 2, Problem.Syntax) &&
+        rejects(b"x= # missing", 3, Problem.Syntax) &&
+        rejects(b"# bad\x7f", 5, Problem.Syntax) &&
+        rejects(b"[tasks.a]\r", 9, Problem.Syntax) &&
+        rejects(b"tool=\"ok\" extra", 10, Problem.Syntax) &&
+        rejects(b"x=[] y=[]", 5, Problem.Syntax)
+}
+
+fn testInvalidArrays() -> Bool {
+    rejects(b"args=[1]", 6, Problem.ExpectedString) &&
+        rejects(b"args=[\"a\" \"b\"]", 10, Problem.Syntax) &&
+        rejects(b"args=[\"a\",,]", 10, Problem.ExpectedString) &&
+        rejects(b"args=[\"a\",", 10, Problem.Syntax) &&
+        rejects(b"args=[\"a\" #]", 12, Problem.Syntax)
+}

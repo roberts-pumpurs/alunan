@@ -1,0 +1,63 @@
+use core::bytes::equal;
+use std::io::{Stdin, readToEnd};
+use task_config::{Span, item, task, validate};
+
+enum Comparison { Mismatch }
+
+fn compareArray(data: Bytes, span: &Span, key: Bytes, argv: &[Bytes], index: usize)
+    -> Result<usize, Comparison> {
+    if span.end == 0 { return Ok(index); }
+    if span.start >= span.end || span.end > data.len() { return Err(Comparison.Mismatch); }
+    if index >= argv.len() || !equal(key, argv[index]) { return Err(Comparison.Mismatch); }
+    let mut at = span.start + 1;
+    let mut i = index + 1;
+    while at < span.end {
+        let Ok(value) = item(data, at) else { return Err(Comparison.Mismatch); };
+        if value.done { return Ok(i); }
+        if i >= argv.len() || !equal(argv[i], b"=") || value.next <= at { return Err(Comparison.Mismatch); }
+        i += 1;
+        if i >= argv.len() || value.start > value.end || value.end > span.end ||
+            !equal(&data[value.start..value.end], argv[i]) { return Err(Comparison.Mismatch); }
+        i += 1;
+        at = value.next;
+    }
+    Err(Comparison.Mismatch)
+}
+
+struct Step { next: usize, index: usize }
+
+fn compareTask(data: Bytes, at: usize, argv: &[Bytes], index: usize) -> Result<Step, Comparison> {
+    let Ok(current) = task(data, at) else { return Err(Comparison.Mismatch); };
+    let { next, name, tool, args, deps, inputs, outputs, env } = move current;
+    if index >= argv.len() || !equal(argv[index], b"[") { return Err(Comparison.Mismatch); }
+    let label = index + 1;
+    if label >= argv.len() || name.start > name.end || name.end > data.len() ||
+        !equal(&data[name.start..name.end], argv[label]) { return Err(Comparison.Mismatch); }
+    let grant = label + 1;
+    if grant >= argv.len() || tool.start > tool.end || tool.end > data.len() ||
+        !equal(&data[tool.start..tool.end], argv[grant]) { return Err(Comparison.Mismatch); }
+    let mut i = grant + 1;
+    i = compareArray(data, &args, b"args", argv, i)?;
+    i = compareArray(data, &deps, b"deps", argv, i)?;
+    i = compareArray(data, &inputs, b"inputs", argv, i)?;
+    i = compareArray(data, &outputs, b"outputs", argv, i)?;
+    i = compareArray(data, &env, b"env", argv, i)?;
+    Ok(Step { next, index: i })
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stall {
+    let mut buffer = [0u8; 16384];
+    let Ok(n) = readToEnd(&mut buffer) else { return 2; };
+    let data = &buffer[0..n];
+    let Ok(count) = validate(data) else { return 1; };
+    let mut at = 0;
+    let mut index = 1;
+    let mut i = 0;
+    while i < count {
+        let Ok(step) = compareTask(data, at, argv, index) else { return 2; };
+        at = step.next;
+        index = step.index;
+        i += 1;
+    }
+    if index == argv.len() { 0 } else { 2 }
+}
