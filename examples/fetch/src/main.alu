@@ -1,0 +1,152 @@
+use core::bytes::copyBytes;
+use core::fmt::formatInto;
+use document_records::{CsvError, DecodeError, openIssuesCsv};
+use fetch::{Command, Request, RequestError, request};
+use http_codec::{Framing, HeadState, readBody, readHead, resetBody, startBody};
+use std::io::{ReadError, Stderr, Stdout, WriteError, writeAllWhenReady};
+use std::net::{ConnectError, NetClose, NetConnect, NetReceive, NetSend, Resolve, SendFailure, TcpStream, withResolvedConnectionTo};
+
+fn publishIssues(data: Bytes) -> Int needs Stdout, Stderr, Stall, Suspend {
+    let mut title = [0u8; 1024];
+    let mut csv = [0u8; 16384];
+    let size = match openIssuesCsv(data, &mut title, &mut csv) {
+        Ok(n) => n,
+        Err(_: CsvError) => { return fail(b"CSV exceeds 16384 bytes"); },
+        Err(e: DecodeError) => match move e {
+            DecodeError.At(offset, _) => { return failNumber(b"Invalid issues document at byte ", offset); },
+        },
+    };
+    match writeAllWhenReady(&csv[0..size]) {
+        Ok(_) => 0,
+        Err(_) => fail(b"Could not write to stdout"),
+    }
+}
+
+fn receive(request: &Request, stream: &TcpStream, issues: &mut [u8]) -> Int
+    needs NetReceive, Stdout, Stderr, Stall, Suspend {
+    let deadline = match NetReceive.deadline(stream, 5000u32) {
+        Ok(value) => move value,
+        Err(ReadError.Cancelled) => { return fail(b"Fetch cancelled"); },
+        Err(_) => { return fail(b"Could not read response"); },
+    };
+    let mut buffer = [0u8; 4096];
+    let mut scratch = [0u8; 16384];
+    let mut used = 0;
+    let mut readingHead = true;
+    let mut body = startBody(Framing.Empty, 0);
+    let mut size = 0;
+    loop {
+        let n = match NetReceive.readBefore(stream, &deadline, &mut buffer) {
+            Ok(count) => count,
+            Err(ReadError.Cancelled) => { return fail(b"Fetch cancelled"); },
+            Err(ReadError.TimedOut) => { return fail(b"Response timed out"); },
+            Err(_) => { return fail(b"Could not read response"); },
+        };
+        let mut at = 0;
+        while at <= n {
+            if n > buffer.len() { return fail(b"Could not read response"); }
+            let mut next = at;
+            if readingHead {
+                let Ok(head) = readHead(request.method(), &mut scratch, used, &buffer[at..n], n == 0) else {
+                    return fail(b"Invalid or incomplete HTTP response head");
+                };
+                if head.consumed > n - at || used > scratch.len() || head.consumed > scratch.len() - used {
+                    return fail(b"Invalid or incomplete HTTP response head");
+                }
+                next += head.consumed;
+                used += head.consumed;
+                if head.state == HeadState.Interim { used = 0; }
+                if head.state == HeadState.Final {
+                    if head.status != 200 && (head.status != 204 || request.command == Command.IssuesCsv) {
+                        return failNumber(b"Unexpected HTTP status ", head.status);
+                    }
+                    resetBody(&mut body, head.framing, head.length);
+                    readingHead = false;
+                }
+            }
+            if !readingHead {
+                if next > n { return fail(b"Invalid or incomplete HTTP response body"); }
+                let input = &buffer[next..n];
+                let Ok(step) = readBody(&mut body, &mut scratch, input, n == 0) else {
+                    return fail(b"Invalid or incomplete HTTP response body");
+                };
+                if step.start > step.end || step.end > step.consumed || step.consumed > input.len() {
+                    return fail(b"Invalid or incomplete HTTP response body");
+                }
+                let data = &input[step.start..step.end];
+                if request.command == Command.IssuesCsv {
+                    if size > issues.len() || data.len() > issues.len() - size { return fail(b"Issues body exceeds 16384 bytes"); }
+                    copyBytes(data, &mut issues[size..issues.len()]);
+                    size += data.len();
+                } else {
+                    let Ok(_written) = writeAllWhenReady(data) else { return fail(b"Could not write to stdout"); };
+                }
+                if step.done {
+                    if request.command != Command.IssuesCsv { return 0; }
+                    if size > issues.len() { return fail(b"Issues body exceeds 16384 bytes"); }
+                    return publishIssues(&issues[0..size]);
+                }
+                next += step.consumed;
+            }
+            if next == n { break; }
+            if next <= at { return fail(b"Invalid or incomplete HTTP response body"); }
+            at = next;
+        }
+        if n == 0 { return fail(b"Invalid or incomplete HTTP response body"); }
+    }
+}
+
+fn connected(request: &Request, stream: &TcpStream) -> Int
+    needs NetSend, NetReceive, Stdout, Stderr, Stall, Suspend {
+    match request.send(stream) {
+        Ok(_) => {},
+        Err(SendFailure.Write(_, cause)) => match move cause {
+            WriteError.Cancelled => { return fail(b"Fetch cancelled"); },
+            WriteError.TimedOut => { return fail(b"Request write timed out"); },
+            _: WriteError => { return fail(b"Could not send request"); },
+        },
+        Err(_) => { return fail(b"Could not send request"); },
+    };
+    if request.command == Command.IssuesCsv {
+        let mut issues = [0u8; 16384];
+        return receive(request, stream, &mut issues);
+    }
+    let mut empty = [0u8; 0];
+    receive(request, stream, &mut empty)
+}
+
+fn fail(message: Bytes) -> Int needs Stderr {
+    discard Stderr.line(message);
+    1
+}
+
+fn failNumber(message: Bytes, value: usize) -> Int needs Stderr {
+    let mut digits = [0u8; 20];
+    let Ok(n) = formatInto(value, &mut digits) else { return fail(message); };
+    discard Stderr.write(message);
+    fail(&digits[0..n])
+}
+
+fn main(argv: &[Bytes]) -> Int
+    needs Resolve, NetConnect, NetClose, NetSend, NetReceive, Stdout, Stderr, Stall, Suspend {
+    let usage = b"Usage: fetch GET|HEAD|issues-csv HOST:PORT PATH";
+    if argv.len() != 4 { return fail(usage); }
+    let authority = argv[2];
+    let req = match request(argv[1], authority, argv[3]) {
+        Ok(value) => move value,
+        Err(RequestError.Command) => { return fail(usage); },
+        Err(RequestError.Host) => { return fail(b"Expected a DNS name and port in HOST:PORT"); },
+        Err(RequestError.Path) => { return fail(b"Invalid HTTP request path"); },
+    };
+    match withResolvedConnectionTo(authority, bind(connected, &req)) {
+        Ok(outcome) => outcome,
+        Err(FinishError.Work(cause)) => match move cause {
+            ConnectError.Cancelled => fail(b"Connection cancelled"),
+            ConnectError.TimedOut => fail(b"Connection timed out"),
+            ConnectError.AddressDenied => fail(b"Requested host or resolved address denied"),
+            _: ConnectError => fail(b"Could not resolve or connect to host"),
+        },
+        Err(FinishError.Cleanup(_, _)) => fail(b"TCP close failed"),
+        Err(FinishError.Both(_, _)) => fail(b"TCP setup and close failed"),
+    }
+}

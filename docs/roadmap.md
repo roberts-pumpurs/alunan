@@ -138,13 +138,15 @@ launches, filesystem observations and reuse of earlier results.
 
 The [HTTP response decoder](adr/0500-http-response-framing.md) accepts
 one-byte reads and keeps the unused suffix for a pipelined response.
-Its [caller](../examples/http-codec/tests/caller/src/main.alu) streams
-payload bytes from stdin. The [issue exporter](adr/0510-document-records.md)
-checks a complete JSON array before writing CSV for open issues.
+The [fetch command](../examples/fetch/README.md) checks the
+[requested name and port](adr/0502-tcp-authority.md) before DNS lookup.
+The resolved address needs a separate connection grant. [GET](adr/0501-fetch.md)
+streams bytes as they arrive. The [issue exporter](adr/0510-document-records.md)
+waits for complete framing and valid JSON before writing CSV.
 
-The next step is a live client. Use [separate lookup and connection
-grants](adr/0150-resolved-tcp.md), check redirect destinations before
-sending another request and test cancellation with an independent peer.
+Local peers on macOS and Linux verified deadlines, cancellation and
+backpressure. The client closes after one request and rejects redirects.
+Uploads, reuse and following an authorized redirect remain open.
 
 The [TLS probe](adr/0520-rust-tls-client.md) stops before compilation.
 Both rustls 0.23.46 and ring 0.17.14 require build scripts that the Rust

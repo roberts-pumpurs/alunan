@@ -1446,6 +1446,24 @@ fn resolved_connections_filter_addresses_and_retry_only_before_delivery() {
 }
 
 #[test]
+fn resolved_connection_to_checks_authority_before_the_bound_visitor() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    write(path, "caller.alu", include_str!("library/authority.alu"));
+    ok(path, &["build", "caller.alu", "-o", "caller"]);
+    let status = Command::new("python3")
+        .arg("tests/library/authority.py")
+        .arg(path.join("caller"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
+    let report = String::from_utf8(ok(path, &["explain", "--host", "caller.alu"]).stdout).unwrap();
+    assert!(report.contains("binding Resolve.matches  ALUNAN_RESOLVE=hostname:port"));
+    assert!(report.contains("binding Resolve.lookup  ALUNAN_RESOLVE=hostname:port"));
+    assert!(report.contains("outbound TCP slots per thread 1"));
+}
+
+#[test]
 fn resolution_requires_authority_and_cannot_block_a_serving_worker() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
@@ -1460,10 +1478,21 @@ fn connection(stream: &TcpStream) -> Unit needs Resolve, NetConnect, NetClose, S
 }
 fn main() -> Int needs Resolve, NetAccept, NetConnect, NetClose, Stall, Suspend { serve(connection) }
 "#;
+    let checked = source
+        .replace("withResolvedConnection", "withResolvedConnectionTo")
+        .replace("To(visit)", r#"To(b"echo.test:81", visit)"#);
     for (program, reason) in [
         (
             source.to_owned(),
             "cannot block its worker on name resolution",
+        ),
+        (
+            checked.clone(),
+            "cannot block its worker on name resolution",
+        ),
+        (
+            checked.replace("needs Resolve,", "needs"),
+            "requires Resolve",
         ),
         (
             source.replace("needs Resolve,", "needs"),
@@ -1473,6 +1502,13 @@ fn main() -> Int needs Resolve, NetAccept, NetConnect, NetClose, Stall, Suspend 
             source.replace(
                 "discard withResolvedConnection(visit)",
                 "discard Resolve.lookup()",
+            ),
+            "name resolution requires withResolvedConnection",
+        ),
+        (
+            source.replace(
+                "withResolvedConnection(visit)",
+                r#"Resolve.matches(b"echo.test:81")"#,
             ),
             "name resolution requires withResolvedConnection",
         ),

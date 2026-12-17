@@ -196,6 +196,15 @@ The host tries only matching endpoints, in resolver order, and calls
 the visitor at most once. A numeric call always selects the first
 endpoint. Lookup can block, so a serve callback must use numeric TCP.
 
+When the caller supplies the destination, use
+[withResolvedConnectionTo](../adr/0502-tcp-authority.md). Pass the
+authority as the first argument and the visitor as the second, for
+example `withResolvedConnectionTo(authority, bind(connected, authority))`.
+Use the exact case of the granted ASCII name and an explicit port
+without leading zeros, as in `b"localhost:8080"`. A mismatch returns
+`FinishError.Work(ConnectError.AddressDenied)` before lookup. A match
+still requires a permitted numeric endpoint.
+
 To bound a sequence of reads, call `NetReceive.deadline(stream, 10000u32)`
 once. On success, pass the returned [ReadDeadline](../adr/0151-tcp-read-deadlines.md)
 by shared loan to `NetReceive.readBefore(stream, &deadline, &mut dest)`.

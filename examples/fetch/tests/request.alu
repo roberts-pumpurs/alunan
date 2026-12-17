@@ -1,0 +1,69 @@
+use fetch::{Command, RequestError, request};
+use http_codec::Method;
+
+fn testCommandsSelectMethodAndOutput() -> Bool {
+    let Ok(get) = request(b"GET", b"localhost:8080", b"/") else { return false; };
+    let Ok(head) = request(b"HEAD", b"3-a.Example:1", b"/a%2fb?x=%AF&y=/?:@") else { return false; };
+    let Ok(csv) = request(b"issues-csv", b"localhost:65535", b"/issues") else { return false; };
+    get.command == Command.Get && get.method() == Method.Get &&
+        head.command == Command.Head && head.method() == Method.Head &&
+        csv.command == Command.IssuesCsv && csv.method() == Method.Get
+}
+
+fn badCommand(command: Bytes) -> Bool {
+    match request(command, b"localhost:8080", b"/") {
+        Err(RequestError.Command) => true,
+        Ok(_) => false, Err(_) => false,
+    }
+}
+
+fn testOnlyExactCommands() -> Bool {
+    badCommand(b"POST") && badCommand(b"get") && badCommand(b"GET /") && badCommand(b"HEAD\r\n")
+}
+
+fn badHost(host: Bytes) -> Bool {
+    match request(b"GET", host, b"/") {
+        Err(RequestError.Host) => true,
+        Ok(_) => false, Err(_) => false,
+    }
+}
+
+fn testDnsLabelsAndPort() -> Bool {
+    badHost(b":80") && badHost(b".example:80") && badHost(b"example.:80") && badHost(b"a..b:80") &&
+        badHost(b"-name:80") && badHost(b"a-.b:80") && badHost(b"a.-b:80") && badHost(b"a.b-:80") &&
+        badHost(b"127.0.0.1:80") && badHost(b"[::1]:80") && badHost(b"a.2b:80") && badHost(b"0x7f000001:80") &&
+        badHost(b"a_b:80") && badHost(b"user@host:80") && badHost(b"http://host:80") && badHost(b"x\r\nX: y") &&
+        badHost(b"localhost") && badHost(b"localhost:080") && badHost(b"host:") && badHost(b"host:0") && badHost(b"host:65536") &&
+        badHost(b"host:+1") && badHost(b"host:1:2")
+}
+
+fn testDnsLengthLimitsExcludePort() -> Bool {
+    let mut name = [b'a'; 257];
+    name[63] = b'.';
+    name[127] = b'.';
+    name[191] = b'.';
+    name[254] = b':';
+    name[255] = b'8';
+    name[256] = b'0';
+    let Ok(_max) = request(b"GET", &name[1..257], b"/") else { return false; };
+    let mut label = [b'a'; 67];
+    label[64] = b':';
+    label[65] = b'8';
+    label[66] = b'0';
+    let Ok(_label) = request(b"GET", &label[1..67], b"/") else { return false; };
+    badHost(&name[0..257]) && badHost(&label[0..67])
+}
+
+fn badPath(path: Bytes) -> Bool {
+    match request(b"GET", b"localhost:8080", path) {
+        Err(RequestError.Path) => true,
+        Ok(_) => false, Err(_) => false,
+    }
+}
+
+fn testOriginFormOnly() -> Bool {
+    badPath(b"") && badPath(b"*") && badPath(b"relative") && badPath(b"https://example.org/") &&
+        badPath(b"//example.org") && badPath(b"/#fragment") && badPath(b"/a b") && badPath(b"/\\host") &&
+        badPath(b"/\xff") && badPath(b"/\x00") && badPath(b"/\r\nHost: other") &&
+        badPath(b"/%") && badPath(b"/a%0") && badPath(b"/?q=%G0")
+}

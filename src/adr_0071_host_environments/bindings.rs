@@ -52,6 +52,7 @@ const NATIVE: &[Binding] = bindings! {
     Threads.stopping => Threads_stopping in "adr_0071_host_environments/native.c", "shutdown flag";
     NetAccept.next => serve_connections in "adr_0071_host_environments/network.c", "ALUNAN_LISTEN=IPv4:port or [IPv6]:port";
     Resolve.lookup => with_resolved_connection in "adr_0071_host_environments/network.c", "ALUNAN_RESOLVE=hostname:port, up to 8 numeric ALUNAN_CONNECT grants";
+    Resolve.matches => Resolve_matches in "adr_0071_host_environments/network.c", "ALUNAN_RESOLVE=hostname:port";
     NetConnect.open => with_connection in "adr_0071_host_environments/network.c", "ALUNAN_CONNECT=IPv4:port or [IPv6]:port";
     NetClose.close => close_stream in "adr_0071_host_environments/network.c", "scoped TcpStream owner";
     NetReceive.read => NetReceive_read in "adr_0071_host_environments/network.c", "scoped TcpStream loan";

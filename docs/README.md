@@ -357,6 +357,8 @@ driver and interrupt APIs to the rules they depend on.
 | [0414. Convert a bounded usize to Int](adr/0414-checked-int-conversion.md) | Implemented for target-sized integers | Find the input bound that justifies converting a child status. |
 | [0415. Index task names and dependencies before preview](adr/0415-task-index.md) | Implemented for preview | Compare lookup costs and trace a cycle to the original dependency. |
 | [0500. Stop at the end of one HTTP/1.1 response](adr/0500-http-response-framing.md) | Implemented for streamed response bytes | Locate the first byte of the next response and the end of the current payload. |
+| [0501. Stream HTTP bytes and validate issues before writing CSV](adr/0501-fetch.md) | Implemented for native HTTP | Trace a partial chunk to stdout and see when the first CSV row is safe to write. |
+| [0502. Check the requested authority before DNS lookup](adr/0502-tcp-authority.md) | Implemented for native TCP | Trace a mismatched request name to a denial before lookup. |
 | [0510. Decode one issue at a time into caller storage](adr/0510-document-records.md) | Implemented for issue arrays | Trace a malformed record to its byte offset and check whether any output escaped. |
 | [0520. Keep TCP in Alunan and use Rust for TLS records](adr/0520-rust-tls-client.md) | Proposed | Find which build inputs block HTTPS and what the client must verify before sending a request. |
 

@@ -168,6 +168,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0147. Open an outbound socket inside a connection task](0147-outbound-task-streams.md)
 * [0149. Bind each native TCP grant to one address family](0149-numeric-tcp-grants.md)
 * [0150. Grant name lookup separately from TCP access](0150-resolved-tcp.md)
+* [0502. Check the requested authority before DNS lookup](0502-tcp-authority.md)
 * [0151. Share a read deadline across a TCP exchange](0151-tcp-read-deadlines.md)
 * [0172. Stop a TCP read at the first delimiter](0172-delimited-reads.md)
 * [0173. Supervise one child until it exits](0173-supervised-child.md)
@@ -223,6 +224,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0413. Reuse a task after verifying its inputs and outputs](0413-incremental-tasks.md)
 * [0415. Index task names and dependencies before preview](0415-task-index.md)
 * [0500. Stop at the end of one HTTP/1.1 response](0500-http-response-framing.md)
+* [0501. Stream HTTP bytes and validate issues before writing CSV](0501-fetch.md)
 * [0510. Decode one issue at a time into caller storage](0510-document-records.md)
 * [0520. Keep TCP in Alunan and use Rust for TLS records](0520-rust-tls-client.md)
 

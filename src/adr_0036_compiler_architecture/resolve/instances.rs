@@ -287,10 +287,10 @@ fn visitor_result(
     names: &HashMap<String, usize>,
     site: &Site<'_>,
 ) -> Result<Ty> {
-    let [arg] = site.args else {
+    let [.., arg] = site.args else {
         return Err(Error::new(
             site.span.clone(),
-            "expected one connection callback",
+            "expected a connection callback",
         ));
     };
     let (name, _) = callback_input(arg)?;
@@ -329,6 +329,7 @@ fn instantiate_visitor(
     let parameter = parameter.name.clone();
     header.generics.remove(0);
     let [
+        ..,
         crate::syntax::Parameter::Callback {
             result: Some(value),
             ..

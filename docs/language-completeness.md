@@ -210,6 +210,8 @@ subset leaves the rest of a proposal open.
 | 0414 | [Checked conversion](adr/0414-checked-int-conversion.md) proves `usize` fits `Int` for the selected target. A single guard preserves every child exit code. | Only `usize` to `Int`. Lean export rejects the conversion. |
 | 0415 | [Indexed preview](adr/0415-task-index.md) resolves names once and keeps the original dependency offsets in typed sequences. | Up to 256 tasks. Execution still uses the callback scheduler. |
 | 0500 | [HTTP response framing](adr/0500-http-response-framing.md) separates headers, payload and unused input. Both engines handle one-byte reads, chunk boundaries and pipelined replies. | GET and HEAD over HTTP/1.1. The caller sets head and line limits, manages transport and decides whether to follow a redirect. |
+| 0501 | [Fetch](adr/0501-fetch.md) streams HTTP bytes and waits for a complete validated document before publishing CSV. | Plain HTTP, one request per connection. CSV input and output each have a 16,384-byte limit. |
+| 0502 | [Named TCP connections](adr/0502-tcp-authority.md) check the caller’s host and port against the lookup grant before DNS. Numeric endpoints need separate grants. | The caller must send the checked Host value. DNS and TCP alone cannot authenticate a peer. |
 | 0510 | [Issue records](adr/0510-document-records.md) decode JSON strings and write CSV rows for open issues. The caller publishes output only after checking the whole array. | A fixed schema and caller-owned buffers. The caller needs a complete body before decoding. |
 | 0520 | The [Rust TLS probe](adr/0520-rust-tls-client.md) reproduces the build refusal for both rustls and ring. | No authenticated transport. The selected graphs require build scripts. |
 

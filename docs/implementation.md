@@ -119,12 +119,13 @@ first caller. Each step below can fail independently.
       HTTP implementation. Deliver partial chunks before the next read.
 - [x] [Select and export issue records](adr/0510-document-records.md).
       Compare JSON and CSV bytes and reject malformed input before output.
-- [ ] Fetch a document from a named peer. Verify request bytes, separate
-      grants, denied destinations, deadlines, cancellation and close.
-- [ ] Pass a complete decoded body to the exporter. Keep stdout empty
+- [x] [Fetch a document](adr/0501-fetch.md) from a
+      [named peer](adr/0502-tcp-authority.md). Verify request bytes,
+      separate grants, denied destinations, deadlines, cancellation and close.
+- [x] Pass a complete decoded body to the exporter. Keep stdout empty
       on truncation or a malformed record.
-- [ ] Check redirects, uploads and connection reuse with independent
-      peers. Measure peak memory under a slow consumer.
+- [x] [Measure peak memory](adr/0501-fetch.md#slow-consumer) under a slow consumer.
+- [ ] Check redirects, uploads and connection reuse with independent peers.
 - [x] [Reproduce the Rust TLS build refusal](adr/0520-rust-tls-client.md)
       with the locked client and provider graphs separately.
 - [ ] Check HTTPS identity with an explicit trust root. Reject a wrong

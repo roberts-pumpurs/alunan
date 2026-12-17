@@ -1,0 +1,24 @@
+version = 1
+
+[[package]]
+name = "fetch"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+document_records = "../document-records"
+http_codec = "../http-codec"
+
+[[package]]
+name = "document_records"
+version = "0.1.0"
+source = "../document-records"
+
+[package.dependencies]
+
+[[package]]
+name = "http_codec"
+version = "0.1.0"
+source = "../http-codec"
+
+[package.dependencies]

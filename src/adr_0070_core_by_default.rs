@@ -156,6 +156,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "serve",
             "withConnection",
             "withResolvedConnection",
+            "withResolvedConnectionTo",
             "Resolve",
             "ConnectError",
             "SocketCloseError",
@@ -363,6 +364,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
             | "serve"
             | "withConnection"
             | "withResolvedConnection"
+            | "withResolvedConnectionTo"
             | "withLine"
             | "appendGrowing" => Space::Value,
             _ => Space::Type,
@@ -374,6 +376,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::net", "serve") => crate::host::SERVE.into(),
                 ("std::net", "withConnection") => crate::host::CONNECT.into(),
                 ("std::net", "withResolvedConnection") => crate::host::RESOLVED_CONNECT.into(),
+                ("std::net", "withResolvedConnectionTo") => crate::host::RESOLVED_CONNECT_TO.into(),
                 ("std::wasi", "exchangeLoopback") => crate::host::EXCHANGE_LOOPBACK.into(),
                 ("std::wasi", "readPreopened") => crate::host::READ_PREOPENED.into(),
                 ("std::fs::transfer", "readTransferred") => crate::host::READ_TRANSFERRED.into(),

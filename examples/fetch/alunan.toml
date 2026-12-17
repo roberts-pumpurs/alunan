@@ -1,0 +1,7 @@
+[package]
+name = "fetch"
+version = "0.1.0"
+
+[dependencies]
+document_records = { path = "../document-records" }
+http_codec = { path = "../http-codec" }
