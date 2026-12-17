@@ -1,16 +1,7 @@
   cases inside : Nat.ble _ _ <;> cbv
   case' true =>
     rw [Nat.ble_eq] at inside
-    apply resume {compare}
-    cbv
-    iterate 2
-      first
-      | rw [byteAt?]
-      | rw [ite_eq_left (by simp only [Nat.add_eq]; omega)]
-        cbv
-        rw [byteAt?]
-      rw [List.getElem?_eq_getElem (by (try simp only [Nat.add_eq]); omega)]
-      cbv
+{compare}
     cases equal : Nat.beq _ _ <;> cbv
     case true =>
 {next_byte}

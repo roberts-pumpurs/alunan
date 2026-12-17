@@ -292,6 +292,66 @@ fn sum_induction(
     ))
 }
 
+// Check arithmetic and reads in execution order before using the block's exit.
+fn window_block(block: &Block) -> String {
+    let mut proof = format!("apply resume {}\ncbv\n", block.instructions.len() + 1);
+    for inst in &block.instructions {
+        match inst.op {
+            Op::Binary(Binary::Add | Binary::Sub, ..) => {
+                proof.push_str(include_str!("update.lean"))
+            }
+            Op::Index(..) => proof.push_str(include_str!("window_read.lean")),
+            _ => {}
+        }
+    }
+    proof
+}
+
+fn window_update(
+    body: &Body,
+    mut id: BlockId,
+    inner: BlockId,
+    exit: &ExitProof,
+    decisions: &mut BTreeSet<BlockId>,
+) -> Option<String> {
+    let mut proof = String::new();
+    let mut path = BTreeSet::new();
+    while id != inner {
+        if !path.insert(id) {
+            return None;
+        }
+        let block = &body.blocks[id];
+        match block.exit {
+            Exit::Return(_) => {
+                proof.push_str(&exit.after(block.instructions.len() + 1));
+                return Some(proof);
+            }
+            Exit::Jump(next) => {
+                proof.push_str(&window_block(block));
+                id = next;
+            }
+            Exit::Branch { .. } => {
+                // Both arms can share a straight-line tail. Stop before
+                // expanding a cycle or duplicating another decision tree.
+                if !decisions.insert(id) {
+                    return None;
+                }
+                let (decision, yes, no) = comparison(block)?;
+                proof.push_str(&window_block(block));
+                proof.push_str(&decision);
+                for (outcome, target) in [("true", yes), ("false", no)] {
+                    let arm = window_update(body, target, inner, exit, decisions)?;
+                    writeln!(proof, "case {outcome} =>\n{}", indent(&arm)).unwrap();
+                }
+                return Some(proof);
+            }
+            _ => return None,
+        }
+    }
+    proof.push_str(&format!(include_str!("progress.lean"), depth = 1));
+    Some(proof)
+}
+
 fn window_induction(
     call: &Invocation,
     body: &Body,
@@ -313,12 +373,12 @@ fn window_induction(
         if last.dest != test {
             return None;
         }
-        // Select the right operand of the requested comparison. Lean
+        // Order the operands for the requested comparison. Lean
         // executes the operands in their original order.
         if cmp == op {
-            Some((yes, no, rhs))
+            Some((yes, no, lhs, rhs))
         } else if cmp == reverse(op) {
-            Some((yes, no, lhs))
+            Some((yes, no, rhs, lhs))
         } else {
             None
         }
@@ -326,14 +386,15 @@ fn window_induction(
     let Exit::Jump(outer) = blocks[start].exit else {
         return None;
     };
-    let (reset, exhausted, _) = branch(outer, Binary::Le)?;
+    let (reset, exhausted, offset, _) = branch(outer, Binary::Le)?;
     let Exit::Jump(inner) = blocks[reset].exit else {
         return None;
     };
-    let (compare, check, length) = branch(inner, Binary::Lt)?;
-    let (next_byte, mismatch, _) = branch(compare, Binary::Eq)?;
-    let (hit, next_window, _) = branch(check, Binary::Eq)?;
+    let (compare, check, counter, length) = branch(inner, Binary::Lt)?;
+    let (next_byte, mismatch, _, _) = branch(compare, Binary::Eq)?;
+    let (hit, next_window, _, _) = branch(check, Binary::Eq)?;
     if check != mismatch
+        || blocks[next_window].exit != Exit::Jump(outer)
         || ![exhausted, hit]
             .iter()
             .all(|&id| matches!(blocks[id].exit, Exit::Return(_)))
@@ -341,26 +402,21 @@ fn window_induction(
         return None;
     }
 
-    let counter = |step: BlockId, header| {
-        if blocks[step].exit != Exit::Jump(header) {
-            return None;
-        }
-        let update = blocks[step].instructions.last()?;
-        let Op::Binary(Binary::Add, x, _) = update.op else {
-            return None;
-        };
-        (x == update.dest && body.locals[x].0 == Ty::Usize).then_some(layout.slots[x])
-    };
-    let offset = counter(next_window, outer)?;
-    let index = counter(next_byte, inner)?;
-    let Op::Len(input) = blocks[inner]
-        .instructions
-        .iter()
-        .find(|i| i.dest == length)?
-        .op
-    else {
+    // Read both counters from their guards. An update can have
+    // different increments on different paths, or return without one.
+    let operand =
+        |header: BlockId, local| blocks[header].instructions.iter().find(|i| i.dest == local);
+    let Op::Copy(offset) = operand(outer, offset)?.op else {
         return None;
     };
+    let Op::Copy(index) = operand(inner, counter)?.op else {
+        return None;
+    };
+    let Op::Len(input) = operand(inner, length)?.op else {
+        return None;
+    };
+    let offset = layout.slots[offset];
+    let index = layout.slots[index];
     let bytes = call.params.get(layout.slots[input])?;
 
     // Each header keeps only the inputs and active counters. Lean checks
@@ -406,20 +462,17 @@ fn window_induction(
             head = steps(header),
         )
     };
-    let advance = |depth, block| {
-        indent(&indent(&format!(
-            include_str!("advance.lean"),
-            steps = steps(block),
-            update = include_str!("update.lean"),
-            depth = depth,
-        )))
-    };
+    // A break reaches the full-match test, outside the update.
+    let mut decisions = BTreeSet::from([check]);
+    let update = window_update(body, next_byte, inner, exit, &mut decisions)?;
+    let advance =
+        window_block(&blocks[next_window]) + &format!(include_str!("progress.lean"), depth = 0);
     let scan = format!(
         include_str!("window_bytes.lean"),
-        compare = steps(compare),
+        compare = indent(&window_block(&blocks[compare])),
         check = steps(check),
-        next_byte = advance(1, next_byte),
-        next_window = advance(0, next_window),
+        next_byte = indent(&indent(&update)),
+        next_window = indent(&indent(&advance)),
         hit = indent(&indent(&exit.after(steps(hit)))),
     );
     let guard = format!(
@@ -706,7 +759,7 @@ fn induction(
             } else {
                 include_str!("update.lean")
             },
-            depth = depth
+            progress = format!(include_str!("progress.lean"), depth = depth)
         )
     };
     let last = levels.iter().rfind(|l| l.parent.is_none())?;
