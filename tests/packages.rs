@@ -66,6 +66,46 @@ fn setup() -> tempfile::TempDir {
     tmp
 }
 #[test]
+fn workspace_build_rejects_two_binaries_sharing_a_destination() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(dir, "shared/src/bin/app.alu", "fn main() -> Unit {}");
+    let target = dir.join("target").join(env!("ALUNAN_TARGET"));
+    write(&target, "app/app", "last good build");
+    std::os::unix::fs::symlink("app", target.join("shared")).unwrap();
+    err(dir, &["build", "--workspace"], "duplicate build output");
+    assert_eq!(
+        fs::read(target.join("app/app")).unwrap(),
+        b"last good build"
+    );
+    assert_eq!(fs::read_dir(target.join("app")).unwrap().count(), 1);
+}
+
+#[test]
+fn package_build_preserves_manifests_lock_and_unselected_roots() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(dir, "app/src/bin/other.alu", "fn main() -> Unit {}");
+    ok(dir, &["check"]);
+    fs::hard_link(dir.join("app/alunan.toml"), dir.join("alias")).unwrap();
+    for path in [
+        "alunan.toml",
+        "alunan.lock",
+        "alias",
+        "shared/alunan.toml",
+        "app/src/bin/other.alu",
+    ] {
+        let before = fs::read(dir.join(path)).unwrap();
+        err(
+            dir,
+            &["build", "--locked", "-p", "app", "--bin", "app", "-o", path],
+            "cannot replace",
+        );
+        assert_eq!(fs::read(dir.join(path)).unwrap(), before);
+    }
+}
+
+#[test]
 fn packages_follow_reexports_private_fields_and_edited_dependencies() {
     let tmp = setup();
     let dir = tmp.path();

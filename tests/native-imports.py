@@ -98,7 +98,30 @@ fn main() -> Int needs NetConnect, NetClose, Stall, Suspend {
         'discard NetSend.write(stream, b"x");',
     )
     reject(write_deadline, write, b"unexpected native import send")
-    print(target, "unexpected stdout, fsync, resolver, recv and send imports rejected, previous executable preserved")
+
+    # The substitute can send. Only the first binary accepts that import.
+    package = tools / "peers"
+    bins = package / "src/bin"
+    bins.mkdir(parents=True)
+    (package / "alunan.toml").write_text("[package]\nname='peers'\nversion='1.0.0'\n")
+    (bins / "client.alu").write_text(write_deadline)
+    (bins / "server.alu").write_text(write_deadline)
+    build = [alu, "build", "--target", target]
+    subprocess.run(build, cwd=package, check=True)
+    dest = package / "target" / target / "peers"
+    outputs = [dest / "client", dest / "server"]
+    originals = {path: path.read_bytes() for path in outputs}
+    (bins / "client.alu").write_text(write)
+    result = subprocess.run(
+        [*build, "--locked"], cwd=package, env=env, capture_output=True, timeout=30
+    )
+    assert result.returncode == 2 and b"unexpected native import send" in result.stderr, result
+    assert {path: path.read_bytes() for path in dest.iterdir()} == originals, result.stderr
+    assert b"built " not in result.stderr, result.stderr
+    (bins / "server.alu").write_text(write)
+    subprocess.run([*build, "--locked"], cwd=package, env=env, check=True)
+    assert all(path.read_bytes() == replacement.read_bytes() for path in outputs)
+    print(target, "unexpected imports rejected, previous executables preserved")
 
 
 with tempfile.TemporaryDirectory() as work:

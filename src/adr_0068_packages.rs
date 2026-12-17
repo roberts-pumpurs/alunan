@@ -426,6 +426,15 @@ impl Graph {
             lockfile: content,
         })
     }
+    pub fn inputs(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        [self.root.join("alunan.toml"), self.root.join("alunan.lock")]
+            .into_iter()
+            .chain(self.nodes.iter().flat_map(|(dir, node)| {
+                std::iter::once(dir.join("alunan.toml"))
+                    .chain(node.lib.iter().chain(node.bins.values()).cloned())
+            }))
+    }
+
     pub fn select(
         &self,
         workspace: bool,

@@ -58,6 +58,7 @@ subset leaves the rest of a proposal open.
 | 0089, 0116, 0151 | An [absolute read deadline](adr/0151-tcp-read-deadlines.md) bounds the WebSocket request and response headers. Poll uses the nearest deadline across connection tasks. | Millisecond clock resolution. Completion can run late. An upgraded connection may remain idle. |
 | 0045, 0064, 0152 | The compiler follows [checked reads through helpers](adr/0152-stream-helpers.md). The WebSocket client and relay share a [three-second close deadline](adr/0151-tcp-read-deadlines.md#reading-frames) across all remaining frame reads. | A service request can return zero. The close deadline bounds reads. Writes have their own timeout. |
 | 0089, 0116, 0153 | A [write deadline](adr/0153-tcp-write-deadlines.md) covers each HTTP request, HTTP response or WebSocket frame. A partial echo ends at the confirmed prefix. | The provider limits new attempts. A send already in progress can finish later. |
+| 0068, 0069, 0154 | [Package builds](adr/0154-package-build-outputs.md) verify every selected binary before replacing any executable. | Each rename is atomic. An interruption between renames can leave a partial installation. |
 
 ### What changed after writing the WebSocket pair
 
@@ -151,7 +152,9 @@ Run `python3 tests/native-imports.py` with Zig on PATH for both Linux
 targets. On arm64 macOS it also uses Xcode's command line tools. The
 [test](../tests/native-imports.py) substitutes executables that write
 to stdout, sync a file, resolve a host name, receive socket data or send it.
-It checks that the original file survives.
+It checks that the original file survives. In a two-binary package it
+also rejects an unexpected server import after the client passes.
+Both installed files must retain their original bytes.
 
 | Target | Evidence |
 | --- | --- |

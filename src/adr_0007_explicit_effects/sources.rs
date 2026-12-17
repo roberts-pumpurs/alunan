@@ -261,18 +261,6 @@ impl Sources {
         })
     }
 
-    pub fn contains(&self, output: &Path) -> bool {
-        use std::os::unix::fs::MetadataExt;
-        // A hard link can name the same output even when its path differs.
-        let Ok(dest) = fs::metadata(output) else {
-            return false;
-        };
-        self.files.iter().any(|file| {
-            fs::metadata(&file.path)
-                .is_ok_and(|source| (dest.dev(), dest.ino()) == (source.dev(), source.ino()))
-        })
-    }
-
     fn import(&mut self, from: usize, path: &str, site: Span) -> Result<usize> {
         if !path.ends_with(".alu")
             || path.split('/').any(|part| {

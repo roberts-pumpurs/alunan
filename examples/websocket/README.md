@@ -106,6 +106,10 @@ bin=target/aarch64-apple-darwin/websocket
 ALUNAN_THREADS=all ALUNAN_LISTEN=127.0.0.1:8080 "$bin/server"
 ```
 
+The [package build](../../docs/adr/0154-package-build-outputs.md)
+checks the linked client, named client and server before installing
+any of them. A failed server link leaves the previous clients in place.
+
 From another terminal in this directory run
 
 ```sh

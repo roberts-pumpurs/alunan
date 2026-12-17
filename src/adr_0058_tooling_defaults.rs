@@ -10,6 +10,8 @@ use crate::{
 use std::{
     env,
     ffi::OsString,
+    fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -155,62 +157,108 @@ fn check(
 }
 
 impl Checked {
-    fn build(&self, name: &str, graph: Option<&Graph>, opts: &Options) -> Result<PathBuf, String> {
-        let Checked {
-            root,
-            program,
-            sources,
-            bridge,
-        } = self;
+    fn link(&self, exe: &Path, trace: bool) -> Result<(), String> {
         let target = targets::current().name;
+        let program = &self.program;
+        let c = native::emit(program, &self.sources.text)?;
+        distribution::build(
+            &c,
+            exe,
+            trace,
+            self.bridge.as_ref().map(|b| b.archive.as_path()),
+        )
+        .map_err(|e| format!("target {target}: {e}"))?;
+        match targets::current().backend {
+            targets::Backend::Wasi(version) => crate::host::wasi::verify(program, exe, version),
+            targets::Backend::Darwin | targets::Backend::Linux(_) => {
+                crate::host::linked::verify(program, exe, targets::current())
+            }
+            targets::Backend::Thumb => Ok(()), // The firmware linker already checks the load map.
+        }
+        .map_err(|e| format!("target {target}: {e}"))
+    }
+}
+
+fn identity(info: &fs::Metadata) -> (u64, u64) {
+    (info.dev(), info.ino())
+}
+
+fn build(units: &[Checked], graph: Option<&Graph>, opts: &Options) -> Result<Vec<PathBuf>, String> {
+    use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+    let target = targets::current().name;
+    let mut stages = BTreeMap::new();
+    let mut pending = Vec::new();
+    // Protect aliases and hard links to any input, including a sibling binary.
+    let inputs = std::cell::LazyCell::new(|| {
+        let sources = units
+            .iter()
+            .flat_map(|u| u.sources.files().map(|(p, _, _)| p.to_owned()));
+        sources
+            .chain(graph.into_iter().flat_map(Graph::inputs))
+            .filter_map(|path| fs::metadata(path).ok().map(|m| identity(&m)))
+            .collect::<BTreeSet<_>>()
+    });
+    for unit in units {
+        let Some(name) = &unit.root.binary else {
+            continue;
+        };
         let out = if let Some(output) = &opts.output {
             output.clone()
-        } else if let Some(g) = &graph {
-            let dir = g
-                .root
+        } else if let Some(g) = graph {
+            g.root
                 .join("target")
                 .join(target)
-                .join(&g.nodes[&root.package].name);
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            dir.join(name)
+                .join(&g.nodes[&unit.root.package].name)
+                .join(name)
         } else {
             Path::new("target").join(target).join(name)
         };
-        if sources.contains(&out) {
-            return Err("build output cannot replace the source file".into());
-        }
-        let c = native::emit(program, &sources.text)?;
-        if opts.output.is_none()
-            && let Some(parent) = out.parent()
-        {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        if let Ok(dest) = fs::metadata(&out) {
+            if dest.is_dir() {
+                return Err(format!(
+                    "cannot install {}: destination is a directory",
+                    out.display()
+                ));
+            }
+            if inputs.contains(&identity(&dest)) {
+                return Err(format!(
+                    "build output cannot replace the source file or package input {}",
+                    out.display()
+                ));
+            }
         }
         let parent = out
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        let stage = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
-        let exe = stage.path().join(name);
-        distribution::build(
-            &c,
-            &exe,
-            opts.trace,
-            bridge.as_ref().map(|b| b.archive.as_path()),
-        )
-        .map_err(|e| format!("target {target}: {e}"))?;
-        match targets::current().backend {
-            targets::Backend::Wasi(version) => crate::host::wasi::verify(program, &exe, version),
-            targets::Backend::Darwin | targets::Backend::Linux(_) => {
-                crate::host::linked::verify(program, &exe, targets::current())
-            }
-            targets::Backend::Thumb => Ok(()), // The firmware linker already checks the load map.
+        if opts.output.is_none() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        .map_err(|e| format!("target {target}: {e}"))?;
-        std::fs::rename(&exe, &out)
-            .map_err(|e| format!("cannot install {}: {e}", out.display()))?;
-        Ok(out)
+        // Share the destination filesystem's name comparison, including case folding.
+        let key = identity(&fs::metadata(parent).map_err(|e| e.to_string())?);
+        let stage = match stages.entry(key) {
+            Entry::Vacant(slot) => {
+                slot.insert(tempfile::tempdir_in(parent).map_err(|e| e.to_string())?)
+            }
+            Entry::Occupied(slot) => slot.into_mut(),
+        };
+        let exe = stage.path().join(name);
+        if exe.try_exists().map_err(|e| e.to_string())? {
+            return Err(format!("duplicate build output {}", out.display()));
+        }
+        unit.link(&exe, opts.trace)?;
+        pending.push((exe, out));
     }
+    // A later backend or import check must never leave a mixed set of binaries.
+    pending
+        .into_iter()
+        .map(|(exe, out)| {
+            fs::rename(exe, &out).map_err(|e| format!("cannot install {}: {e}", out.display()))?;
+            Ok(out)
+        })
+        .collect()
 }
+
 fn output(text: &str) -> Result<(), String> {
     use std::io::{self, Write};
     match io::stdout().lock().write_all(text.as_bytes()) {
@@ -334,7 +382,17 @@ pub fn command() -> Result<u8, String> {
             return Ok(code);
         }
     }
-    for unit in &checked[..selected] {
+    let units = &checked[..selected];
+    if cmd == "build" {
+        let outputs = build(units, graph.as_ref(), &opts)?;
+        if opts.output.is_none() || opts.trace {
+            for out in outputs {
+                eprintln!("built {target} {}", out.display());
+            }
+        }
+        return Ok(0);
+    }
+    for unit in units {
         let Checked {
             program,
             sources,
@@ -344,13 +402,18 @@ pub fn command() -> Result<u8, String> {
         match cmd {
             "check" => {}
             "run" => {
+                let name = root.binary.as_deref().ok_or("run requires a binary")?;
+                let executable = || {
+                    build(units, graph.as_ref(), &opts)?
+                        .pop()
+                        .ok_or("run requires a binary".to_owned())
+                };
                 if matches!(targets::current().backend, targets::Backend::Wasi(_)) {
                     use std::os::unix::process::CommandExt;
                     if !opts.args.is_empty() {
                         return Err("this WASI command takes no arguments".into());
                     }
-                    let name = root.binary.as_deref().ok_or("run requires a binary")?;
-                    let exe = unit.build(name, graph.as_ref(), &opts)?;
+                    let exe = executable()?;
                     let mut runner = std::process::Command::new("wasmtime");
                     runner.arg("run");
                     if matches!(targets::current().backend, targets::Backend::Wasi("0.3.3")) {
@@ -369,8 +432,7 @@ pub fn command() -> Result<u8, String> {
                 }
                 if bridge.is_some() || crate::host::native(program) {
                     use std::os::unix::process::CommandExt;
-                    let name = root.binary.as_deref().ok_or("run requires a binary")?;
-                    let exe = unit.build(name, graph.as_ref(), &opts)?;
+                    let exe = executable()?;
                     // Keep the command's PID and signal disposition. No
                     // parent process can exit while a server keeps listening.
                     let mut command = std::process::Command::new(exe);
@@ -406,13 +468,6 @@ pub fn command() -> Result<u8, String> {
             )?,
             "dump-ir" => output(&program.dump(&sources.text))?,
             "dump-c" => output(&native::emit(program, &sources.text)?)?,
-            "build" => {
-                let Some(name) = &root.binary else { continue };
-                let out = unit.build(name, graph.as_ref(), &opts)?;
-                if opts.output.is_none() || opts.trace {
-                    eprintln!("built {target} {}", out.display());
-                }
-            }
             _ => unreachable!(),
         }
     }
