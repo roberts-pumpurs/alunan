@@ -36,6 +36,10 @@ check the lock and validate the linked executable's imports.
 
 ## Results
 
+These samples predate [executable reuse](0901-unchanged-native-builds.md).
+The current probes distinguish a restored image from an invocation
+of Clang and ld. Both paths still check linked imports.
+
 Checking took 73.7% to 94.5% of wall time across the eight clean builds.
 With a warm cache, the native driver took the largest share in every
 sample. It accounted for 88.4% to 94.5% on unchanged builds and 75.7%
@@ -174,7 +178,7 @@ The driver sums repeated spans of the same name in `phases_ns`.
 | `checking` | Run post-lowering checks, including loan analysis, solver calls, cache access, erasure and compile-time evaluation. |
 | `verification_plan`, `verification` | Plan and execute required package verification, including the empty job check. |
 | `emit_c` | Generate C. |
-| `native_driver` | Locate tools and the SDK, feed C to Clang and wait for compilation and linking. |
+| `native_driver` | Locate the tools and SDK, check cache eligibility and either restore an image or compile and link C. |
 | `linked_verify` | Check the linked image against the target and host grants. |
 
 Each timer subtracts completed child spans on its thread. A generic
@@ -183,6 +187,10 @@ timer covers the selection that follows inference. Reading only
 `specialization` understates the cost of compiling generic code.
 Startup, publishing the executable and some probe overhead fall outside
 the elapsed phases.
+
+On a cache hit, `native_reuse` is a zero-valued marker. The driver
+requires the two CPU fields to be absent on that path. On a miss it
+requires both. Every sample includes `native_driver` and `linked_verify`.
 
 The two `_cpu` fields overlap `native_driver`. Apple Clang reports
 total CPU microseconds for `clang` and `ld` through

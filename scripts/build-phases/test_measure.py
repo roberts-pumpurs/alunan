@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from measure import TARGETS, measure
+from measure import TARGETS, check_phases, measure
 
 COMPILER = r"""#!/bin/sh
 set -eu
@@ -46,6 +46,24 @@ class MeasureTests(unittest.TestCase):
             [row["phases_ns"] for row in rows],
             [{"parse": 5, "check": warm} for warm in (0, 1, 1)],
         )
+
+    def test_native_job_times_are_optional_only_on_explicit_reuse(self):
+        phases = dict.fromkeys((
+            "package_discovery", "package_resolution", "module_resolution", "parse",
+            "resolution", "specialization", "lowering", "checking", "verification_plan",
+            "verification", "emit_c", "native_driver", "linked_verify",
+        ), 1)
+        row = {"target": "server", "state": "unchanged", "phases_ns": phases}
+        with self.assertRaisesRegex(ValueError, "native_compile_cpu"):
+            check_phases(row)
+        phases["native_reuse"] = 0
+        check_phases(row)
+        phases["link_cpu"] = 7
+        with self.assertRaisesRegex(ValueError, "reported together"):
+            check_phases(row)
+        del phases["link_cpu"], phases["linked_verify"]
+        with self.assertRaisesRegex(ValueError, "linked_verify"):
+            check_phases(row)
 
     def test_stale_output_with_successful_status_fails(self):
         with self.assertRaisesRegex(AssertionError, "tasks edit"):

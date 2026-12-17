@@ -248,18 +248,29 @@ def measure(compiler, target, work):
     return rows
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 2 or not Path(sys.argv[1]).is_absolute():
-        sys.exit(__doc__)
+def check_phases(row):
     required = {
         "package_discovery", "package_resolution", "module_resolution", "parse",
         "resolution", "specialization", "lowering", "checking", "verification_plan",
-        "verification", "emit_c", "native_driver", "native_compile_cpu", "link_cpu",
+        "verification", "emit_c", "native_driver",
         "linked_verify",
     }
+    phases = row["phases_ns"]
+    cpu = {"native_compile_cpu", "link_cpu"}
+    if "native_reuse" in phases:
+        if cpu.intersection(phases):
+            raise ValueError("native reuse and compiler job reported together")
+    else:
+        required.update(cpu)
+    if missing := required - phases.keys():
+        raise ValueError(f"{row['target']} {row['state']}: missing phases {sorted(missing)}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or not Path(sys.argv[1]).is_absolute():
+        sys.exit(__doc__)
     for target in TARGETS:
         with TemporaryDirectory() as work:
             for row in measure(sys.argv[1], target, Path(work).resolve()):
-                if missing := required - row["phases_ns"].keys():
-                    sys.exit(f"{target.binary} {row['state']}: missing phases {sorted(missing)}")
+                check_phases(row)
                 print(json.dumps(row), flush=True)

@@ -207,6 +207,11 @@ needs one observable result across the service, database and live clients.
 - [x] [Measure clean, unchanged and edited builds](adr/0800-application-build-phases.md)
       of search, tasks and both WebSocket commands. Separate native compilation
       from linking. Compare output and diagnostics after deleting the cache.
+- [x] [Skip Clang and ld on eligible unchanged builds](adr/0901-unchanged-native-builds.md).
+      Restore a deleted executable, reject stale inputs and check the linked
+      image on every build.
+- [ ] Meet the 50 ms unchanged server budget. Measure the cost of checking
+      the toolchain identity on a cache hit.
 - [x] [Establish the masking baseline](adr/0801-websocket-mask.md). Check
       scalar tails, misaligned starts and key rotation across split reads.
 - [x] [Compare one checked call through MLIR and C](adr/0900-checked-mask-mlir.md).

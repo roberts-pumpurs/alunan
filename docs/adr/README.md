@@ -330,6 +330,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0800. Measure application builds by phase](0800-application-build-phases.md)
 * [0801. Compare WebSocket masking on the same byte ranges](0801-websocket-mask.md)
 * [0900. Lower the checked four-byte mask through MLIR](0900-checked-mask-mlir.md)
+* [0901. Reuse an unchanged Darwin executable](0901-unchanged-native-builds.md)
 * [1000. Freeze ten tasks before comparing agent repairs](1000-agent-tasks.md)
 * [0065. Contract narrowing](0065-contract-narrowing.md)
 * [0229. Run built-in and project lints on checked Alunan source](0229-extensible-lints.md)

@@ -37,23 +37,27 @@ index 1db123d2..21d664e9 100644
 +        let _phase = crate::phase::start("specialization");
          if let Ok(lowered) = &mut result {
 diff --git a/src/adr_0040_compiler_distribution.rs b/src/adr_0040_compiler_distribution.rs
-index 36a528ff..ee8db526 100644
 --- a/src/adr_0040_compiler_distribution.rs
 +++ b/src/adr_0040_compiler_distribution.rs
-@@ -115,2 +115,10 @@ pub fn build(
-     }
-+    let report = crate::phase::FILE
+@@ -146,2 +146,3 @@
+     if let Some(version) = entry.as_ref().and_then(|entry| entry.restore(output)) {
++        crate::phase::record("native_reuse", std::time::Duration::ZERO);
+         if trace {
+@@ -166,2 +167,10 @@
+         link.stderr(Stdio::piped());
++    }
++    let stats = crate::phase::FILE
 +        .as_ref()
 +        .and_then(|_| tempfile::NamedTempFile::new().ok());
-+    if let Some(file) = &report {
++    if let Some(file) = &stats {
 +        let mut flag = std::ffi::OsString::from("-fproc-stat-report=");
 +        flag.push(file.path());
 +        link.arg(flag);
-+    }
-     let mut child = link
-@@ -126,2 +134,17 @@ pub fn build(
      }
-+    if let Some(file) = report
+@@ -189,2 +198,17 @@
+         return Err(format!("native build failed with {status}"));
++    }
++    if let Some(file) = stats
 +        && let Ok(rows) = std::fs::read_to_string(file.path())
 +    {
 +        for row in rows.lines() {
@@ -67,8 +71,7 @@ index 36a528ff..ee8db526 100644
 +                crate::phase::record(phase, std::time::Duration::from_micros(us));
 +            }
 +        }
-+    }
-     sent.map_err(|e| e.to_string())
+     }
 diff --git a/src/adr_0058_tooling_defaults.rs b/src/adr_0058_tooling_defaults.rs
 index ed9e6ae6..11496a70 100644
 --- a/src/adr_0058_tooling_defaults.rs
@@ -81,17 +84,22 @@ index ed9e6ae6..11496a70 100644
      } = Sources::load_root(&root, graph, rust.map(|r| &r.selection))?;
 +    drop(loading);
      let modules = visibility.modular;
-@@ -196,5 +198,10 @@ impl Checked {
+@@ -201,3 +201,6 @@
          let program = &self.program;
 +        let emit = crate::phase::start("emit_c");
          let c = native::emit(program, &self.sources.text)?;
 +        drop(emit);
 +        let native = crate::phase::start("native_driver");
-         distribution::build(&c, exe, trace, self.bridge.as_ref().map(|b| &b.archive))
-             .map_err(|e| format!("target {target}: {e}"))?;
+         let pending = distribution::build_program(
+@@ -210,2 +213,4 @@
+         .map_err(|e| format!("target {target}: {e}"))?;
 +        drop(native);
-+        let _phase = crate::phase::start("linked_verify");
++        let linked = crate::phase::start("linked_verify");
          match targets::current().backend {
+@@ -221,2 +226,3 @@
+         .map_err(|e| format!("target {target}: {e}"))?;
++        drop(linked);
+         if let Some(pending) = pending {
 @@ -504,2 +511,3 @@ pub fn command() -> Result<u8, String> {
      } else {
 +        let _phase = crate::phase::start("package_discovery");
