@@ -39,6 +39,10 @@ def check(source, error=None, target=None):
 
 def diagnostics():
     check("fn add(x: Int) -> Int { x + 1 }", ("x + 1", "operator does not accept Int"))
+    check("fn byte(x: u8) -> u8 { x * 1u8 / 1u8 % 2u8 }")
+    for op in ("+", "-"):
+        expr = f"x {op} 1u8"
+        check(f"fn byte(x: u8) -> u8 {{ {expr} }}", (expr, "operator does not accept u8"))
     check("fn add(x: usize) -> usize { x + }", ("}", "expected an expression"))
     check("fn add(x: usize) -> usize { x + 1 - 1 }", ("x + 1", SUM))
     check("fn sub(x: usize) -> usize { x - 1 }",
@@ -46,6 +50,8 @@ def diagnostics():
     check("fn convert(x: usize) -> Int { toInt(x) }", ("toInt(x)", CONVERSION))
     check("fn small(n: usize) -> Bool { n <= 255 && toInt(n) < 8 }")
     check("fn small(n: usize) -> Bool { toInt(n) < 8 && n <= 255 }", ("toInt(n)", CONVERSION))
+    check("fn smallOrLarge(n: usize) -> Bool { n > 255 || toInt(n) < 8 }")
+    check("fn smallOrLarge(n: usize) -> Bool { toInt(n) < 8 || n > 255 }", ("toInt(n)", CONVERSION))
     check("fn zero(b: Bytes, i: usize) -> Bool { i < b.len() && b[i] == 0u8 }")
     check("fn zero(b: Bytes, i: usize) -> Bool { b[i] == 0u8 && i < b.len() }",
           ("b[i]", "cannot prove the byte index is below the slice length"))
@@ -63,9 +69,9 @@ def diagnostics():
         print(f"{target or 'host'} checked {bits}-bit Int and usize")
 
 
-def execute(name, expected):
-    interpreted = invoke(ALUNAN, "run")
-    invoke(ALUNAN, "build", "--locked", "-o", name)
+def execute(name, expected, source=None):
+    interpreted = invoke(ALUNAN, "run", *([source] if source else []))
+    invoke(ALUNAN, "build", source or "--locked", "-o", name)
     native = invoke(f"./{name}")
     if interpreted != expected or native != expected:
         raise AssertionError((name, expected, interpreted, native))
@@ -81,6 +87,7 @@ def main():
                           CLANG_MODULE_CACHE_PATH=f"{work}/clang", XCRUN_NO_CACHE="1",
                           ZIG_GLOBAL_CACHE_DIR=f"{work}/zig", ZIG_LOCAL_CACHE_DIR=f"{work}/local")
         diagnostics()
+        execute("order", b"A\nB\nC\n", HERE.parents[1] / "docs/reference/order.alu")
         shutil.copyfile(HERE / "status/alunan.toml", "alunan.toml")
         shutil.copytree(HERE / "status/src", "src")
         main_file = Path("src/main.alu")

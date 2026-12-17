@@ -2,8 +2,10 @@
 
 This edition covers [integer types](#integer-types), [arithmetic](#arithmetic),
 [checked conversion](#checked-conversion), and [evaluation order](#evaluation-order).
-The rules state the intent. Linked cases document compiler behavior.
-Version 1 applies to this reference. The compiler remains experimental.
+Version 1 identifies this reference. The compiler remains experimental.
+The rules state the intended behavior. The [conformance cases](../../tests/conformance/README.md)
+record what the compiler accepts, rejects, and executes.
+[ADR 1200](../adr/1200-language-reference.md) explains the distinction.
 
 ## Check the task runner
 
@@ -73,7 +75,9 @@ If the proof fails, compilation stops. Ordinary arithmetic never wraps.
 
 Division rounds down. The remainder is less than the divisor.
 Signed arithmetic is unsupported. The [signed tests](../../tests/packages.rs#L2242)
-reject `-1 + 1` with `operator does not accept Int`.
+reject `-1 + 1` with `operator does not accept Int`. The
+[diagnostic cases](../../tests/conformance/run.py) also reject `+` and
+`-` on bytes. Search for `fn byte` to compare them with `*`, `/`, and `%`.
 
 In `n + 1 - 1` the addition must fit even though the final value would be `n`.
 Run this [overflow case](../../tests/programs/fixed-width-overflow.alu).
@@ -110,7 +114,8 @@ pub fn exitStatus(status: usize) -> Int {
 ```
 
 The [runner](../../examples/tasks/src/lib.alu) preserves 0 through 255
-and returns 2 for larger values. Even 256 fits `Int`. The guard enforces
+and returns 2 for larger values. The [status package](../../tests/conformance/status/src/main.alu)
+compares `exitStatus(256)` with 2 and `toInt(256)` with 256. The guard enforces
 the [native command range](../adr/0122-signed-status.md). The conversion
 adds no runtime branch. See the [boundary calls](../../tests/programs/checked-int.alu)
 and [generated C check](../../tests/checked_int.rs).
@@ -133,9 +138,10 @@ and [WASI command cases](../../tests/wasi.py).
 
 ## Evaluation order
 
-In the [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop),
-`!` binds tightest, followed by `* / %`, then `+ -`, then comparisons
-(`== != < <= > >=`), then `&&`, then `||`. Parentheses override grouping.
+The [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop)
+groups these operators in order of decreasing precedence.
+`!` comes first, followed by `* / %`, then `+ -`, then comparisons
+`== != < <= > >=`, then `&&`, then `||`. Parentheses override grouping.
 Binary operators at the same level group left to right. For example,
 `9 / 2 * 4` yields 16.
 
@@ -159,6 +165,11 @@ Both operands must be `Bool`. For `n: usize`, both examples establish
 * `n > 255 || toInt(n) < 8` evaluates the right side only if the left is false.
 
 Reversing either pair puts `toInt(n)` before its guard and fails checking.
+Search for `toInt(n)` in the [diagnostic cases](../../tests/conformance/run.py).
+In the [status package](../../tests/conformance/status/src/main.alu),
+changing `exitStatus(255)` to `exitStatus(256)` skips `observe(b"and", 0)`
+and reaches `observe(b"or", 256)`. Both programs return zero.
+
 See `branch` in [lowering](../../src/adr_0036_compiler_architecture/lower.rs),
 the [skipped write](../../src/adr_0036_compiler_architecture/tests.rs),
 and the [fallback call](../../tests/programs/guard-or.alu).
