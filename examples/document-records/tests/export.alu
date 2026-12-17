@@ -1,0 +1,26 @@
+use core::bytes::equal;
+use document_records::{CsvError, DecodeError, openIssuesCsv};
+
+fn testOnlyOpenRowsUseCsvSpace() -> Bool {
+    let data = b"[{\"open\":false,\"id\":1,\"title\":\"skip\"},{\"id\":2,\"title\":\"x\",\"open\":true}]";
+    let mut title = [0u8; 4];
+    let mut dest = [0u8; 15];
+    let Ok(n) = openIssuesCsv(data, &mut title, &mut dest) else { return false; };
+    equal(&dest[0..n], b"id,title\r\n2,x\r\n")
+}
+
+fn testShortHeaderAndRow() -> Bool {
+    let data = b"[{\"id\":2,\"title\":\"x\",\"open\":true}]";
+    let mut title = [0u8; 1];
+    let mut dest = [0u8; 14];
+    match openIssuesCsv(b"[]", &mut title, &mut dest[0..9]) {
+        Err(_: CsvError) => {},
+        Err(_: DecodeError) => { return false; },
+        Ok(_) => { return false; },
+    };
+    match openIssuesCsv(data, &mut title, &mut dest) {
+        Err(_: CsvError) => true,
+        Err(_: DecodeError) => false,
+        Ok(_) => false,
+    }
+}

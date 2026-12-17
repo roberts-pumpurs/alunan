@@ -1,0 +1,163 @@
+use core::bytes::equal;
+use http_codec::{Method, HeadStep, HeadState, Framing, HeadError, readHead};
+
+fn testEverySplitRetainsRawHeadAndLeavesBody() -> Bool {
+    let wire = b"HTTP/1.1 206 Partial Content\r\ncOntent-Length:\t4 \r\nConnection: keep-alive, CLOSE\r\n\r\nbody";
+    let size = wire.len() - 4;
+    let mut scratch = [0u8; 128];
+    let mut split = 0;
+    while split < size {
+        let Ok(first) = readHead(Method.Get, &mut scratch, 0, &wire[0..split], false) else { return false; };
+        if first.state != HeadState.More || first.consumed != split ||
+            !equal(&scratch[0..split], &wire[0..split]) { return false; }
+        let Ok(last) = readHead(Method.Get, &mut scratch, first.consumed, &wire[split..wire.len()], true) else { return false; };
+        if last.state != HeadState.Final || last.consumed != size - split || last.status != 206 ||
+            last.framing != Framing.Fixed || last.length != 4 || !last.close ||
+            !equal(&scratch[0..size], &wire[0..size]) || scratch[size] != 0u8 { return false; }
+        split += 1;
+    }
+    true
+}
+
+fn testByteAtATime() -> Bool {
+    readContinue(b"HTTP/1.1 100 Continue\r\nConnection: ,close,\r\nConnection: keep-alive\r\n\r\n")
+}
+
+fn readContinue(wire: Bytes) -> Bool {
+    let mut scratch = [0u8; 80];
+    let mut used = 0;
+    while used < wire.len() {
+        let Ok(step) = readHead(Method.Get, &mut scratch, used, &wire[used..used + 1], false) else { return false; };
+        if step.consumed != 1 { return false; }
+        used += 1;
+        if used == wire.len() {
+            return used <= scratch.len() && step.state == HeadState.Interim && step.status == 100 && step.close &&
+                equal(&scratch[0..used], wire);
+        }
+        if step.state != HeadState.More { return false; }
+    }
+    false
+}
+
+fn testInterimStopsBeforeFinal() -> Bool {
+    let wire = b"HTTP/1.1 103 Early Hints\r\nConnection: close\r\n\r\nHTTP/1.1 204 No Content\r\n\r\n";
+    let mut scratch = [0u8; 64];
+    let Ok(hints) = readHead(Method.Get, &mut scratch, 0, wire, true) else { return false; };
+    if hints.state != HeadState.Interim || hints.status != 103 || hints.framing != Framing.Empty ||
+        !hints.close || hints.consumed >= wire.len() { return false; }
+    let rest = &wire[hints.consumed..wire.len()];
+    let Ok(done) = readHead(Method.Get, &mut scratch, 0, rest, true) else { return false; };
+    done.state == HeadState.Final && done.status == 204 && done.framing == Framing.Empty &&
+        !done.close && done.consumed == rest.len()
+}
+
+fn complete(method: Method, wire: Bytes) -> Result<HeadStep, HeadError> {
+    let mut scratch = [0u8; 128];
+    readHead(method, &mut scratch, 0, wire, true)
+}
+
+fn empty(method: Method, wire: Bytes) -> Bool {
+    let Ok(step) = complete(method, wire) else { return false; };
+    step.state == HeadState.Final && step.framing == Framing.Empty && step.length == 0 &&
+        !step.close && step.consumed == wire.len()
+}
+
+fn testHeadAndNotModifiedIgnoreRepresentationFraming() -> Bool {
+    empty(Method.Head, b"HTTP/1.1 200 OK\r\nContent-Length: 42\r\n\r\n") &&
+        empty(Method.Head, b"HTTP/1.1 404 \r\nTransfer-Encoding: chunked\r\n\r\n") &&
+        empty(Method.Get, b"HTTP/1.1 304 Not Modified\r\nContent-Length: 42\r\n\r\n") &&
+        empty(Method.Get, b"HTTP/1.1 304 \r\nTransfer-Encoding: chunked\r\n\r\n")
+}
+
+fn testChunkedAndCloseDelimited() -> Bool {
+    let Ok(chunked) = complete(Method.Get, b"HTTP/1.1 200 \r\nTRANSFER-ENCODING: Chunked\t\r\nConnection: x-close\r\n\r\n") else { return false; };
+    let Ok(untilClose) = complete(Method.Get, b"HTTP/1.1 599 \t\xff\r\nX-!#$%&'*+-.^_\x60|~:\t\x80\r\n\r\n") else { return false; };
+    chunked.framing == Framing.Chunked && !chunked.close &&
+        untilClose.framing == Framing.UntilClose && untilClose.close
+}
+
+fn testConsistentLengths() -> Bool {
+    let Ok(step) = complete(Method.Get, b"HTTP/1.1 200 OK\r\nContent-Length: 42, 042\r\ncontent-length: 42\r\n\r\n") else { return false; };
+    let Ok(zero) = complete(Method.Get, b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n") else { return false; };
+    step.framing == Framing.Fixed && step.length == 42 && !step.close &&
+        zero.framing == Framing.Fixed && zero.length == 0
+}
+
+fn failed(result: Result<HeadStep, HeadError>, expected: HeadError) -> Bool {
+    match move result {
+        Ok(_) => false,
+        Err(HeadError.Invalid) => expected == HeadError.Invalid,
+        Err(HeadError.UnsupportedUpgrade) => expected == HeadError.UnsupportedUpgrade,
+        Err(HeadError.UnsupportedCoding) => expected == HeadError.UnsupportedCoding,
+        Err(HeadError.Overflow) => expected == HeadError.Overflow,
+        Err(HeadError.TooLong) => expected == HeadError.TooLong,
+        Err(HeadError.UnexpectedEof) => expected == HeadError.UnexpectedEof,
+    }
+}
+
+fn rejects(wire: Bytes, expected: HeadError) -> Bool {
+    failed(complete(Method.Get, wire), expected)
+}
+
+fn testLengthOverflow() -> Bool {
+    let Ok(limit) = complete(Method.Get, b"HTTP/1.1 200 OK\r\nContent-Length: 18446744073709551615\r\n\r\n") else { return false; };
+    limit.length == 18446744073709551615 &&
+        rejects(b"HTTP/1.1 200 OK\r\nContent-Length: 18446744073709551616\r\n\r\n", HeadError.Overflow) &&
+        rejects(b"HTTP/1.1 200 OK\r\nContent-Length: 9999999999999999999999\r\n\r\n", HeadError.Overflow)
+}
+
+fn testMalformedStatus() -> Bool {
+    rejects(b"HTTP/1.0 200 OK\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1\t200 OK\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 099 OK\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 600 OK\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 2a0 OK\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 O\x00K\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 101 Switching Protocols\r\n\r\n", HeadError.UnsupportedUpgrade)
+}
+
+fn testInvalidLines() -> Bool {
+    rejects(b"HTTP/1.1 200 OK\n\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\rX: a\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\n: empty name\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nno colon\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nA : a\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nA: a\r\n b\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nA: a\x7f\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nConnection: close now\r\n\r\n", HeadError.Invalid)
+}
+
+fn testInvalidLengths() -> Bool {
+    rejects(b"HTTP/1.1 200 OK\r\nContent-Length: 1, 2\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nContent-Length: +1\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nContent-Length: \r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nContent-Length: 1,\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 204 \r\nContent-Length: 0\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 100 Continue\r\nTransfer-Encoding: chunked\r\n\r\n", HeadError.Invalid)
+}
+
+fn testAmbiguousOrUnsupportedCoding() -> Bool {
+    rejects(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n", HeadError.UnsupportedCoding) &&
+        rejects(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, chunked\r\n\r\n", HeadError.Invalid) &&
+        rejects(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: \r\n\r\n", HeadError.Invalid)
+}
+
+fn testExactCapacityAndOneByteShort() -> Bool {
+    let mut scratch = [0u8; 19];
+    let wire = b"HTTP/1.1 200 OK\r\n\r\nextra";
+    let Ok(step) = readHead(Method.Get, &mut scratch, 0, wire, false) else { return false; };
+    if step.state != HeadState.Final || step.consumed != 19 { return false; }
+    failed(readHead(Method.Get, &mut scratch[0..18], 0, &wire[0..18], false), HeadError.TooLong) &&
+        failed(readHead(Method.Get, &mut scratch, 20, wire, false), HeadError.TooLong)
+}
+
+fn testEofDuringHead() -> Bool {
+    let mut scratch = [0u8; 32];
+    let Ok(step) = readHead(Method.Get, &mut scratch, 0, b"HTTP/1.1 200 OK\r\n\r", false) else { return false; };
+    failed(readHead(Method.Get, &mut scratch, step.consumed, b"", true), HeadError.UnexpectedEof) &&
+        rejects(b"", HeadError.UnexpectedEof)
+}

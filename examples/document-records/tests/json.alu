@@ -1,0 +1,155 @@
+use core::bytes::equal;
+use document_records::{DecodeError, Problem, nextIssue};
+
+fn ends(data: Bytes, at: usize) -> Bool {
+    let mut title = [0u8; 1];
+    let Ok(step) = nextIssue(data, at, &mut title) else { return false; };
+    step.done && step.next == data.len()
+}
+
+fn testArray() -> Bool {
+    let data = b" \r\n[ { \"op\\u0065n\" : true , \"title\":\"x\\n\", \"id\":42 } ,{\"id\":0,\"open\":false,\"title\":\"y\"}] \t";
+    let mut title = [0u8; 2];
+    let Ok(first) = nextIssue(data, 0, &mut title) else { return false; };
+    if first.done || first.id != 42 || !first.open || first.next != 52 ||
+        first.titleLen != 2 || !equal(&title[0..title.len()], b"x\n") { return false; }
+    let Ok(last) = nextIssue(data, first.next, &mut title) else { return false; };
+    !last.done && last.id == 0 && !last.open && last.next > first.next &&
+        last.titleLen == 1 && title[0] == b'y' && ends(data, last.next)
+}
+
+fn testEmpty() -> Bool {
+    let data = b"[{\"id\":0,\"title\":\"\",\"open\":false}]";
+    let mut title = [0u8; 1];
+    let Ok(step) = nextIssue(data, 0, &mut title[0..0]) else { return false; };
+    !step.done && step.titleLen == 0 && ends(data, step.next) && ends(b" [\r\n] \t", 0)
+}
+
+fn decodes(data: Bytes, expected: Bytes) -> Bool {
+    let mut title = [0u8; 32];
+    let Ok(step) = nextIssue(data, 0, &mut title) else { return false; };
+    let n = step.titleLen;
+    !step.done && n <= title.len() && equal(&title[0..n], expected) && ends(data, step.next)
+}
+
+fn testEscapes() -> Bool {
+    decodes(b"[{\"title\":\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u0000\",\"id\":1,\"open\":true}]",
+        b"\"\\/\x08\x0c\n\r\t\0") &&
+        decodes(b"[{\"\\u0074itle\":\"\xc3\xa9\\u00ff\\u20AC\\uD83D\\ude00\",\"id\":1,\"open\":false}]",
+        b"\xc3\xa9\xc3\xbf\xe2\x82\xac\xf0\x9f\x98\x80")
+}
+
+fn testUnicodeBoundaries() -> Bool {
+    decodes(b"[{\"title\":\"\\u007f\\u0080\\u07ff\\u0800\\ud7ff\\ue000\\uffff\",\"id\":1,\"open\":true}]",
+        b"\x7f\xc2\x80\xdf\xbf\xe0\xa0\x80\xed\x9f\xbf\xee\x80\x80\xef\xbf\xbf") &&
+        decodes(b"[{\"title\":\"\\ud800\\udc00\\udbff\\udfff\",\"id\":1,\"open\":true}]",
+        b"\xf0\x90\x80\x80\xf4\x8f\xbf\xbf")
+}
+
+fn rejects(data: Bytes, offset: usize, expected: Problem) -> Bool {
+    let mut title = [0u8; 4];
+    match nextIssue(data, 0, &mut title) {
+        Ok(_) => false,
+        Err(DecodeError.At(at, problem)) => {
+            if at != offset { return false; }
+            match &problem {
+                Problem.Syntax => expected == Problem.Syntax,
+                Problem.InvalidUtf8 => expected == Problem.InvalidUtf8,
+                Problem.InvalidEscape => expected == Problem.InvalidEscape,
+                Problem.ControlByte => expected == Problem.ControlByte,
+                Problem.TitleTooLong => expected == Problem.TitleTooLong,
+                Problem.UnknownField => expected == Problem.UnknownField,
+                Problem.DuplicateField => expected == Problem.DuplicateField,
+                Problem.MissingField => expected == Problem.MissingField,
+                Problem.InvalidId => expected == Problem.InvalidId,
+                Problem.IdOverflow => expected == Problem.IdOverflow,
+                Problem.InvalidOpen => expected == Problem.InvalidOpen,
+            }
+        },
+    }
+}
+
+fn testTitleCapacity() -> Bool {
+    let data = b"[{\"title\":\"\\ud83d\\ude00\",\"id\":1,\"open\":true}]";
+    let mut title = [0u8; 4];
+    let Ok(step) = nextIssue(data, 0, &mut title) else { return false; };
+    step.titleLen == 4 && equal(&title[0..title.len()], b"\xf0\x9f\x98\x80") &&
+        rejects(b"[{\"title\":\"a\\ud83d\\ude00\"}]", 12, Problem.TitleTooLong) &&
+        rejects(b"[{\"title\":\"abcde\"}]", 15, Problem.TitleTooLong)
+}
+
+fn testFields() -> Bool {
+    rejects(b"[{}]", 2, Problem.MissingField) &&
+        rejects(b"[{\"id\":1,\"open\":true}]", 20, Problem.MissingField) &&
+        rejects(b"[{\"id\":1,\"\\u0069d\":2}]", 9, Problem.DuplicateField) &&
+        rejects(b"[{\"title\":\"\",\"title\":\"\"}]", 13, Problem.DuplicateField) &&
+        rejects(b"[{\"open\":false,\"open\":true}]", 15, Problem.DuplicateField) &&
+        rejects(b"[{\"ID\":1}]", 2, Problem.UnknownField) &&
+        rejects(b"[{\"title_extra\":\"x\"}]", 2, Problem.UnknownField)
+}
+
+fn testIdSyntax() -> Bool {
+    rejects(b"[{\"id\":-0}]", 7, Problem.InvalidId) &&
+        rejects(b"[{\"id\":-1}]", 7, Problem.InvalidId) &&
+        rejects(b"[{\"id\":01}]", 8, Problem.InvalidId) &&
+        rejects(b"[{\"id\":1.0}]", 8, Problem.InvalidId) &&
+        rejects(b"[{\"id\":2e3}]", 8, Problem.InvalidId) &&
+        rejects(b"[{\"id\":\"1\"}]", 7, Problem.InvalidId)
+}
+
+fn testIdLimit() -> Bool {
+    let data = b"[{\"id\":18446744073709551615,\"title\":\"\",\"open\":true}]";
+    let mut title = [0u8; 1];
+    let Ok(step) = nextIssue(data, 0, &mut title) else { return false; };
+    step.id == 18446744073709551615 && ends(data, step.next) &&
+        rejects(b"[{\"id\":18446744073709551616}]", 26, Problem.IdOverflow) &&
+        rejects(b"[{\"id\":99999999999999999999}]", 26, Problem.IdOverflow)
+}
+
+fn testInvalidStrings() -> Bool {
+    rejects(b"[{\"title\":\"x\xff\"}]", 12, Problem.InvalidUtf8) &&
+        rejects(b"[{\"title\":\"\xed\xa0\x80\"}]", 11, Problem.InvalidUtf8) &&
+        rejects(b"[{\"title\":\"\xc3\xa9\r\"}]", 13, Problem.ControlByte) &&
+        rejects(b"[{\"title\":\"\\q\"}]", 12, Problem.InvalidEscape) &&
+        rejects(b"[{\"title\":\"\\u0G00\"}]", 14, Problem.InvalidEscape) &&
+        rejects(b"[{\"title\":\"\\uDC00\"}]", 11, Problem.InvalidEscape) &&
+        rejects(b"[{\"title\":\"\\uD800\"}]", 17, Problem.InvalidEscape) &&
+        rejects(b"[{\"title\":\"\\uD800\\u0000\"}]", 17, Problem.InvalidEscape)
+}
+
+fn testTruncation() -> Bool {
+    rejects(b"", 0, Problem.Syntax) &&
+        rejects(b"[", 1, Problem.Syntax) &&
+        rejects(b"[{\"title\":\"a", 12, Problem.Syntax) &&
+        rejects(b"[{\"title\":\"\\", 12, Problem.InvalidEscape) &&
+        rejects(b"[{\"title\":\"\\u00", 15, Problem.InvalidEscape) &&
+        rejects(b"[{\"open\":fals", 13, Problem.InvalidOpen) &&
+        rejects(b"[{\"id\":1", 8, Problem.Syntax)
+}
+
+fn testSyntax() -> Bool {
+    rejects(b"{}", 0, Problem.Syntax) &&
+        rejects(b"[null]", 1, Problem.Syntax) &&
+        rejects(b"[{\"open\":1}]", 9, Problem.InvalidOpen) &&
+        rejects(b"[{\"title\":null}]", 10, Problem.Syntax) &&
+        rejects(b"[{\"id\" 0}]", 7, Problem.Syntax) &&
+        rejects(b"[{\"id\":1,}]", 9, Problem.Syntax) &&
+        rejects(b"[]\n x", 4, Problem.Syntax)
+}
+
+fn invalidTail(data: Bytes, offset: usize) -> Bool {
+    let mut title = [0u8; 1];
+    let Ok(first) = nextIssue(data, 0, &mut title) else { return false; };
+    match nextIssue(data, first.next, &mut title) {
+        Ok(_) => false,
+        Err(DecodeError.At(at, _)) => at == offset,
+    }
+}
+
+fn testFinalDelimiter() -> Bool {
+    invalidTail(b"[{\"id\":0,\"title\":\"\",\"open\":false}", 33) &&
+        invalidTail(b"[{\"id\":0,\"title\":\"\",\"open\":false},]", 34) &&
+        invalidTail(b"[{\"id\":0,\"title\":\"\",\"open\":false} {}]", 34) &&
+        invalidTail(b"[{\"id\":0,\"title\":\"\",\"open\":false}] x", 35) &&
+        invalidTail(b"[{\"id\":0,\"title\":\"\",\"open\":false}, {\"id\":-1}]", 41)
+}

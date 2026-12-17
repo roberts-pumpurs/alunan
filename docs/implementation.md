@@ -111,6 +111,22 @@ first caller. Each step below can fail independently.
 - [ ] Use the index to exercise typed collections and generic iterators.
       Compare allocation failures and cleanup across both engines.
 
+## Document client
+
+- [x] [Decode response framing](adr/0500-http-response-framing.md).
+      Compare split reads and pipeline boundaries with an independent
+      HTTP implementation. Deliver partial chunks before the next read.
+- [x] [Select and export issue records](adr/0510-document-records.md).
+      Compare JSON and CSV bytes and reject malformed input before output.
+- [ ] Fetch a document from a named peer. Verify request bytes, separate
+      grants, denied destinations, deadlines, cancellation and close.
+- [ ] Pass a complete decoded body to the exporter. Keep stdout empty
+      on truncation or a malformed record.
+- [ ] Check redirects, uploads and connection reuse with independent
+      peers. Measure peak memory under a slow consumer.
+- [ ] Check HTTPS identity with an explicit trust root. Reject a wrong
+      name or issuer before sending application data.
+
 ## Check and run grep
 
 - [x] Parse the [runnable matcher](../examples/line.alu) directly from source.

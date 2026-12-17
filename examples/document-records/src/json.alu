@@ -1,0 +1,133 @@
+use core::bytes::equal;
+use crate::strings::{Cursor, DecodeError, Problem};
+
+pub struct Step { pub done: Bool, pub id: usize, pub titleLen: usize, pub open: Bool, pub next: usize }
+
+fn skipSpace(input: &mut Cursor) -> Unit {
+    let data = input.data;
+    let mut i = input.at;
+    while i < data.len() {
+        let c = data[i];
+        if c != b' ' && c != b'\t' && c != b'\n' && c != b'\r' { break; }
+        i += 1;
+    }
+    input.at = i;
+}
+
+fn expect(input: &mut Cursor, c: u8) -> Result<Unit, DecodeError> {
+    if !input.take(c) { return Err(DecodeError.At(input.at, Problem.Syntax)); }
+    skipSpace(&mut input);
+    Ok(())
+}
+
+fn readOpen(input: &mut Cursor) -> Result<Bool, DecodeError> {
+    let value = input.take(b't');
+    if !value && !input.take(b'f') { return Err(DecodeError.At(input.at, Problem.InvalidOpen)); }
+    let rest = if value { b"rue" } else { b"alse" };
+    let mut i = 0;
+    while i < rest.len() {
+        if !input.take(rest[i]) { return Err(DecodeError.At(input.at, Problem.InvalidOpen)); }
+        i += 1;
+    }
+    Ok(value)
+}
+
+fn appendDigit(value: usize, digit: usize) -> Result<usize, Overflow> {
+    let twice = checkedAdd(value, value)?;
+    let four = checkedAdd(twice, twice)?;
+    let eight = checkedAdd(four, four)?;
+    let ten = checkedAdd(eight, twice)?;
+    checkedAdd(ten, digit)
+}
+
+fn readId(input: &mut Cursor) -> Result<usize, DecodeError> {
+    let data = input.data;
+    let start = input.at;
+    let mut i = start;
+    let mut value = 0;
+    while i < data.len() {
+        let c = data[i];
+        if c < b'0' || c > b'9' { break; }
+        if i > start && value == 0 { return Err(DecodeError.At(i, Problem.InvalidId)); }
+        let digit = widenUsize(c) - 48;
+        let Ok(next) = appendDigit(value, digit) else { return Err(DecodeError.At(i, Problem.IdOverflow)); };
+        value = next;
+        i += 1;
+    }
+    if i == start || (i < data.len() && (data[i] == b'.' || data[i] == b'e' || data[i] == b'E')) {
+        return Err(DecodeError.At(i, Problem.InvalidId));
+    }
+    input.at = i;
+    Ok(value)
+}
+
+fn record(input: &mut Cursor, title: &mut [u8]) -> Result<Step, DecodeError> {
+    expect(&mut input, b'{')?;
+    let mut id = 0;
+    let mut titleLen = 0;
+    let mut open = false;
+    let mut hasId = false;
+    let mut hasTitle = false;
+    let mut hasOpen = false;
+    let mut key = [0u8; 5];
+    let mut at = input.at;
+    while at < input.data.len() {
+        if input.take(b'}') {
+            if !hasId || !hasTitle || !hasOpen { return Err(DecodeError.At(at, Problem.MissingField)); }
+            return Ok(Step { done: false, id, titleLen, open, next: input.at });
+        }
+        if hasId || hasTitle || hasOpen { expect(&mut input, b',')?; }
+        let start = input.at;
+        let n = match input.quoted(&mut key) {
+            Ok(len) => len,
+            Err(DecodeError.At(offset, problem)) => {
+                match &problem {
+                    Problem.TitleTooLong => { return Err(DecodeError.At(start, Problem.UnknownField)); },
+                    _: Problem => (),
+                };
+                return Err(DecodeError.At(offset, move problem));
+            },
+        };
+        let name = &key[0..n];
+        skipSpace(&mut input);
+        expect(&mut input, b':')?;
+        if equal(name, b"id") {
+            if hasId { return Err(DecodeError.At(start, Problem.DuplicateField)); }
+            id = readId(&mut input)?;
+            hasId = true;
+        } else if equal(name, b"title") {
+            if hasTitle { return Err(DecodeError.At(start, Problem.DuplicateField)); }
+            titleLen = input.quoted(&mut title)?;
+            hasTitle = true;
+        } else if equal(name, b"open") {
+            if hasOpen { return Err(DecodeError.At(start, Problem.DuplicateField)); }
+            open = readOpen(&mut input)?;
+            hasOpen = true;
+        } else { return Err(DecodeError.At(start, Problem.UnknownField)); }
+        skipSpace(&mut input);
+        if input.at <= at { return Err(DecodeError.At(at, Problem.Syntax)); }
+        at = input.at;
+    }
+    Err(DecodeError.At(at, Problem.Syntax))
+}
+
+// Start at zero and pass each step.next with the same body until done.
+// A record leaves next immediately after its closing brace.
+pub fn nextIssue(data: Bytes, at: usize, title: &mut [u8]) -> Result<Step, DecodeError> {
+    let mut input = Cursor { data, at };
+    skipSpace(&mut input);
+    if at == 0 {
+        match utf8(data) {
+            Ok(_) => (),
+            Err(e) => { return Err(DecodeError.At(e.offset(), Problem.InvalidUtf8)); },
+        };
+        expect(&mut input, b'[')?;
+    }
+    if input.take(b']') {
+        skipSpace(&mut input);
+        if input.at != data.len() { return Err(DecodeError.At(input.at, Problem.Syntax)); }
+        return Ok(Step { done: true, id: 0, titleLen: 0, open: false, next: input.at });
+    }
+    if at != 0 { expect(&mut input, b',')?; }
+    record(&mut input, &mut title)
+}

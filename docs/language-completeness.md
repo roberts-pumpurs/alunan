@@ -207,6 +207,8 @@ subset leaves the rest of a proposal open.
 | 0411 | [Serial execution](adr/0411-task-execution.md) prepares every request before starting jobs. Failed prerequisites block dependents. Independent jobs continue. | Returns the first nonzero child status on ordinary completion. Captures retain the first 16,384 bytes of each stream per task. |
 | 0412 | [Parallel builds](adr/0412-parallel-tasks.md) claim up to two eligible tasks, wait for both children and forward results in claim order. | A free slot waits for its sibling. Parallel and serial runs can choose different task orders and report different first failures. |
 | 0413 | [Cached builds](adr/0413-incremental-tasks.md) rerun the owner of a missing output. An edited tool also changes dependent keys. Failed or interrupted runs leave no reusable success. | Serial execution. A hit requires declared inputs, matching grants, stable files and a private cache. |
+| 0500 | [HTTP response framing](adr/0500-http-response-framing.md) separates headers, payload and unused input. Both engines handle one-byte reads, chunk boundaries and pipelined replies. | GET and HEAD over HTTP/1.1. The caller sets head and line limits, manages transport and decides whether to follow a redirect. |
+| 0510 | [Issue records](adr/0510-document-records.md) decode JSON strings and write CSV rows for open issues. The caller publishes output only after checking the whole array. | A fixed schema and caller-owned buffers. The caller needs a complete body before decoding. |
 
 ### What changed after writing the WebSocket pair
 

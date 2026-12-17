@@ -354,6 +354,8 @@ driver and interrupt APIs to the rules they depend on.
 | [0411. Run the package build from the validated task graph](adr/0411-task-execution.md) | Implemented for native serial builds | Trace an exit code from a package command through the graph to the caller. |
 | [0412. Run two ready tasks together](adr/0412-parallel-tasks.md) | Implemented for two direct children | Trace which task supplies the first failed status when children finish in reverse order. |
 | [0413. Reuse a task after verifying its inputs and outputs](adr/0413-incremental-tasks.md) | Implemented for serial builds | Find why a task ran again and which changes invalidate its dependents. |
+| [0500. Stop at the end of one HTTP/1.1 response](adr/0500-http-response-framing.md) | Implemented for streamed response bytes | Locate the first byte of the next response and the end of the current payload. |
+| [0510. Decode one issue at a time into caller storage](adr/0510-document-records.md) | Implemented for issue arrays | Trace a malformed record to its byte offset and check whether any output escaped. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

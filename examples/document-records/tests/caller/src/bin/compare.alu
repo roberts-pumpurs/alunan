@@ -1,0 +1,23 @@
+use caller::{ReportError, report};
+use core::bytes::{equal, readBig};
+use core::fmt::formatInto;
+use std::io::{Stdin, readExact};
+
+fn main() -> Int needs Stdin, Stall {
+    let mut length = [0u8; 2];
+    let Ok(_header) = readExact(&mut length) else { return 2; };
+    let Ok(size) = readBig(&length[0..2]) else { return 2; };
+    let mut expected = [0u8; 16384];
+    if size > expected.len() { return 2; }
+    let Ok(_expected) = readExact(&mut expected[0..size]) else { return 2; };
+    let mut csv = [0u8; 16384];
+    let n = match report(&mut csv) {
+        Ok(n) => n,
+        Err(ReportError.At(offset)) => {
+            let Ok(n) = formatInto(offset, &mut csv) else { return 2; };
+            n
+        },
+        Err(_) => { return 2; },
+    };
+    if equal(&expected[0..size], &csv[0..n]) { 0 } else { 1 }
+}

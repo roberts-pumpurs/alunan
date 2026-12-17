@@ -43,7 +43,9 @@ the reference programs.
 
 The [repository search commands](#search-progress) pass the
 [release checks](general-purpose.md#search-release-check) within the
-limits below. The next application is the [task runner](#task-runner-progress).
+limits below. The [task runner](#task-runner-progress) runs real builds
+and skips current outputs. Its scheduler proof and indexed planning remain
+open. The [document client](#document-client-progress) is in progress.
 Keep the [reference programs](#p0-keep-the-reference-programs-working)
 working as the library grows. The [delivery plan](general-purpose.md)
 lists dependencies and acceptance tests for all six waves.
@@ -122,6 +124,19 @@ the final task bytes. The proof of which job can start next still needs
 the dependency callback.
 The [implementation checklist](implementation.md#task-runner) tracks actual
 launches, filesystem observations and reuse of earlier results.
+
+### Document client progress
+
+The [HTTP response decoder](adr/0500-http-response-framing.md) accepts
+one-byte reads and keeps the unused suffix for a pipelined response.
+Its [caller](../examples/http-codec/tests/caller/src/main.alu) streams
+payload bytes from stdin. The [issue exporter](adr/0510-document-records.md)
+checks a complete JSON array before writing CSV for open issues.
+
+The next step is a live client. Use [separate lookup and connection
+grants](adr/0150-resolved-tcp.md), check redirect destinations before
+sending another request and test cancellation with an independent peer.
+HTTPS still needs an admitted TLS implementation and explicit trust inputs.
 
 ## Implementation order
 

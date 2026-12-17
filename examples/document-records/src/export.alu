@@ -1,0 +1,26 @@
+use core::bytes::copyBytes;
+use crate::csv::{CsvError, csvRow};
+use crate::json::nextIssue;
+use crate::strings::{DecodeError, Problem};
+
+pub fn openIssuesCsv(data: Bytes, title: &mut [u8], dest: &mut [u8])
+    -> Result<{ n: usize | n <= dest.len() }, DecodeError | CsvError> {
+    let header = b"id,title\r\n";
+    if dest.len() < header.len() { return Err(CsvError.Full); }
+    copyBytes(header, &mut dest);
+    let mut used = header.len();
+    let mut at = 0;
+    while at < data.len() {
+        let issue = nextIssue(data, at, &mut title)?;
+        if issue.done { return Ok(used); }
+        if issue.next <= at || issue.titleLen > title.len() {
+            return Err(DecodeError.At(at, Problem.Syntax));
+        }
+        if issue.open {
+            let n = csvRow(issue.id, &title[0..issue.titleLen], &mut dest[used..dest.len()])?;
+            used += n;
+        }
+        at = issue.next;
+    }
+    Err(DecodeError.At(at, Problem.Syntax))
+}

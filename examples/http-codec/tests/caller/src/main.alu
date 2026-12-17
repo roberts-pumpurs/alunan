@@ -1,0 +1,96 @@
+use core::bytes::equal;
+use core::fmt::formatInto;
+use http_codec::{Framing, HeadState, HeadStep, Method, readBody, readHead, resetBody, startBody};
+use std::io::*;
+
+fn number(n: usize) -> Bool needs Stderr {
+    let mut digits = [0u8; 20];
+    let Ok(size) = formatInto(n, &mut digits) else { return false; };
+    let Ok(written) = Stderr.write(&digits[0..size]) else { return false; };
+    written == size
+}
+
+fn report(head: &HeadStep, data: Bytes) -> Bool needs Stderr {
+    if !number(head.status) { return false; }
+    discard Stderr.write(b" ");
+    let first = head.locationStart;
+    let last = head.locationEnd;
+    if first > last || last > data.len() { return false; }
+    if last > 0 && head.state == HeadState.Final {
+        discard Stderr.write(&data[first..last]);
+        discard Stderr.write(b" ");
+    }
+    true
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout, Stderr, Stall {
+    if argv.len() < 3 { return 2; }
+    let mut buffer = [0u8; 4096];
+    let mut scratch = [0u8; 512];
+    let size = if equal(argv[1], b"byte") { 1 } else { buffer.len() };
+    let mut request = 2;
+    let mut used = 0;
+    let mut raw = 0;
+    let mut close = false;
+    let mut readingHead = true;
+    let mut body = startBody(Framing.Empty, 0);
+    loop {
+        let n = match Stdin.read(&mut buffer[0..size]) {
+            Ok(count) => count,
+            Err(_) => { return 2; },
+        };
+        let mut at = 0;
+        while at <= n {
+            if n > buffer.len() || request >= argv.len() { return 2; }
+            let mut next = at;
+            if readingHead {
+                let method = if equal(argv[request], b"HEAD") { Method.Head } else { Method.Get };
+                let Ok(head) = readHead(method, &mut scratch, used, &buffer[at..n], n == 0) else { return 3; };
+                if head.consumed > n - at || used > scratch.len() || head.consumed > scratch.len() - used { return 2; }
+                next += head.consumed;
+                used += head.consumed;
+                if head.state != HeadState.More {
+                    if used > scratch.len() || !report(&head, &scratch[0..used]) { return 2; }
+                    used = 0;
+                    close = close || head.close;
+                    if head.state == HeadState.Final {
+                        resetBody(&mut body, head.framing, head.length);
+                        readingHead = false;
+                    }
+                }
+            }
+            let mut done = false;
+            if !readingHead {
+                if next > n { return 2; }
+                let input = &buffer[next..n];
+                let Ok(step) = readBody(&mut body, &mut scratch, input, n == 0) else { return 4; };
+                if step.start > step.end || step.end > step.consumed || step.consumed > input.len() { return 2; }
+                if step.end > step.start {
+                    let Ok(_written) = writeAll(&input[step.start..step.end]) else { return 2; };
+                }
+                next += step.consumed;
+                done = step.done;
+            }
+            if next < at { return 2; }
+            let Ok(total) = checkedAdd(raw, next - at) else { return 2; };
+            raw = total;
+            if done {
+                readingHead = true;
+                if !number(raw) { return 2; }
+                raw = 0;
+                request += 1;
+                if close {
+                    discard Stderr.line(b" close");
+                    if request < argv.len() { return 5; }
+                    return 0;
+                }
+                discard Stderr.line(b" reuse");
+                if request == argv.len() { return 0; }
+            }
+            if next == n { break; }
+            if next <= at { return 2; }
+            at = next;
+        }
+        if n == 0 { return 2; }
+    }
+}
