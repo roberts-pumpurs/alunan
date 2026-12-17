@@ -812,9 +812,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             format!("append_some({}, {})", local(*file), local(*data))
         }
         Op::SyncFile(file, failed) => {
-            let f = local(*file);
             format!(
-                "(!{f}.sync || {f}.sync({f}.context)) ? {} : (Result){{0}}",
+                "sync_file({}, {})",
+                local(*file),
                 file_failure(failed, "Result")
             )
         }
@@ -1197,6 +1197,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     if serving && current().backend == Backend::Darwin {
         c.push_str("#define _XOPEN_SOURCE 700\n#define _DARWIN_C_SOURCE\n");
     }
+    crate::host::file_statuses(program, &mut c);
     c.push_str(include_str!("runtime.c"));
     let rust = &program.aliases.visibility.rust;
     if !rust.owners.is_empty() {
@@ -1413,7 +1414,6 @@ static {result} alu_rust_{index}({view}) {{
         );
     }
     if directory {
-        crate::host::file_statuses(program, &mut c);
         c.push_str(include_str!("directory.c"));
     }
     if arena {

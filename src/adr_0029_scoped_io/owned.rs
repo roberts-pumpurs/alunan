@@ -52,7 +52,7 @@ impl File for Host {
     fn sync(&self) -> io::Result<()> {
         self.calls.borrow_mut().push('s');
         if self.fail == 5 {
-            return Err(io::ErrorKind::Other.into());
+            return Err(io::ErrorKind::StorageFull.into());
         }
         Ok(())
     }
@@ -719,4 +719,35 @@ fn short_appends_advance_once_and_sync_failure_still_consumes_the_owner() {
             assert_eq!(host.bytes.into_inner(), b"record\n");
         }
     }
+}
+
+#[test]
+fn record_synced_preserves_delayed_space_failure_after_a_successful_append() {
+    let root = crate::adr_0068_packages::Root {
+        file: "tests/library/file-errors.alu".into(),
+        package: Default::default(),
+        binary: Some("file-errors".into()),
+    };
+    let unit = crate::explicit::sources::Sources::load_root(&root, None, None).unwrap();
+    let program =
+        crate::compiler::compile_saved(unit.declarations, unit.visibility, false, None).unwrap();
+    let host = Host {
+        fail: 5,
+        calls: RefCell::default(),
+        bytes: RefCell::default(),
+    };
+    let status = program.command_with_grants(
+        &[b"test", b"api/today.log"],
+        &mut io::empty(),
+        &mut io::sink(),
+        &mut io::sink(),
+        &mut NoHeap,
+        Grants {
+            directories: &[&host],
+            ..Default::default()
+        },
+    );
+    assert_eq!(status.unwrap().unwrap(), 32);
+    assert_eq!(host.calls.into_inner(), "owwwsc");
+    assert_eq!(host.bytes.into_inner(), b"record\n");
 }

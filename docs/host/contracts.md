@@ -91,6 +91,9 @@ starts at the granted cursor. A newly opened read handle starts at zero.
   can interleave. Sync requests file synchronization. It supplies no
   directory sync, atomic replacement or power-loss guarantee. Close
   releases the owner. It makes no implicit sync request.
+  [Delayed write errors](../adr/0120-managed-directories.md#delayed-write-errors)
+  survive a second failure during close. An interrupted sync returns
+  `SyncError.Interrupted` without retrying.
 
 ### Scope and path checks
 

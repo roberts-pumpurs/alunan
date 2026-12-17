@@ -496,6 +496,29 @@ impl Work<'_> {
 }
 
 impl Program {
+    fn sync_failure(&self, error: io::Error, failed: Failure, site: &Span) -> Failure {
+        if !self.aliases.visibility.modular {
+            return failed;
+        }
+        use io::ErrorKind::*;
+        use rustix::io::Errno;
+        let cause = match error.kind() {
+            StorageFull => "NoSpace",
+            QuotaExceeded => "Quota",
+            PermissionDenied => "Denied",
+            Interrupted => "Interrupted",
+            Unsupported | InvalidInput => "Unsupported",
+            _ if error.raw_os_error() == Some(Errno::NOTSUP.raw_os_error()) => "Unsupported",
+            _ if error.raw_os_error() == Some(Errno::BADF.raw_os_error()) => "BindingError",
+            _ => "Io",
+        };
+        let (family, index) = self
+            .aliases
+            .variant("SyncError", cause, site)
+            .expect("std::fs::SyncError");
+        Failure::Variant(family, index)
+    }
+
     #[cfg(test)]
     pub fn command(
         &self,
@@ -1501,7 +1524,9 @@ impl Program {
                     }
                     Op::SyncFile(file, failed) => {
                         let result = match get(*file) {
-                            Value::File(f) => f.sync().map(|()| 0).map_err(|_| *failed),
+                            Value::File(f) => f.sync().map(|()| 0).map_err(|error| {
+                                self.sync_failure(error, *failed, &body.sites[instr.site])
+                            }),
                             _ => Err(*failed),
                         };
                         Value::plain(result)

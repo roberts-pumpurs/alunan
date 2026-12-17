@@ -17,7 +17,9 @@ fn main(argv: &[Bytes], logs: &AppendDir<Logs>) -> Int
         Err(OpenError.Unsupported) => 16,
         Err(OpenError.Retry) => 17,
         Err(_: OpenError) => 18,
-        Err(FinishError.Work(_)) => 19,
+        Err(FinishError.Work(work)) => match move work {
+            SyncError.NoSpace => 32, _: SyncError => 19, _: WriteError => 19,
+        },
         Err(FinishError.Cleanup(_, e)) => match move e {
             CloseError.CloseUncertain => 20, CloseError.Failed => 21,
         },
@@ -26,6 +28,13 @@ fn main(argv: &[Bytes], logs: &AppendDir<Logs>) -> Int
             match move work {
                 SyncError.Failed => 23,
                 _: WriteError => 24,
+                SyncError.NoSpace => 25,
+                SyncError.Quota => 26,
+                SyncError.Denied => 27,
+                SyncError.Interrupted => 28,
+                SyncError.Unsupported => 29,
+                SyncError.BindingError => 30,
+                SyncError.Io => 31,
             }
         },
     }

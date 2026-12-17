@@ -229,6 +229,16 @@ static Result append(Buffer *b, Bytes bytes, Allocator *a) {
 }
 
 #ifndef ALU_FREESTANDING
+static Result sync_file(Writer writer, Result failed) {
+    if (!writer.sync) return failed;
+    int status = writer.sync(writer.context);
+    if (!status) return (Result){0};
+#ifdef SyncError_Failed
+    failed.value = status - 1;
+#endif
+    return failed;
+}
+
 static Result append_some(Writer writer, Bytes data) {
     if (!data.len) return (Result){0};
     Result r;

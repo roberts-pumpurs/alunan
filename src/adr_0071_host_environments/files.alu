@@ -5,4 +5,4 @@ enum OpenError {
 }
 enum CloseError { Failed, CloseUncertain }
 trait PathPolicy { const pattern: Bytes }
-enum SyncError { Failed }
+enum SyncError { Failed, NoSpace, Quota, Denied, Interrupted, Unsupported, BindingError, Io }

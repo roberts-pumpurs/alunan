@@ -3154,32 +3154,17 @@ fn managed_directory_reports_lookup_failures_without_creating_a_file() {
 fn interrupted_file_close_keeps_work_and_cleanup_and_never_retries_the_number() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let mut run = with_faults(
+    let run = with_faults(
         dir,
         include_str!("library/file-errors.alu"),
         include_str!("library/file-errors.c"),
     );
-    run.env("ALUNAN_DIR_APPEND_Logs", managed(dir))
-        .arg("app/today.log");
-    write(dir, "app/today.log", "old");
-    for (fault, status) in [
-        (None, 20),
-        (Some("FAIL_SYNC"), 23),
-        (Some("FAIL_WRITE"), 24),
-        (Some("LOSE_APPEND"), 15),
-    ] {
-        run.env_remove("FAIL_WRITE")
-            .env_remove("FAIL_SYNC")
-            .env_remove("LOSE_APPEND");
-        if let Some(key) = fault {
-            run.env(key, "1");
-        }
-        assert_eq!(run.status().unwrap().code(), Some(status), "{fault:?}");
-    }
-    assert_eq!(
-        fs::read(dir.join("app/today.log")).unwrap(),
-        b"oldrecord\nrecord\n"
-    );
+    let status = Command::new("sh")
+        .arg("tests/library/file-errors.sh")
+        .arg(run.get_program())
+        .status()
+        .unwrap();
+    assert!(status.success());
 
     let mut read = with_faults(
         dir,

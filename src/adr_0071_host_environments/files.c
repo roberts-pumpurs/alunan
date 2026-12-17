@@ -111,7 +111,36 @@ static Result read_regular(void *ctx, Array dest) {
   int fd = (int)(intptr_t)ctx;
   return read_input(&fd, dest);
 }
-static int sync_regular(void *ctx) { return fsync((int)(intptr_t)ctx); }
+static int sync_regular(void *ctx) {
+  if (!fsync((int)(intptr_t)ctx))
+    return 0;
+#ifdef SyncError_Failed
+  switch (errno) {
+  case ENOSPC:
+    return SyncError_NoSpace;
+  case EDQUOT:
+    return SyncError_Quota;
+  case EACCES:
+  case EPERM:
+    return SyncError_Denied;
+  case EINTR:
+    return SyncError_Interrupted;
+  case ENOSYS:
+  case EINVAL:
+  case ENOTSUP:
+#if EOPNOTSUPP != ENOTSUP
+  case EOPNOTSUPP:
+#endif
+    return SyncError_Unsupported;
+  case EBADF:
+    return SyncError_BindingError;
+  default:
+    return SyncError_Io;
+  }
+#else
+  return 1;
+#endif
+}
 static Result append_prefix(void *ctx, Bytes src) {
   return write_prefix((int)(intptr_t)ctx, src);
 }

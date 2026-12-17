@@ -64,6 +64,31 @@ Report `CloseError.CloseUncertain` on `EINTR`. A second close could
 affect an unrelated file. Legacy standalone tables with a boolean
 callback keep their original failure variant.
 
+## Delayed write errors
+
+What does `recordSynced` return if the append succeeds, the disk fills
+and close reports an interruption?
+
+```sh
+rg -n 'append\(|sync\(|close\(|finish\(' src/library/recordSynced.alu
+rg -n 'sync_regular|SyncError_' src/adr_0071_host_environments/files.c
+rg -n 'FinishError.Both|NoSpace|CloseUncertain' tests/library/file-errors.alu
+```
+
+Follow `persist` into [finish](0018-finish.md). A failed append skips
+sync. After a successful append, `persist` requests sync once.
+The caller still owns the file and must close it. In this example
+`FinishError.Both` carries `SyncError.NoSpace` and
+`CloseError.CloseUncertain`. Repeating the append could duplicate
+the record.
+
+The [provider](../../src/adr_0071_host_environments/files.c) maps
+sync errors to `NoSpace`, `Quota`, `Denied`, `Interrupted`, `Unsupported`,
+`BindingError` or `Io`. An interrupted sync leaves the outcome unknown.
+The portable cause omits the native error number. For example, callers
+cannot distinguish `EPERM` from `EACCES`. A missing callback or a
+boolean callback that reports failure still gives `Failed`.
+
 ## Evidence
 
 Run `cargo test --locked --test packages`. The [lookup test](../../tests/packages.rs)
@@ -75,3 +100,10 @@ both the work failure and the cleanup failure. The [reader](../../tests/library/
 checks the full buffer length after a failed close. It also handles a
 refused second allocation. The provider counts live allocations on
 both paths.
+
+[Sync tests](../../tests/library/file-errors.sh) check the bytes after
+each failure and exercise both close outcomes. Run `sh tests/linux.sh`
+for arm64 and amd64. On hosts without `openat2`, the test first checks
+that lookup reports `Unsupported` and leaves the log empty. The fault
+provider then takes a file descriptor from the test script. Production
+commands have no such fallback.

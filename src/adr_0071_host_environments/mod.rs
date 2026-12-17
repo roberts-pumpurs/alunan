@@ -376,7 +376,7 @@ pub fn file_statuses(program: &Program, c: &mut String) {
         return;
     }
     for (_, family, variants) in program.aliases.enums() {
-        if matches!(family, "OpenError" | "CloseError") {
+        if matches!(family, "OpenError" | "CloseError" | "SyncError") {
             for (index, variant) in variants.iter().enumerate() {
                 c.push_str(&format!("#define {family}_{variant} {}\n", index + 1));
             }

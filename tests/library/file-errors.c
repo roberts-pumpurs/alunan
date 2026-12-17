@@ -2,7 +2,14 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
+
+#ifdef __linux__
+// Some emulators lack openat2. Only the fault fixture can take a
+// pre-opened log from the shell after testing the real lookup.
+#define syscall(number, ...) (getenv("PREOPENED_LOG") ? dup(3) : syscall(number, __VA_ARGS__))
+#endif
 
 static int attempts, live;
 static void *allocate_block(size_t n) {
@@ -30,7 +37,7 @@ static void check_replacement(void) {
 static int interrupted_close(int fd) {
   if (fd == replacement)
     abort();
-  if (replacement >= 0)
+  if (replacement >= 0 || getenv("CLEAN_CLOSE"))
     return close(fd);
   if (getenv("FAIL_GROWTH") && (live || attempts != 2))
     abort();
@@ -44,12 +51,26 @@ static int interrupted_close(int fd) {
 }
 
 static int injected_sync(int fd) {
-  if (getenv("FAIL_WRITE"))
+  static int calls;
+  if (++calls != 1 || getenv("FAIL_WRITE"))
     abort();
-  if (!getenv("FAIL_SYNC"))
+  const char *fault = getenv("FAIL_SYNC");
+  if (!fault)
     return fsync(fd);
-  errno = EIO;
-  return -1;
+  #define INJECT(code) if (!strcmp(fault, #code)) { errno = code; return -1; }
+  INJECT(ENOSPC)
+  INJECT(EDQUOT)
+  INJECT(EACCES)
+  INJECT(EPERM)
+  INJECT(EINTR)
+  INJECT(ENOTSUP)
+  INJECT(EOPNOTSUPP)
+  INJECT(EINVAL)
+  INJECT(ENOSYS)
+  INJECT(EBADF)
+  INJECT(EIO)
+  #undef INJECT
+  abort();
 }
 
 static ssize_t injected_write(int fd, const void *p, size_t n) {
