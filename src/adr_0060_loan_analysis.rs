@@ -88,7 +88,7 @@ impl Loan {
                 .related(span.clone(), format!("this use still needs the {what}"))
             }
             .related(self.origin.clone(), "borrow starts here");
-            let error = match body.binding_sites.get(owner) {
+            let error = match body.binding_sites.get(body.array_owner(owner)) {
                 Some(site) => error.related(site.clone(), "owner declared here"),
                 None => error,
             };
@@ -971,6 +971,24 @@ mod tests {
 #[cfg(test)]
 mod subslices {
     use crate::compiler::compile;
+
+    #[test]
+    fn loan_owner_follows_a_mutable_reborrow_to_its_parameter() {
+        let source = "fn update(data: &mut [u8]) -> Unit {
+            let part = &mut data[0..data.len()];
+            let saved = &part[0..part.len()];
+            part[0] = 0u8;
+            discard saved.len();
+        }";
+        let error = compile(source).err().unwrap();
+        assert_eq!(&source[error.span.clone()], "part[0]");
+        assert_eq!(&source[error.labels()[1].0.clone()], "&part[0..part.len()]");
+        let start = source.find("data:").unwrap();
+        assert_eq!(
+            error.labels()[2],
+            (start..start + "data".len(), "owner declared here".into())
+        );
+    }
 
     #[test]
     fn original_owner_stays_borrowed_through_slices_and_calls() {
