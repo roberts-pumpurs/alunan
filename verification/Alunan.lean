@@ -4,6 +4,9 @@ namespace Alunan.V3
 inductive Family where
   | read | write | writeFailure | overflow | bounds | memory | stream | readBoundsMemory
   | declared (name : List Nat) (variants : List (List Nat))
+  | numbered (name : List Nat) (variants : List (List Nat)) (payloadIndex : Nat)
+  | located (name : List Nat) (variants : List (List Nat))
+      (problemName : List Nat) (problems : List (List Nat))
   deriving BEq, DecidableEq
 
 def Family.includes (target source : Family) : Bool :=
@@ -11,6 +14,15 @@ def Family.includes (target source : Family) : Bool :=
     | .stream => source == .read || source == .write || source == .memory
     | .readBoundsMemory => source == .read || source == .bounds || source == .memory
     | _ => false
+
+private def Family.supportsCause : Family → Bool
+  | .numbered .. | .located .. => true
+  | _ => false
+
+private def Family.valid : Family → Bool
+  | .numbered _ variants payloadIndex => payloadIndex < variants.length
+  | .located _ variants _ problems => variants.length == 1 && !problems.isEmpty
+  | _ => true
 
 inductive ReadError where
   | Failed | LineTooLong | WouldBlock | Denied | Encoding | BindingError
@@ -29,6 +41,9 @@ inductive Fault where
   | writeZero (confirmed : Nat)
   | overflow | bounds | memory
   | variant (name : List Nat) (variants : List (List Nat)) (index : Nat)
+  | numbered (name : List Nat) (variants : List (List Nat)) (payloadIndex index : Nat) (payload : Option Nat)
+  | located (name : List Nat) (variants : List (List Nat))
+      (problemName : List Nat) (problems : List (List Nat)) (offset problem : Nat)
   deriving DecidableEq
 
 def Fault.family : Fault → Family
@@ -39,11 +54,24 @@ def Fault.family : Fault → Family
   | .bounds => .bounds
   | .memory => .memory
   | .variant name variants _ => .declared name variants
+  | .numbered name variants payloadIndex .. => .numbered name variants payloadIndex
+  | .located name variants problemName problems .. => .located name variants problemName problems
+
+private def Fault.valid (bits : Nat) (e : Fault) : Bool :=
+  e.family.valid && match e with
+  | .uncertain n _ | .writeZero n => n < 2^bits
+  | .variant _ variants index => index < variants.length
+  | .numbered _ variants payloadIndex index payload =>
+    index < variants.length && payload.isSome == (index == payloadIndex) && payload.all (· < 2^bits)
+  | .located _ _ _ problems offset problem => offset < 2^bits && problem < problems.length
+  | _ => true
 
 inductive Ty where
   | bool | int | u8 | u32 | u64 | usize | bytes | arguments | array | unit | allocator | buffer
   | writeError | optionalByte | optionalBytes | cell | boolCell | cursor | cursorRef
   | tag (name : List Nat) (variants : List (List Nat))
+  | wordPair (name : List Nat)
+  | cause (family : Family)
   | result (ok : Ty) (err : Family)
   | capture (localType : Ty)
   deriving BEq, DecidableEq
@@ -56,6 +84,7 @@ def Ty.limit (bits : Nat) : Ty → Nat
   | .u64 => 2^64
   | .usize => 2^bits
   | .tag _ variants => variants.length
+  | .wordPair _ | .cause _
   | .int | .arguments | .optionalByte | .optionalBytes | .cursor | .cursorRef
   | .cell | .boolCell | .writeError | .bytes | .array | .allocator | .buffer | .result .. | .capture .. => 0
 
@@ -89,6 +118,7 @@ inductive Value where
   | cellRef (owner : Nat)
   | signed (n : Int)
   | scalar (ty : Ty) (n : Nat)
+  | wordPair (name : List Nat) (first second : Nat)
   | bytes (data : List Nat)
   | arguments (items : List (List Nat))
   | view (owner first past : Nat)
@@ -111,6 +141,7 @@ def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
     let sign : Int := 2^(bits - 1)
     expected == .int && -sign ≤ n && n < sign
   | .scalar t n => expected == t && n < t.limit bits
+  | .wordPair name a b => expected == .wordPair name && a < 2^bits && b < 2^bits
   | .bytes xs => validBytes bits expected xs
   | .arguments xs => expected == .arguments && xs.length < 2^bits && xs.all (validBytes bits .bytes)
   | .ok v => match expected with
@@ -118,10 +149,8 @@ def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
     | _ => false
   | .error e => match expected with
     | .writeError => e.family == .write
-    | .result _ family => family.includes e.family && match e with
-      | .uncertain n _ | .writeZero n => n < 2^bits
-      | .variant _ variants index => index < variants.length
-      | _ => true
+    | .cause family => family.supportsCause && family == e.family && e.valid bits
+    | .result _ family => family.includes e.family && e.valid bits
     | _ => false
 
 inductive Binary where
@@ -156,6 +185,29 @@ inductive Pattern where
   | bounds
   | read (cause : ReadError)
   | write (cause : WriteError)
+  | variant (index : Nat)
+
+private def Ty.variantFamily : Ty → Option Family
+  | .cause f | .result _ f => some f
+  | _ => none
+
+-- Only one variant carries fields. A projection still needs to check
+-- that the value at this instruction actually holds that variant.
+private def Family.payloadFields : Family → List Ty
+  | .numbered .. => [.usize]
+  | .located _ _ name problems => [.usize, .tag name problems]
+  | _ => []
+
+private def Family.variantFields (family : Family) (index : Nat) : Option (List Ty) := do
+  guard family.valid
+  match family with
+  | .numbered _ variants payloadIndex =>
+    guard (index < variants.length)
+    return if index == payloadIndex then family.payloadFields else []
+  | .located .. =>
+    guard (index == 0)
+    return family.payloadFields
+  | _ => none
 
 def Pattern.accepts (test : Pattern) (payload : Ty) (family : Family) : Bool :=
   match test with
@@ -164,6 +216,7 @@ def Pattern.accepts (test : Pattern) (payload : Ty) (family : Family) : Bool :=
   | .bounds => family.includes .bounds
   | .read _ => family.includes .read
   | .write _ => family.includes .write
+  | .variant index => (family.variantFields index).isSome
 
 inductive Op where
   | constant (n : Nat)
@@ -176,6 +229,10 @@ inductive Op where
   | borrow (src : Nat)
   | loadField (src : Nat)
   | storeField (dst src : Nat)
+  | wordPair (first second : Nat)
+  | wordField (src fieldIndex : Nat)
+  | variantCtor (variantIndex : Nat) (args : List Nat)
+  | unwrapField (src fieldIndex : Nat)
   | someByte (src : Nat)
   | noByte
   | someBytes (src : Nat)
@@ -317,6 +374,13 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
       ((t == .cursorRef && has x .cursor) || (t.isCell && d.params[x]? == some t))
     | .loadField x => (d.locals[x]?.bind Ty.cellField) == some t
     | .storeField x v => t == .unit && (d.locals[x]?.bind Ty.cellField).any (has v)
+    | .wordPair a b => (t matches .wordPair _) && has a .usize && has b .usize
+    | .wordField x k => (d.locals[x]? matches some (.wordPair _)) && k < 2 && t == .usize
+    | .variantCtor index args =>
+      (t.variantFamily.bind (·.variantFields index)).any fun fields =>
+        args.map (fun x => d.locals[x]?) == fields.map some
+    | .unwrapField x k =>
+      (d.locals[x]?.bind Ty.variantFamily).any fun family => family.payloadFields[k]? == some t
     | .someByte x => t == .optionalByte && has x .u8
     | .noByte => t == .optionalByte
     | .someBytes x => t == .optionalBytes && has x .bytes
@@ -336,6 +400,9 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
       | _ => false
     | .isCase x test => match d.locals[x]? with
       | some (.result payload family) => t == .bool && test.accepts payload family
+      | some (.cause family) => t == .bool && match test with
+        | .variant index => (family.variantFields index).isSome
+        | _ => false
       | _ => false
     | .payload x => match d.locals[x]? with
       | some (.result payload _) => t == payload
@@ -374,7 +441,8 @@ def Exit.valid (d : Definition) : Exit → Bool
 -- Assumptions cannot write back loans. Only checked bodies may borrow them.
 private def Ty.passable : Ty → Bool
   | .cursor | .cursorRef | .cell | .boolCell | .writeError | .array | .buffer | .allocator | .capture _ => false
-  | .result t _ => t.passable
+  | .cause family => family.supportsCause && family.valid
+  | .result t family => t.passable && family.valid
   | _ => true
 
 private def validParams (params : List Ty) : Bool :=
@@ -586,6 +654,29 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
   | .loadField x => do
     let .cell n ← f.value x | none
     return .scalar ty n
+  | .wordPair a b => do
+    let .wordPair name := ty | none
+    let .scalar .usize first ← f.read a | none
+    let .scalar .usize second ← f.read b | none
+    return .wordPair name first second
+  | .wordField x k => do
+    let .wordPair _ a b ← f.read x | none
+    return .scalar .usize (← [a, b][k]?)
+  | .variantCtor index args => do
+    match (← ty.variantFamily), (← args.mapM f.read) with
+    | .numbered name variants payloadIndex, [] =>
+      return .error (.numbered name variants payloadIndex index none)
+    | .numbered name variants payloadIndex, [.scalar .usize n] =>
+      return .error (.numbered name variants payloadIndex index (some n))
+    | .located name variants problemName problems, [.scalar .usize offset, .scalar (.tag ..) problem] =>
+      return .error (.located name variants problemName problems offset problem)
+    | _, _ => none
+  | .unwrapField x k => do
+    match (← f.read x), k with
+    | .error (.numbered _ _ _ _ (some n)), 0 => return .scalar .usize n
+    | .error (.located _ _ _ _ offset _), 0 => return .scalar .usize offset
+    | .error (.located _ _ name problems _ problem), 1 => return .scalar (.tag name problems) problem
+    | _, _ => none
   | .someByte x => do
     let .scalar .u8 n ← f.read x | none
     return .optionalByte (some n)
@@ -636,6 +727,8 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     | .error .bounds, .bounds => return boolean true
     | .error (.read e), .read cause => return boolean (decide (e = cause))
     | .error (.write e), .write cause => return boolean (decide (e = cause))
+    | .error (.numbered _ _ _ i _), .variant index => return boolean (i == index)
+    | .error (.located ..), .variant index => return boolean (index == 0)
     | .ok _, _ | .error _, _ => return boolean false
     | _, _ => none
   | .payload x => do
