@@ -1,4 +1,4 @@
-use rust_pattern::{firstMatch, Hit, Miss, Match, PatternError};
+use rust_pattern::{firstMatchInLines, firstMatch, Hit, Miss, Match, PatternError};
 
 fn hitAt(result: Result<Match, PatternError>, expected: u32) -> Bool {
     match move result {
@@ -10,7 +10,17 @@ fn hitAt(result: Result<Match, PatternError>, expected: u32) -> Bool {
     }
 }
 
-fn main() -> Int needs Foreign<rust::matcher>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+fn main(argv: &[Bytes]) -> Int
+    needs Foreign<rust::matcher>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+    if argv.len() >= 2 {
+        return match firstMatchInLines(argv[1], argv, 2) {
+            Ok(value) => match move value {
+                _: Hit => 0,
+                _: Miss => 1,
+            },
+            Err(_) => 2,
+        };
+    }
     if !hitAt(firstMatch(b"[0-9]+", b"42 and 7"), 0u32) { return 1; }
     match firstMatch(b"[0-9]+", b"none") {
         Ok(value) => match move value {
