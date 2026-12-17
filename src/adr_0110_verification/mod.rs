@@ -1,6 +1,7 @@
 //! Required checks on selected packages. Dependencies never contribute proof jobs.
 mod evidence;
 mod finite;
+pub mod obligations;
 pub use finite::Level;
 mod project;
 mod runner;

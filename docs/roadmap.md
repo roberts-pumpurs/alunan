@@ -18,10 +18,10 @@ the remaining P2 extensions.
    runs the word counter on all three native targets. Run
    `sh tests/rust-std.sh` and `cargo test --locked --test packages rust::`.
    Reject a shared unit under any narrower edge and a missing root grant.
-2. **Partial.** [Automatic obligations](adr/0100_formal_verification/0103-obligations.md)
-   need generated goals and discharge for ordinary functions beyond
-   the hand-written matcher. Show the failing branch and its hypotheses
-   after changing an arithmetic guard.
+2. **Partial.** [Automatic totality](adr/0180-automatic-totality.md)
+   handles acyclic graphs. Run `python3 -Bu tests/obligations.py` for
+   changed guards, byte reads, helper calls and open loop goals.
+   Next, prove preservation and exit from a supplied loop invariant.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    needs a general step view of the checked graph. Preserve both sites
    of a duplicated write, compare each step with the operational semantics

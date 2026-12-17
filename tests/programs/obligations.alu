@@ -1,0 +1,22 @@
+fn distance(x: usize, y: usize) -> usize {
+    if x < y { return y - x; }
+    x - y
+}
+
+fn next(x: usize) -> usize {
+    if x < 42 { return x + 1; }
+    x
+}
+
+fn advance(x: usize) -> usize { next(next(x)) }
+
+fn first(data: Bytes) -> u8 {
+    if data.len() > 0 { return data[0]; }
+    0u8
+}
+
+fn count(data: Bytes) -> usize {
+    let mut i = 0;
+    while i < data.len() { i += 1; }
+    i
+}

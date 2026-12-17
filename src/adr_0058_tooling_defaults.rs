@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
+const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
        alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace|evidence] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
 
 #[derive(Default)]
@@ -56,7 +56,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
                 opts.assumptions
                     .push(iter.next().and_then(|s| s.to_str()).ok_or(USAGE)?.into());
             }
-            "--item" if cmd == "dump-lean" && opts.item.is_none() => {
+            "--item" if matches!(cmd, "dump-lean" | "prove-lean") && opts.item.is_none() => {
                 opts.item = Some(iter.next().and_then(|s| s.to_str()).ok_or(USAGE)?.into());
             }
             "--workspace" => opts.workspace = true,
@@ -90,7 +90,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
         && (opts.package.is_some() || opts.bin.is_some() || opts.workspace || opts.locked)
         || opts.package.is_some() && opts.workspace
         || cmd == "explain" && !opts.host
-        || cmd == "dump-lean" && opts.item.is_none()
+        || matches!(cmd, "dump-lean" | "prove-lean") && opts.item.is_none()
     {
         return Err(USAGE.into());
     }
@@ -140,7 +140,7 @@ fn check(
     }
     if root.binary.is_some()
         && program.command.is_none()
-        && (graph.is_some() || !matches!(cmd, "check" | "dump-ir" | "dump-lean"))
+        && (graph.is_some() || !matches!(cmd, "check" | "dump-ir" | "dump-lean" | "prove-lean"))
     {
         return Err(format!(
             "{}: {}",
@@ -318,7 +318,7 @@ fn build(
         .collect()
 }
 
-fn output(text: &str) -> Result<(), String> {
+pub(crate) fn output(text: &str) -> Result<(), String> {
     use std::io::{self, Write};
     match io::stdout().lock().write_all(text.as_bytes()) {
         Ok(()) => Ok(()),
@@ -339,7 +339,15 @@ pub fn command() -> Result<u8, String> {
     }
     if !matches!(
         cmd,
-        "check" | "build" | "run" | "dump-c" | "dump-ir" | "dump-lean" | "explain" | "verify"
+        "check"
+            | "build"
+            | "run"
+            | "dump-c"
+            | "dump-ir"
+            | "dump-lean"
+            | "prove-lean"
+            | "explain"
+            | "verify"
     ) {
         return Err(USAGE.into());
     }
@@ -410,7 +418,9 @@ pub fn command() -> Result<u8, String> {
         )?;
         (Some(graph), roots)
     };
-    if (opts.output.is_some() || cmd.starts_with("dump-")) && roots.len() != 1 {
+    if (opts.output.is_some() || cmd.starts_with("dump-") || cmd == "prove-lean")
+        && roots.len() != 1
+    {
         return Err("select one root with --bin".into());
     }
     let selected = roots.len();
@@ -539,6 +549,10 @@ pub fn command() -> Result<u8, String> {
                     output(&b.report)?;
                 }
             }
+            "prove-lean" => crate::adr_0110_verification::obligations::prove(
+                unit,
+                opts.item.as_deref().ok_or(USAGE)?,
+            )?,
             "dump-lean" => output(
                 &crate::adr_0102_lean::extract(
                     program,
