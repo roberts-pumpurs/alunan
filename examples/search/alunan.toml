@@ -1,3 +1,6 @@
 [package]
 name = "search"
 version = "0.1.0"
+
+[dependencies]
+search_filters = { path = "../search-filters" }
