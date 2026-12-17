@@ -32,6 +32,23 @@ def expect (s : Budget) (slot : Slot) (old : Nat) : Budget :=
   let rest := s.pending.filter (·.1 != slot)
   {s with pending := if old = 0 then rest else (slot, old) :: rest}
 
+theorem pendingHere (s : Budget) (slot : Slot) (old : Nat) :
+    (expect s slot old).pending.lookup slot = if old = 0 then none else some old := by
+  by_cases h : old = 0
+  · simp [expect, h, List.lookup_eq_none_iff, ne_comm]
+  · simp [expect, h]
+
+theorem pendingElsewhere {slot other : Slot} (ne : other ≠ slot) (s : Budget) (old : Nat) :
+    (expect s slot old).pending.lookup other = s.pending.lookup other := by
+  have rest (xs : List (Slot × Nat)) :
+      (xs.filter (·.1 != slot)).lookup other = xs.lookup other := by
+    induction xs with
+    | nil => rfl
+    | cons pair xs ih =>
+      rcases pair with ⟨key, value⟩
+      by_cases h : key = slot <;> simp [h, beq_eq_false_iff_ne.mpr ne, List.lookup_cons, ih]
+  by_cases h : old = 0 <;> simp [expect, h, List.lookup_cons, beq_eq_false_iff_ne.mpr ne, rest]
+
 def update (s : Budget) (c : Change) : Option Budget :=
   let attempt := s.pending.lookup c.slot
   match c.action with
@@ -73,6 +90,12 @@ def replay (s : Budget) : List Change → Option Budget
   | [] => some s
   | c :: rest => (update s c).bind fun next => replay next rest
 
+theorem replayAppend (s : Budget) (xs ys : List Change) :
+    replay s (xs ++ ys) = (replay s xs).bind fun t => replay t ys := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons c xs ih => simp [replay, Option.bind_assoc, ih]
+
 inductive MemoryOrder where
   | monotonic | acquire | release | acq_rel | seq_cst
   deriving DecidableEq
@@ -91,19 +114,27 @@ structure Atomics where
 def requiredAtomics : Atomics :=
   ⟨.seq_cst, .seq_cst, .seq_cst, .seq_cst, .seq_cst, -1, (.seq_cst, 1), (.seq_cst, 1)⟩
 
+def Atomics.delta (code : Atomics) : Action → Int
+  | .observe | .retry _ => 0
+  | .reserve => code.desiredDelta
+  | .rollback => code.rollback.2
+  | .retire _ => code.retire.2
+
 -- Each old value must see the preceding write in the proposed order.
 -- A failed weak compare-exchange can read its own expected value.
 def Atomics.counter (code : Atomics) (value : Int) : List Change → Option Int
   | [] => some value
   | c :: rest =>
     if c.old = value then
-      let delta := match c.action with
-        | .observe | .retry _ => 0
-        | .reserve => code.desiredDelta
-        | .rollback => code.rollback.2
-        | .retire _ => code.retire.2
-      code.counter (value + delta) rest
+      code.counter (value + code.delta c.action) rest
     else none
+
+theorem Atomics.counterAppend (code : Atomics) (value : Int) (xs ys : List Change) :
+    code.counter value (xs ++ ys) = (code.counter value xs).bind fun v => code.counter v ys := by
+  induction xs generalizing value with
+  | nil => rfl
+  | cons c xs ih =>
+    by_cases h : (c.old : Int) = value <;> simp [Atomics.counter, h, ih]
 
 theorem counterAgrees {code : Atomics} {s t : Budget} {xs : List Change}
     (compiled : code = requiredAtomics) (run : replay s xs = some t) :
@@ -117,7 +148,7 @@ theorem counterAgrees {code : Atomics} {s t : Budget} {xs : List Change}
     cases h : c.action <;> simp [update, h] at step
     all_goals
       obtain ⟨⟨old, conditions⟩, rfl⟩ := step
-      simp [Atomics.counter, h, old, requiredAtomics, expect] at next ⊢
+      simp [Atomics.counter, Atomics.delta, h, old, requiredAtomics, expect] at next ⊢
       try exact next
     rw [show (s.free : Int) + -1 = ↑(s.free - 1) by omega]
     exact next
