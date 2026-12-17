@@ -313,7 +313,6 @@ impl Graph<'_, '_> {
 
     fn encode(&mut self, sig: &Signature) -> Result<String> {
         let body = self.body;
-        calls::check_contract(sig)?;
         let result = self.checked_type(sig.result, &sig.span)?;
         for (id, _) in body.locals.iter().take(sig.params.len()) {
             self.local(id, &sig.span)?;
@@ -434,6 +433,7 @@ pub fn extract(
     let sig = &program.signatures[index];
     let files = sources.diagnostic_sources().collect::<Vec<_>>();
     let file_id = |span: &Span| files.partition_point(|(_, _, base)| *base <= span.start) - 1;
+    calls::check_contract(sig, false).map_err(|e| e.render_files(sources))?;
     let mut selection = Selection::new(index, sig, assumptions);
     let mut definitions = Vec::new();
     let mut layouts = Vec::new();

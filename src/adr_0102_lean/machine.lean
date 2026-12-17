@@ -8,14 +8,14 @@ def candidates (p : Program) (operation : List Nat) : List Site :=
     d.blocks.zipIdx.flatMap fun (b, block) =>
       b.code.zipIdx.filterMap fun (i, offset) =>
         match i.op with
-        | .call (.handler name k) _ =>
+        | .call (.handler name k _) _ =>
           if name = operation then some ⟨caller, block, offset, name, k⟩ else none
         | _ => none
 
 theorem indexed (p : Program) (s : Site) (d : Definition) (b : Block)
-    (i : Instruction) (args : List Nat)
+    (i : Instruction) (args : List Nat) {contract : ReplyContract}
     (caller : p.lookup s.caller = some d) (block : d.blocks[s.block]? = some b)
-    (offset : b.code[s.offset]? = some i) (op : i.op = .call (.handler s.operation s.handler) args) :
+    (offset : b.code[s.offset]? = some i) (op : i.op = .call (.handler s.operation s.handler contract) args) :
     s ∈ candidates p s.operation := by
   refine List.mem_flatMap.mpr ⟨(d, s.caller), List.mk_mem_zipIdx_iff_getElem?.mpr caller, ?_⟩
   refine List.mem_flatMap.mpr ⟨(b, s.block), List.mk_mem_zipIdx_iff_getElem?.mpr block, ?_⟩
@@ -24,19 +24,19 @@ theorem indexed (p : Program) (s : Site) (d : Definition) (b : Block)
 
 theorem located {p : Program} {s : Site} {operation : List Nat}
     (found : s ∈ candidates p operation) :
-    s.operation = operation ∧ ∃ d b i args, p.lookup s.caller = some d ∧
+    s.operation = operation ∧ ∃ d b i args contract, p.lookup s.caller = some d ∧
       d.blocks[s.block]? = some b ∧ b.code[s.offset]? = some i ∧
-      i.op = .call (.handler s.operation s.handler) args := by
+      i.op = .call (.handler s.operation s.handler contract) args := by
   obtain ⟨⟨d, caller⟩, hd, rest⟩ := List.mem_flatMap.mp found
   obtain ⟨⟨b, block⟩, hb, code⟩ := List.mem_flatMap.mp rest
   obtain ⟨⟨i, offset⟩, hi, hit⟩ := List.mem_filterMap.mp code
   dsimp only at hit
   split at hit
-  · next name k args op =>
+  · next name k contract args op =>
       split at hit
       · next same =>
           cases hit
-          exact ⟨same, d, b, i, args, List.mk_mem_zipIdx_iff_getElem?.mp hd,
+          exact ⟨same, d, b, i, args, contract, List.mk_mem_zipIdx_iff_getElem?.mp hd,
             List.mk_mem_zipIdx_iff_getElem?.mp hb, List.mk_mem_zipIdx_iff_getElem?.mp hi, op⟩
       · contradiction
   · contradiction

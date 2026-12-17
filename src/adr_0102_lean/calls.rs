@@ -1,4 +1,5 @@
 use super::*;
+use crate::adr_0042_reusable_indices::Limit;
 use crate::effects::{Effect, Provider};
 
 // A capture-free installation is fully identified by its declaring function
@@ -59,14 +60,13 @@ impl<'a> Selection<'a> {
     }
 }
 
-pub(super) fn check_contract(sig: &Signature) -> Result<()> {
+pub(super) fn check_contract(sig: &Signature, installed: bool) -> Result<&'static str> {
     if sig.needs.iter().any(|e| !matches!(e, Effect::User(_)))
         || !sig.captures.is_empty()
         || !sig.callbacks.is_empty()
         || !sig.predicates.is_empty()
         || sig.result_predicate.is_some()
         || !sig.limits.is_empty()
-        || sig.result_bound.is_some()
         || sig.slices.is_some()
     {
         return Err(Error::new(
@@ -74,7 +74,20 @@ pub(super) fn check_contract(sig: &Signature) -> Result<()> {
             "Lean export does not support host effects, captures, callbacks or refinements",
         ));
     }
-    Ok(())
+    let Some((bound, site)) = &sig.result_bound else {
+        return Ok("");
+    };
+    if installed
+        && matches!(sig.params.as_slice(), [(_, Ty::ByteArray)])
+        && sig.result == Ty::READ
+        && matches!(bound.single(), Some((Binary::Le, Limit::Slot(0))))
+    {
+        return Ok(" .readCount");
+    }
+    Err(Error::new(
+        site.declaration.clone(),
+        "Lean export only supports the result bound n <= into.len() on installed read handlers",
+    ))
 }
 
 impl Graph<'_, '_> {
@@ -101,7 +114,8 @@ impl Graph<'_, '_> {
                 ));
             }
         } else {
-            check_contract(sig)?;
+            let params = self.parameters(sig)?;
+            check_contract(sig, false)?;
             if !sig.needs.is_empty() {
                 return Err(Error::new(
                     span.clone(),
@@ -112,7 +126,6 @@ impl Graph<'_, '_> {
                 Boundary::Function(_) | Boundary::Rust(_) => "function",
                 Boundary::Operation(..) => "operation",
             };
-            let params = self.parameters(sig)?;
             let result = self.checked_type(sig.result, &sig.span)?;
             let data = format!("⟨.{kind} {:?}, [{params}], {result}⟩", name.as_bytes());
             self.selection.substitutions[id] = Some((boundary, data));
@@ -181,6 +194,7 @@ impl Graph<'_, '_> {
                 if let Some(id) = self.selection.names.iter().position(|n| n == name) {
                     return self.assume(id, Boundary::Function(call.function), sig, span);
                 }
+                check_contract(sig, false)?;
                 let providers = call.providers.iter().map(|p| self.provider(*p)).collect();
                 let id = self.selection.register(Instance {
                     function: call.function,
@@ -227,11 +241,14 @@ impl Graph<'_, '_> {
                         "Lean export requires a capture-free handler without nested providers",
                     ));
                 }
+                // Resolution checked the method and operation against the same bound.
+                let sig = &program.signatures[method.function];
+                let bound = check_contract(sig, true)?;
                 let id = self.selection.register(Instance {
                     function: method.function,
                     providers: vec![],
                 });
-                Ok(format!("(.handler {:?} {id})", name.as_bytes()))
+                Ok(format!("(.handler {:?} {id}{bound})", name.as_bytes()))
             }
         }
     }
