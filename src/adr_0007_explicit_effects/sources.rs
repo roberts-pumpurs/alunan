@@ -1,6 +1,6 @@
 use crate::{
     data::Span,
-    diagnostic::{Error, Result},
+    diagnostic::{Error, Failure, Result},
     syntax::{Declaration, parse_at},
 };
 use std::{
@@ -134,7 +134,7 @@ impl Sources {
         root: &crate::adr_0068_packages::Root,
         graph: Option<&crate::adr_0068_packages::Graph>,
         rust: Option<&crate::adr_0091_cargo_integration::Selection>,
-    ) -> std::result::Result<LoadedRoot, String> {
+    ) -> std::result::Result<LoadedRoot, Failure> {
         if graph.is_none() && !crate::adr_0067_modules::uses_modules(&root.file)? {
             let (sources, declarations, visibility) = Self::load(&root.file)?;
             return Ok(LoadedRoot {
@@ -197,7 +197,7 @@ impl Sources {
                 .lines()
                 .all(|l| l.split("//").next().unwrap().trim().is_empty())
             {
-                let mut parsed = parse_at(&text, start).map_err(|e| e.render_files(&sources))?;
+                let mut parsed = parse_at(&text, start).map_err(|e| e.for_files(&sources))?;
                 if provider {
                     parsed.retain(|d| crate::host::selected(&krate.facilities, d));
                 }
@@ -205,7 +205,7 @@ impl Sources {
             }
         }
         crate::adr_0067_modules::check_exports(&declarations, &visibility, &krate.exports)
-            .map_err(|e| e.render_files(&sources))?;
+            .map_err(|e| e.for_files(&sources))?;
         Ok(LoadedRoot {
             sources,
             declarations,
@@ -214,7 +214,7 @@ impl Sources {
         })
     }
 
-    pub fn load(root: &Path) -> std::result::Result<(Self, Vec<Declaration>, Visibility), String> {
+    pub fn load(root: &Path) -> std::result::Result<(Self, Vec<Declaration>, Visibility), Failure> {
         let text = fs::read_to_string(root).map_err(|e| format!("{}: {e}", root.display()))?;
         let mut sources = Self {
             files: vec![File {
@@ -225,7 +225,7 @@ impl Sources {
             text,
             by_path: BTreeMap::new(),
         };
-        let (declarations, visibility) = sources.resolve().map_err(|e| e.render_files(&sources))?;
+        let (declarations, visibility) = sources.resolve().map_err(|e| e.for_files(&sources))?;
         Ok((sources, declarations, visibility))
     }
 
@@ -365,5 +365,126 @@ impl Sources {
             }
         }
         Ok((declarations, visibility))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adr_0068_packages::Root;
+
+    fn root(dir: &Path, text: &str) -> Root {
+        let file = dir.join("main.alu");
+        fs::write(&file, text).unwrap();
+        Root {
+            file,
+            package: dir.into(),
+            binary: None,
+        }
+    }
+
+    #[test]
+    fn diagnostics_restore_qualified_paths_across_files_and_inline_modules() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = "pub mod child; pub type First = child::Second; type Alone = Alone;";
+        let child = "// λ\npub type Second = inner::Third;\npub mod inner { pub type Third = crate::First; }";
+        let root = root(dir.path(), main);
+        let path = dir.path().join("child.alu");
+        fs::write(&path, child).unwrap();
+        let unit = Sources::load_root(&root, None, None).unwrap();
+        let error = crate::compiler::compile_saved(unit.declarations, unit.visibility, false, None)
+            .err()
+            .unwrap();
+        let Failure::Source { text, diagnostics } = error.for_files(&unit.sources) else {
+            panic!("expected source diagnostics")
+        };
+        assert!(text.contains("cyclic type alias through First"), "{text}");
+        assert!(!text.contains("zzAlu"));
+        let alone = main.rfind("Alone").unwrap();
+        let first = child.find("crate::First").unwrap();
+        let second = main.find("child::Second").unwrap();
+        let third = child.find("inner::Third").unwrap();
+        assert_eq!(
+            serde_json::to_value(diagnostics).unwrap(),
+            serde_json::json!([
+                {
+                    "path": root.file, "start": alone, "end": alone + "Alone".len(),
+                    "message": "cyclic type alias through Alone", "related": []
+                },
+                {
+                    "path": path, "start": first, "end": first + "crate::First".len(),
+                    "message": "cyclic type alias through First",
+                    "related": [
+                        {
+                            "path": root.file, "start": second, "end": second + "child::Second".len(),
+                            "message": "First depends on Second"
+                        },
+                        {
+                            "path": path, "start": third, "end": third + "inner::Third".len(),
+                            "message": "Second depends on Third"
+                        }
+                    ]
+                }
+            ])
+        );
+    }
+
+    #[test]
+    fn diagnostics_keep_loader_token_ranges() {
+        let dir = tempfile::tempdir().unwrap();
+        for (source, token) in [
+            ("// λ\nfn f() -> Bool { ☃ }", "☃"),
+            ("// λ\nmod child { fn f() -> Bool { ☃ } }", "☃"),
+            ("// λ\nmod child { fn f() -> Bool { let x = ; true } }", ";"),
+            (
+                "// λ\nmod child { pub(bad) fn f() -> Bool { true } }",
+                "bad",
+            ),
+            ("mod child {}\nuse child::", ""),
+            (
+                "mod child {}\nfn f() -> Bool { child::unknown() }",
+                "unknown",
+            ),
+        ] {
+            let root = root(dir.path(), source);
+            let failure = Sources::load_root(&root, None, None).err().unwrap();
+            let Failure::Source { text, diagnostics } = &failure else {
+                panic!("{failure:?}")
+            };
+            assert_eq!(diagnostics.len(), 1, "{text}");
+            let label = &diagnostics[0].primary;
+            assert_eq!(label.path, root.file.to_string_lossy());
+            let start = source.rfind(token).unwrap();
+            assert_eq!(label.span, start..start + token.len(), "{text}");
+        }
+    }
+
+    #[test]
+    fn import_diagnostic_preserves_the_terminal_line_and_points_to_the_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = "mod child {}\nuse child::missing;";
+        let root = root(dir.path(), source);
+        let failure = Sources::load_root(&root, None, None).err().unwrap();
+        let Failure::Source { diagnostics, .. } = &failure else {
+            panic!("{failure:?}")
+        };
+        assert_eq!(&source[diagnostics[0].primary.span.clone()], "missing");
+        assert_eq!(
+            String::from(failure),
+            format!("{}:1: unresolved name missing", root.file.display())
+        );
+    }
+
+    #[test]
+    fn missing_root_has_no_source_diagnostic() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Root {
+            file: dir.path().join("missing.alu"),
+            package: dir.path().into(),
+            binary: None,
+        };
+        let failure = Sources::load_root(&root, None, None).err().unwrap();
+        assert!(matches!(failure, Failure::Other(_)));
+        assert!(String::from(failure).contains("missing.alu"));
     }
 }
