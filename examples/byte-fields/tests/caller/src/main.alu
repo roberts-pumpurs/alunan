@@ -1,0 +1,36 @@
+use byte_fields::{fieldEnd, splitField, trimAscii, trimAsciiEnd, trimAsciiStart};
+use core::bytes::equal;
+
+fn firstValue(data: Bytes) -> Bytes from data {
+    trimAscii(splitField(data, b','))
+}
+
+fn main() -> Int {
+    let mut row = [b' '; 5];
+    row[1] = b'x';
+    row[3] = b',';
+    row[4] = b'y';
+    let value = firstValue(&row[0..5]);
+    if !equal(value, b"x") { return 1; }
+    row[1] = b'z';
+    if !equal(firstValue(&row[0..5]), b"z") { return 2; }
+
+    let data = b"key: \xff\t::";
+    let key = splitField(data, b':');
+    if key.len() == data.len() { return 3; }
+    let start = key.len() + 1;
+    let end = fieldEnd(data, start, b':');
+    let field = &data[start..end];
+    let left = trimAsciiStart(field);
+    let right = trimAsciiEnd(field, left);
+    if !equal(&field[left..right], b"\xff") { return 4; }
+    if start + left != 5 || start + right != 6 { return 5; }
+
+    if end == data.len() || fieldEnd(data, end + 1, b':') != end + 1 { return 6; }
+    if fieldEnd(data, data.len(), b':') != data.len() { return 7; }
+    if splitField(b"", b':').len() != 0 { return 8; }
+    if !equal(splitField(b"a\x00b", b':'), b"a\x00b") { return 9; }
+    if trimAscii(b"\x09\x0a\x0b\x0c\x0d ").len() != 0 { return 10; }
+    if trimAsciiEnd(b"   ", 2) != 2 { return 11; }
+    0
+}
