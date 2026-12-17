@@ -80,7 +80,7 @@ fn float_length(bytes: &[u8]) -> Option<usize> {
     fraction.then_some(i)
 }
 
-pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
+pub(crate) fn tokens<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
     let mut tokens = Vec::new();
     let mut rest = source;
     while let Some(&first) = rest.as_bytes().first() {
@@ -271,6 +271,11 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             _ => {}
         }
     }
+    tokens
+}
+
+pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
+    let tokens = tokens(source, errors);
     if tokens.iter().all(|t| t.1 != Token::Name("forbids")) {
         return tokens;
     }
