@@ -1,0 +1,35 @@
+use core::bytes::equal;
+use std::fs::walk::{FsList, FsInspect, FsOpenRead, ListError, EntryKind, walkTree};
+use std::io::{Stdout, writeAll};
+
+fn name(stop: Bool, path: Bytes, kind: EntryKind) -> Bool needs Stdout, Stall {
+    let code = match kind {
+        EntryKind.Directory => b"d",
+        EntryKind.File => b"f",
+        EntryKind.Link => b"l",
+        EntryKind.Other => b"o",
+        EntryKind.Vanished => b"v",
+    };
+    let end = [0u8; 1];
+    match writeAll(code) { Ok(_) => {}, Err(_) => { return false; }, };
+    match writeAll(path) { Ok(_) => {}, Err(_) => { return false; }, };
+    match writeAll(&end[0..1]) { Ok(_) => {}, Err(_) => { return false; }, };
+    !stop
+}
+
+fn main(argv: &[Bytes]) -> Int needs FsList, FsInspect, FsOpenRead, Stall, Stdout {
+    let stop = argv.len() > 1 && equal(argv[1], b"stop");
+    let mut limit = 128;
+    if argv.len() > 1 && equal(argv[1], b"tiny") { limit = 2; }
+    let mut storage = [0u8; 128];
+    match walkTree(&mut storage[0..limit], bind(name, stop)) {
+        Ok(done) => { if done { return 0; } 1 },
+        Err(ListError.Full) => 3,
+        Err(ListError.Open(_)) => 4,
+        Err(ListError.Read(_)) => 5,
+        Err(ListError.Close(_)) => 6,
+        Err(ListError.OpenClose(_)) => 7,
+        Err(ListError.ReadClose(_)) => 8,
+        Err(ListError.FullClose(_)) => 9,
+    }
+}

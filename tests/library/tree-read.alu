@@ -1,0 +1,49 @@
+use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend, EntryKind, walkTree};
+use std::fs::{ReadDir, ReadFile, PathPolicy, FsOpenRead, FsRead, FsClose, readInto};
+use std::io::{Stdout, ReadError, WriteFailure, writeAll};
+
+struct Repo implements PathPolicy { const pattern: Bytes = b"**" }
+
+fn hidden(path: Bytes) -> Bool {
+    let mut start = true;
+    let mut i = 0;
+    while i < path.len() {
+        if start && path[i] == b'.' { return true; }
+        start = path[i] == b'/';
+        i += 1;
+    }
+    false
+}
+
+fn emit(path: Bytes, file: &mut ReadFile<Repo>)
+    -> Result<Unit, ReadError | WriteFailure> needs FsRead<Repo>, Stdout, Stall {
+    let end = [0u8; 1];
+    writeAll(path)?;
+    writeAll(&end[0..1])?;
+    let mut buf = [0u8; 64];
+    loop {
+        let n = readInto(file, &mut buf)?;
+        if n == 0 { return Ok(()); }
+        writeAll(&buf[0..n])?;
+    }
+}
+
+fn visit(input: &ReadDir<Repo>, path: Bytes, kind: EntryKind) -> Bool
+    needs FsOpenRead<Repo>, FsRead<Repo>, FsClose<Repo>, Stdout, Stall {
+    if kind != EntryKind.File || hidden(path) { return true; }
+    let mut file = match input.openRead(path) {
+        Ok(f) => move f,
+        Err(_) => -> ReadFile<Repo> { return false; },
+    };
+    let done = match emit(path, &mut file) { Ok(_) => true, Err(_) => false, };
+    match ReadFile.close(move file) { Ok(_) => done, Err(_) => false, }
+}
+
+fn main(input: &ReadDir<Repo>) -> Int
+    needs FsList, FsInspect, Descend, FsOpenRead<Repo>, FsRead<Repo>, FsClose<Repo>, Stdout, Stall {
+    let mut storage = [0u8; 128];
+    match walkTree(&mut storage, bind(visit, input)) {
+        Ok(done) => { if done { return 0; } 1 },
+        Err(_) => 3,
+    }
+}
