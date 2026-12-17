@@ -1,9 +1,13 @@
+mod flags;
 mod json;
 mod output;
 mod paths;
 mod scanner;
+mod selection;
 mod terminal;
-pub use crate::output::{options, optionsFrom, OptionError, Options, Output, writeMatch};
+pub use crate::flags::{flags, FlagError, Flags};
+pub use crate::selection::searchPaths;
+pub use crate::output::{options, OptionError, Options, Output, writeMatch};
 pub use crate::paths::orderedPaths;
 pub use crate::scanner::{Cancellation, fail, failAt, ScanError, searchFile, searchStdin, status as scanStatus, validPattern};
 use core::bytes::equal;

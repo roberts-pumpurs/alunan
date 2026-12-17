@@ -6,7 +6,7 @@ If the second worker finishes first, can a match on line 40 print before
 one on line 3? Which files stay open if the reader stops draining stdout?
 
 ```sh
-rg -n 'orderedPaths|openRead|readInto|matchBatch|writeBatch|ReadFile.close' examples/search/src/bin/parallel
+rg -n 'searchPaths|openRead|readInto|matchBatch|writeBatch|ReadFile.close' examples/search/src/bin/parallel
 rg -n 'partitionOnWorkers|splitOnWorkers|lineBreak|appendJob|matches\(' examples/search/src/bin/parallel
 rg -n 'fn before|fn matches|fn writeMatch' examples/search/src
 rg -n 'run_group|pthread_join|run_job' src/adr_0071_host_environments/native.c
@@ -21,11 +21,12 @@ start another batch or open another file until that write returns.
 
 ## Decision
 
-Use `parallel 1|2 [--json | --color] [--] PATTERN` for recursive literal
+Use `parallel 1|2 [--json | --color] [--ignore] [-g GLOB] [--] PATTERN` for literal
 search on one or two workers. The [path sorter](../../examples/search/src/paths.alu),
 literal matcher and [output modes](0370-search-output.md) are shared with
 [recursive](0331-recursive-search.md). Both commands include hidden files
-and binary data, skip links and preserve raw bytes. A match returns 0,
+and binary data, skip links and preserve raw bytes. Both apply the same
+[file selection rules](0332-recursive-selection.md) before opening search inputs. A match returns 0,
 no match returns 1 and an error returns 2. Earlier output can remain on
 error.
 
@@ -133,7 +134,8 @@ Every run returned 0 and matched ripgrep byte for byte. The snapshot
 produced 41 lines and 3,877 bytes. The larger input produced 1,024 lines
 and 272,032 bytes.
 
-The table gives the median and range of five runs after one warmup.
+These measurements used the unfiltered commands before the shared
+selection step was added. The table gives the median and range of five runs after one warmup.
 The script reverses the order each round. It times process launch through
 exit with stdout redirected to a file and reads peak RSS with `wait4`.
 It compares the output after stopping the clock.

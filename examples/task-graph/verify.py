@@ -91,7 +91,7 @@ def main(compiler):
         for count, (data, events, expected) in enumerate(cases(), 1):
             for engine in ([compiler, "run", "--locked", "--"], [binary]):
                 result = subprocess.run(
-                    [*engine, data, *events], cwd=CALLER, capture_output=True, timeout=30
+                    [*engine, data, *events], cwd=CALLER, capture_output=True, timeout=30, check=False
                 )
                 if result.returncode != expected or result.stdout or result.stderr:
                     raise AssertionError(

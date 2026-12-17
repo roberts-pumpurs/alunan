@@ -11,7 +11,8 @@ cargo build --locked
     ../../target/debug/alunan test --locked &&
     ../../target/debug/alunan fmt --check &&
     ../../target/debug/alunan build --locked --bin search -o ../../target/search &&
-    ../../target/debug/alunan build --locked --bin recursive -o ../../target/recursive
+    ../../target/debug/alunan build --locked --bin recursive -o ../../target/recursive &&
+    ../../target/debug/alunan build --locked --bin parallel -o ../../target/parallel
 )
 ALUNAN_DIR_READ_SearchRoot="managed:$PWD/docs/adr" \
     target/search openChecked 0033-checked-paths.md 0035-library-policies.md
@@ -153,6 +154,30 @@ embedded double stars such as `a**b` are unsupported. An invalid glob,
 an unsupported rule in a loaded file or a failed read returns 2.
 See the [pattern syntax](../search-filters/README.md) and
 [ADR 0332](../../docs/adr/0332-recursive-selection.md).
+
+## Parallel search
+
+Use `recursive` by default. In the [measurements](../../docs/adr/0333-parallel-search.md#measurements),
+starting workers for each batch cost more time than it saved on the
+repository snapshot. To exercise one or two workers, pass the count
+before the same options and pattern. Grant threads separately.
+
+```sh
+root="managed:$PWD/examples"
+ALUNAN_DIR_LIST="$root" ALUNAN_DIR_INSPECT="$root" \
+    ALUNAN_DIR_DESCEND="$root" ALUNAN_DIR_READ_SearchRoot="$root" \
+    ALUNAN_THREADS=all target/parallel 2 --ignore -g '*.alu' openChecked
+```
+
+The parent reads one file at a time and joins the workers before
+printing in path and line order. It retains the sorted paths. A batch
+holds up to 64 KiB or one longer line. A blocked output pipe can delay
+shutdown until the reader drains or closes it.
+
+```sh
+python3 -B examples/search/verify_parallel.py target/debug/alunan target/recursive target/parallel
+python3 -B examples/search/measure_parallel.py target/recursive target/parallel
+```
 
 ## Compare with ripgrep
 

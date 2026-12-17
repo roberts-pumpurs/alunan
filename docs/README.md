@@ -331,11 +331,15 @@ driver and interrupt APIs to the rules they depend on.
 | [0320. Visit one path at a time under a directory grant](adr/0320-recursive-directory-walk.md) | Accepted for macOS and Linux | Cancel a deep walk and close every active directory cursor. |
 | [0330. Search explicit files and stdin for literal bytes](adr/0330-literal-search.md) | Implemented for native commands | Check the status when one file matches and the next open fails. |
 | [0331. Search a directory in path order](adr/0331-recursive-search.md) | Implemented for native directories | Follow a sorted path from enumeration to a separately authorized read. |
+| [0332. Select recursive search inputs before opening files](adr/0332-recursive-selection.md) | Implemented for recursive searches | Trace glob precedence and skip excluded file opens. |
+| [0333. Match complete lines on scoped workers](adr/0333-parallel-search.md) | Implemented for native workers | Compare ordered results, join traces and peak memory with serial search. |
 | [0340. Run named Boolean assertions in Alunan packages](adr/0340-package-tests.md) | Accepted for packages | Select one assertion and report a failing return at its source location. |
 | [0350. Format Alunan source without changing tokens](adr/0350-source-formatting.md) | Implemented for files and packages | Check a workspace for formatting changes without touching the source. |
 | [0360. Compile a caller's byte regex once](adr/0360-rust-byte-patterns.md) | Implemented for the native Rust bridge | Compile once and release the matcher after a hit, miss or offset error. |
 | [0370. Stream search results as JSON Lines or colored text](adr/0370-search-output.md) | Implemented for native search | Recover invalid path and line bytes from a JSON record. |
 | [0371. Filter one search entry at a time](adr/0371-search-filters.md) | Implemented for byte paths | Trace why a nested rule restores one file. |
+| [0400. Decode task manifests as byte ranges](adr/0400-task-manifests.md) | Implemented for task manifests | Find a dependency name and the byte offset of a malformed field. |
+| [0401. Claim a task only after its prerequisites succeed](adr/0401-task-graph.md) | Implemented for task graphs | Check which jobs can start after a failure or cancellation. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

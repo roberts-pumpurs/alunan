@@ -3,9 +3,10 @@
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+import tomllib
 
 PACKAGE = Path(__file__).resolve().parent
 CALLER = PACKAGE / "tests/caller"
@@ -86,14 +87,14 @@ def compare(compiler, binary, data, valid):
     expected = decode(data) if valid else []
     command = [compiler, "run", "--locked", "--bin", "compare", "--", *arguments(expected)]
     interpreted = subprocess.run(
-        command, input=data, capture_output=True, cwd=CALLER, timeout=30
+        command, input=data, capture_output=True, cwd=CALLER, timeout=30, check=False
     )
     status = 0 if valid else 1
     if interpreted.returncode != status or interpreted.stdout or interpreted.stderr:
         raise AssertionError(f"interpreter on {data!r}: {interpreted}")
 
     native = subprocess.run(
-        [binary], input=data, capture_output=True, cwd=CALLER, timeout=30
+        [binary], input=data, capture_output=True, cwd=CALLER, timeout=30, check=False
     )
     if valid:
         ok = not native.stderr and decode(native.stdout) == expected

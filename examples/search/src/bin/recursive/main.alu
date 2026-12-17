@@ -1,12 +1,6 @@
-mod flags;
-mod paths;
-mod selection;
 use alloc::*;
 use core::bytes::fieldEnd;
-use crate::flags::{FlagError, flags};
-use crate::paths::orderedPaths;
-use crate::selection::selectPaths;
-use search::{Cancellation, fail, searchFile};
+use search::{Cancellation, fail, FlagError, flags, searchFile, searchPaths};
 use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend};
 use std::fs::*;
 use std::io::*;
@@ -21,7 +15,7 @@ handler StopOnSignal implements Cancellation {
 fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>) -> Int
     needs Threads, FsList, FsInspect, Descend, Stdout, Stderr, Alloc<A>, Free<A>, Stall,
     FsOpenRead<SearchRoot>, FsRead<SearchRoot>, FsClose<SearchRoot> {
-    let args = match flags(argv) {
+    let args = match flags(argv, 1) {
         Ok(value) => move value,
         Err(FlagError.Usage) => {
             return fail(b"usage: recursive [--json | --color] [--ignore] [-g GLOB] [--] PATTERN");
@@ -36,14 +30,8 @@ fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>)
 
     let mut paths: Buffer<A> = Buffer.empty();
     defer Buffer.free(move paths, alloc);
-    if !orderedPaths(&mut paths, alloc) { return fail(b"recursive: cannot list files"); }
-    if args.ignore || args.glob.len() > 0 {
-        let mut selected: Buffer<A> = Buffer.empty();
-        defer Buffer.free(move selected, alloc);
-        if !selectPaths(root, paths.bytes(), args.ignore, args.glob, &mut selected, alloc) {
-            return fail(b"recursive: cannot select files");
-        }
-        Buffer.swap(&mut paths, &mut selected);
+    if !searchPaths(root, &mut paths, args.ignore, args.glob, alloc) {
+        return fail(b"recursive: cannot collect files");
     }
 
     let data = paths.bytes();

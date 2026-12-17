@@ -14,7 +14,7 @@ rg -n 'walk_grant|finish_tree|open_regular|grant_read' src/adr_0071_host_environ
 
 Follow `orderedPaths` in the [recursive command](../../examples/search/src/bin/recursive/main.alu).
 The [walker](0320-recursive-directory-walk.md) reports names in host order.
-The [path module](../../examples/search/src/bin/recursive/paths.alu) decides
+The [path module](../../examples/search/src/paths.alu) decides
 which names to save and how to order them. The
 [scanner](../../examples/search/src/scanner.alu) opens each file under
 the read grant. The list alone gives no authority to open a file.

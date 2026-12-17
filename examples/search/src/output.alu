@@ -6,7 +6,7 @@ use std::io::*;
 
 pub enum Output { Plain, Json, Color }
 
-fn outputOption(arg: Bytes) -> Output {
+pub fn outputOption(arg: Bytes) -> Output {
     if equal(arg, b"--json") { return Output.Json; }
     if equal(arg, b"--color") { return Output.Color; }
     Output.Plain
@@ -16,12 +16,8 @@ pub struct Options { pub output: Output, pub index: usize }
 pub enum OptionError { Conflict }
 
 pub fn options(argv: &[Bytes]) -> Result<Options, OptionError> {
-    optionsFrom(argv, 1)
-}
-
-pub fn optionsFrom(argv: &[Bytes], start: usize) -> Result<Options, OptionError> {
     let mut output = Output.Plain;
-    let mut i = start;
+    let mut i = 1;
     while i < argv.len() {
         let arg = argv[i];
         if equal(arg, b"--") {

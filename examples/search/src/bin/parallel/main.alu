@@ -2,7 +2,7 @@ mod batch;
 use alloc::*;
 use core::bytes::{equal, fieldEnd};
 use crate::batch::matchBatch;
-use search::{fail, failAt, optionsFrom, orderedPaths, Output, ScanError, scanStatus, validPattern, writeMatch};
+use search::{fail, failAt, flags, searchPaths, Output, ScanError, scanStatus, writeMatch};
 use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend};
 use std::fs::*;
 use std::io::*;
@@ -11,7 +11,7 @@ use std::thread::Threads;
 struct SearchRoot implements PathPolicy { const pattern: Bytes = b"**" }
 
 fn usage() -> Int needs Stderr {
-    fail(b"usage: parallel 1|2 [--json | --color] [--] PATTERN")
+    fail(b"usage: parallel 1|2 [--json | --color] [--ignore] [-g GLOB] [--] PATTERN")
 }
 
 fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>) -> Int
@@ -26,20 +26,17 @@ fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>)
         return usage();
     };
     if workers > Threads.count() { return fail(b"parallel: not enough CPUs"); }
-    let args = match optionsFrom(argv, 2) {
+    let args = match flags(argv, 2) {
         Ok(value) => move value,
-        Err(_) => { return fail(b"search: specify only one output option"); },
+        Err(_) => { return usage(); },
     };
-    let i = args.index;
-    if i >= argv.len() || i + 1 != argv.len() { return usage(); }
-    let pattern = argv[i];
-    if !validPattern(pattern) {
-        return fail(b"parallel: expected a nonempty pattern without a newline");
-    }
+    let pattern = args.pattern;
 
     let mut paths: Buffer<A> = Buffer.empty();
     defer Buffer.free(move paths, alloc);
-    if !orderedPaths(&mut paths, alloc) { return fail(b"parallel: cannot list files"); }
+    if !searchPaths(root, &mut paths, args.ignore, args.glob, alloc) {
+        return fail(b"parallel: cannot collect files");
+    }
 
     let data = paths.bytes();
     let mut found = false;

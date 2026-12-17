@@ -2,6 +2,20 @@ use alloc::*;
 use core::bytes::{equal, fieldEnd, readBig, writeBig};
 use search_filters::{Decision, Glob, applyIgnore, glob};
 use std::fs::*;
+use crate::paths::orderedPaths;
+use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend};
+
+pub fn searchPaths<S, A>(
+    root: &ReadDir<S>, paths: &mut Buffer<A>, ignore: Bool, glob: Bytes, alloc: &mut Allocator<A>
+) -> Bool needs FsList, FsInspect, Descend, FsOpenRead<S>, FsRead<S>, FsClose<S>, Alloc<A>, Free<A>, Stall {
+    if !orderedPaths(paths, alloc) { return false; }
+    if !ignore && glob.len() == 0 { return true; }
+    let mut selected: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move selected, alloc);
+    if !selectPaths(root, paths.bytes(), ignore, glob, &mut selected, alloc) { return false; }
+    Buffer.swap(paths, &mut selected);
+    true
+}
 
 fn below(path: Bytes, dir: Bytes) -> Bool {
     dir.len() == 0 || (path.len() > dir.len() && path[dir.len()] == b'/' && equal(&path[0..dir.len()], dir))
@@ -101,7 +115,7 @@ fn skipSubtree(paths: Bytes, start: usize, dir: Bytes) -> { n: usize | n >= star
 }
 
 // Input and output use orderedPaths' NUL-delimited format. Supply an empty out.
-pub fn selectPaths<S, A>(
+fn selectPaths<S, A>(
     root: &ReadDir<S>, paths: Bytes, ignore: Bool, pattern: Bytes, out: &mut Buffer<A>, alloc: &mut Allocator<A>
 ) -> Bool needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Alloc<A>, Free<A>, Stall {
     let mut records: Buffer<A> = Buffer.empty();

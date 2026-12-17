@@ -178,6 +178,8 @@ a hardware-independent example before adopting it as a general rule.
 * [0320. Visit one path at a time under a directory grant](0320-recursive-directory-walk.md)
 * [0330. Search explicit files and stdin for literal bytes](0330-literal-search.md)
 * [0331. Search a directory in path order](0331-recursive-search.md)
+* [0332. Select recursive search inputs before opening files](0332-recursive-selection.md)
+* [0333. Match complete lines on scoped workers](0333-parallel-search.md)
 * [0370. Stream search results as JSON Lines or colored text](0370-search-output.md)
 * [0371. Filter one search entry at a time](0371-search-filters.md)
 * [0205. Transfer one read-only file over a private socket pair](0205-read-only-descriptor-transfer.md)
@@ -204,6 +206,8 @@ a hardware-independent example before adopting it as a general rule.
 
 * [0070. Core by default](0070-core-by-default.md)
 * [0073. Application composition](0073-application-composition.md)
+* [0400. Decode task manifests as byte ranges](0400-task-manifests.md)
+* [0401. Claim a task only after its prerequisites succeed](0401-task-graph.md)
 
 ### Hardware libraries
 

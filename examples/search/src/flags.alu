@@ -1,16 +1,17 @@
 use core::bytes::equal;
-use search::{Output, validPattern};
+use crate::output::{Output, outputOption};
+use crate::scanner::validPattern;
 use search_filters::supportedGlob;
 
 pub struct Flags { pub output: Output, pub ignore: Bool, pub glob: Bytes, pub pattern: Bytes }
 
 pub enum FlagError { Usage, OutputConflict, Pattern, Glob }
 
-pub fn flags(argv: &[Bytes]) -> Result<Flags, FlagError> from argv {
+pub fn flags(argv: &[Bytes], start: usize) -> Result<Flags, FlagError> from argv {
     let mut output = Output.Plain;
     let mut ignore = false;
     let mut globIndex = 0;
-    let mut i = 1;
+    let mut i = start;
     while i < argv.len() {
         let arg = argv[i];
         if equal(arg, b"--") {
@@ -25,9 +26,8 @@ pub fn flags(argv: &[Bytes]) -> Result<Flags, FlagError> from argv {
             if i >= argv.len() { return Err(FlagError.Usage); }
             globIndex = i;
         } else {
-            let mode = if equal(arg, b"--json") { Output.Json }
-            else if equal(arg, b"--color") { Output.Color }
-            else { break; };
+            let mode = outputOption(arg);
+            if mode == Output.Plain { break; }
             if output != Output.Plain { return Err(FlagError.OutputConflict); }
             output = mode;
         }

@@ -68,19 +68,31 @@ under one root. It matched ripgrep on all 3,877 bytes in path order and
 returned 1 with empty output for the absent pattern. Reproduce the
 [snapshot comparison](../examples/search/README.md#verify-recursive-search).
 
-The next [release checks](general-purpose.md#search-release-check) cover
-filters in the recursive command, regex and Unicode selection, then
-ordered parallel results, cancellation and memory use.
+[Filtered search](adr/0332-recursive-selection.md) found the ten expected
+Alunan lines in six files. [One and two workers](adr/0333-parallel-search.md)
+preserve result order under both completion orders. Keep serial search as
+the default. Starting a worker group per batch was slower on the snapshot.
+The [measurements](adr/0333-parallel-search.md#measurements) include peak
+memory and the load on the test machine.
 
 | Available component | What its tests establish | Remaining integration |
 | --- | --- | --- |
 | [Fields and formatting](adr/0310-search-bytes.md) | Split raw bytes without copying. A short output buffer stays untouched. | Stream long lines that exceed the formatting buffer. |
 | [Generic records and functions](adr/0300-ordinary-type-parameters.md) | Instantiate `Hit<T>` across modules. Reject a mixed instantiation, an illegal copy and an invalid unused helper. | Grow a sequence of typed matches without losing earlier entries after failed allocation. |
-| [Recursive walk](adr/0320-recursive-directory-walk.md) | Visit one path at a time and close outstanding cursors on cancellation. Listing grants no file reads. | Bound queued paths and preserve component order across workers. |
+| [Recursive walk](adr/0320-recursive-directory-walk.md) | Visit one path at a time and close outstanding cursors on cancellation. Listing grants no file reads. | Both commands retain sorted paths. Excluded directories still cost a listing. |
 | [Package tests](adr/0340-package-tests.md) and [formatting](adr/0350-source-formatting.md) | Discover direct test files for both commands. Check required proofs before running filtered assertions. | Both commands pass on the combined search package. |
 | [Rust byte patterns](adr/0360-rust-byte-patterns.md) | Distinguish invalid syntax, offset zero and a miss. Release the compiled pattern after the search. | Connect the Rust owner to a streaming caller. Keep the literal command free of Rust dependencies. |
-| [Search output](adr/0370-search-output.md) | JSON Lines preserves arbitrary bytes. Both JSON and color stream a 2 MiB line through a slow pipe. | Both commands use one renderer. Check output order with parallel workers. |
-| [Path filters](adr/0371-search-filters.md) | The standalone caller agrees with ripgrep on nine globs and nested ignore files. | Read scoped rules during traversal. Skip excluded entries before opening files. |
+| [Search output](adr/0370-search-output.md) | JSON Lines preserves arbitrary bytes. Both JSON and color stream a 2 MiB line through a slow pipe. | All three literal commands share the renderer. A blocked pipe can delay shutdown. |
+| [Path filters](adr/0371-search-filters.md) | The standalone caller agrees with ripgrep on nine globs and nested ignore files. | Both directory commands skip excluded reads. Git ignore settings are outside this subset. |
+
+### Task runner progress
+
+The [manifest parser](adr/0400-task-manifests.md) and
+[dependency graph](adr/0401-task-graph.md) pass separate interpreter and
+native comparisons. Connect the parser's name spans to the graph and
+check the launch order of [the package tasks](../examples/task-config/tasks.toml).
+The [implementation checklist](implementation.md#task-runner) tracks process
+authority, output capture, cancellation and invalidation.
 
 ## Implementation order
 

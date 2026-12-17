@@ -17,7 +17,7 @@ rg -n 'descend\(|push_tree\(' src/adr_0071_host_environments/walk.c
 ```
 
 Follow the [recursive command](../../examples/search/src/bin/recursive/main.alu)
-from the ordered names to the [selection code](../../examples/search/src/bin/recursive/selection.alu).
+from the ordered names to the [selection code](../../examples/search/src/selection.alu).
 The directory decision for `src/cache` excludes the entire subtree. The
 command opens neither file. Reading the rule for `keep.alu` alone misses
 the earlier directory decision.
@@ -27,8 +27,8 @@ the earlier directory decision.
 Keep [recursive search](0331-recursive-search.md) unfiltered by default.
 Reuse the [path filters](0371-search-filters.md) through a locked path
 dependency. The command owns the read grant and supplies raw bytes to
-the filters. Only the recursive binary interprets `--ignore` and `-g`.
-Its [parser](../../examples/search/src/bin/recursive/flags.alu) checks
+the filters. Both `recursive` and [`parallel`](0333-parallel-search.md)
+accept `--ignore` and `-g`. Their [parser](../../examples/search/src/flags.alu) checks
 `supportedGlob` before listing, so an invalid pattern fails even on an
 empty tree.
 

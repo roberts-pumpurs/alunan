@@ -45,16 +45,16 @@ drivers, components and virtual firmware.
       on stdin and explicit files. Test filenames containing invalid UTF-8 on Linux.
 - [x] Run `alunan test --locked` in [search-filters](../examples/search-filters/README.md).
       Compare the [caller](../examples/search-filters/verify.py) with ripgrep.
-- [ ] Apply those filters in recursive search. Check that the selected paths
+- [x] Apply those filters in [recursive search](adr/0332-recursive-selection.md). Check that the selected paths
       and statuses agree, including nested overrides and denied reads.
 - [ ] Compile one regex per search. Exercise a match at offset zero, a
       miss, an invalid pattern and a later read failure. Check the owner
       release count and keep literal builds independent of Rust.
 - [ ] Test Unicode scalars and raw bytes separately on invalid UTF-8.
       Document which Unicode operations the selected matcher supports.
-- [ ] Compare one and several workers on the same snapshot. Force
+- [x] Compare [one and two workers](adr/0333-parallel-search.md) on the same snapshot. Force
       different completion orders and interrupt a blocked writer.
-      Count joined workers and open files. Report peak queued bytes,
+      Count joined workers and open files. Check the batch size and report
       elapsed time and peak resident memory.
 
 ## Task runner
@@ -62,12 +62,13 @@ drivers, components and virtual firmware.
 Use the [build tasks](general-purpose.md#wave-2-run-the-build) as the
 first caller. Each step below can fail independently.
 
-- [ ] Decode tool names, argument lists, dependencies, input and output
+- [x] [Decode](adr/0400-task-manifests.md) tool names, argument lists, dependencies, input and output
       paths and explicit environment entries. Report malformed fields at
       the offending bytes before any task starts.
-- [ ] Resolve forward references, reject duplicate edges and cycles,
+- [x] [Resolve](adr/0401-task-graph.md) forward references, reject duplicate edges and cycles,
       and run a diamond graph with either sibling finishing first.
       Failed prerequisites and cancellation must prevent launch.
+- [ ] Connect both libraries and plan the [example manifest](../examples/task-config/tasks.toml).
 - [ ] Run a granted executable with arguments and a bounded output
       capture. Fill both pipes beyond capacity, cancel the job and
       check that the child was reaped and the descriptors closed.

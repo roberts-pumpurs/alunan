@@ -52,6 +52,10 @@ def cases(root):
     yield ("--color", "hit"), 0
     yield ("--json", "--", "--color"), 0
     yield ("absent",), 1
+    (root / ".ignore").write_bytes(b"a/\n")
+    yield ("--ignore", "--json", "-g", "z", "hit"), 0
+    yield ("--ignore", "-g", "a/**", "hit"), 1
+    yield ("-g", "a/**", "--color", "hit"), 0
     if os.geteuid() != 0:
         (root / "z").chmod(0)
         yield ("hit",), 2
