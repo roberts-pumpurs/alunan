@@ -357,6 +357,7 @@ a hardware-independent example before adopting it as a general rule.
 * [1301. Lower the process argument count through MLIR](1301-runtime-arguments.md)
 * [1302. Check the four-byte mask against bytewise XOR](1302-mask-correspondence.md)
 * [1303. Read guarded argument bytes through MLIR](1303-argument-bytes.md)
+* [1304. Lower a checked byte scan through MLIR](1304-indexed-scan.md)
 * [0065. Contract narrowing](0065-contract-narrowing.md)
 * [0229. Run built-in and project lints on checked Alunan source](0229-extensible-lints.md)
 * [0231. Warn when a copied operand hides a mistake](0231-default-lints.md)

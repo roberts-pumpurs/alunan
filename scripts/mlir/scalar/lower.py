@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -56,8 +56,11 @@ class Function:
         return "@alunan_" + self.name.replace("#", "_")
 
     @property
-    def has_index(self):
-        return any(inst.op == "index" for block in self.blocks.values() for inst in block.instructions)
+    def loads_argv(self):
+        return any(
+            inst.op == "index" and self.types[inst.args[0]] == ARGV
+            for block in self.blocks.values() for inst in block.instructions
+        )
 
 
 def expect(pattern, text):
@@ -91,6 +94,8 @@ def instruction(line, types, path):
         return Instruction(dest, "len", m.groups(), loc)
     if m := re.fullmatch(r"(v[0-9]+)\[(v[0-9]+)\]", rhs):
         return Instruction(dest, "index", m.groups(), loc)
+    if ty == "usize" and (m := re.fullmatch(rf"({dest}) \+ (v[0-9]+)", rhs)):
+        return Instruction(dest, "increment", m.groups(), loc)
     if m := re.fullmatch(r"(v[0-9]+) (<=?|>=?|==|!=) (v[0-9]+)", rhs):
         return Instruction(dest, m[2], (m[1], m[3]), loc)
     callee, args = expect(rf"call ({NAME}#[0-9]+)\((.*)\)", rhs)
@@ -122,7 +127,7 @@ def parse_function(text, index, path):
         types["v0"] = ARGV
     elif args:
         for i, param in enumerate(args.split(", ")):
-            local, ty = expect(rf"(v{i}) {NAME}: (Int|usize|Bool)", param)
+            local, ty = expect(rf"(v{i}) {NAME}: (Int|usize|Bool|Bytes)", param)
             types[local] = ty
     params = tuple(types)
     blocks = {}
@@ -178,52 +183,129 @@ def block_arguments(fn):
     return {label: sorted(args) for label, args in live.items()}
 
 
-def verify_indices(fn):
-    # Single definitions and forward edges let each bound refer to one stable value.
+@dataclass
+class IndexFacts:
+    minimum: dict[str, int] = field(default_factory=dict)
+    copies: set[tuple[str, str]] = field(default_factory=set)
+    # (bytes, index, condition). None means the true edge has been taken.
+    bounds: set[tuple[str, str, str | None]] = field(default_factory=set)
+
+    def copy(self):
+        return IndexFacts(self.minimum.copy(), self.copies.copy(), self.bounds.copy())
+
+    def join(self, other):
+        return IndexFacts(
+            {k: min(self.minimum[k], other.minimum[k])
+             for k in self.minimum.keys() & other.minimum.keys()},
+            self.copies & other.copies,
+            self.bounds & other.bounds,
+        )
+
+    def overwrite(self, dest):
+        self.copies = {pair for pair in self.copies if dest not in pair}
+        self.bounds = {bound for bound in self.bounds if dest not in bound}
+
+    def aliases(self, local):
+        return {local} | {b for a, b in self.copies if a == local}
+
+    def copy_index(self, dest, source):
+        for alias in self.aliases(source):
+            self.copies.update(((alias, dest), (dest, alias)))
+        self.bounds |= {(base, dest, test) for base, i, test in self.bounds if i == source}
+
+
+def invariant_bounds(fn, ops):
+    # Only an in-place increment can change a local after its definition.
+    # Constants and lengths used as evidence must stay invariant.
     defined = set(fn.params)
+    mutable = {inst.dest for inst in ops if inst.op == "increment"}
     constants = {}
     lengths = {}
-    false_bounds = {}
-    incoming = {"b0": {}}
-    for label, block in fn.blocks.items():
-        if label not in incoming:
+    for inst in ops:
+        if inst.op == "increment":
             continue
-        bounds = incoming[label]
+        if inst.dest in defined:
+            raise ValueError(f"redefined {inst.dest} at {inst.loc}")
+        defined.add(inst.dest)
+        if inst.dest in mutable or fn.types[inst.dest] != "usize":
+            continue
+        if isinstance(inst.op, int):
+            constants[inst.dest] = inst.op
+        elif inst.op == "len":
+            lengths[inst.dest] = inst.args[0]
+
+    false_bounds = {}
+    for inst in ops:
+        if inst.op not in ("<", "=="):
+            continue
+        left, right = inst.args
+        if left in lengths and right in constants:
+            if inst.op == "<":
+                false_bounds[inst.dest] = (lengths[left], constants[right])
+            elif constants[right] == 0:
+                false_bounds[inst.dest] = (lengths[left], 1)
+
+    return constants, lengths, false_bounds
+
+
+def verify_indices(fn):
+    ops = [inst for block in fn.blocks.values() for inst in block.instructions]
+    if not any(inst.op in ("index", "increment") for inst in ops):
+        return
+    constants, lengths, false_bounds = invariant_bounds(fn, ops)
+
+    # A loop may revisit a copy or test with a different index. Recheck
+    # successors whenever a new incoming edge weakens their proof.
+    loads_argv = fn.loads_argv
+    incoming = {"b0": IndexFacts()}
+    pending = ["b0"]
+    while pending:
+        label = pending.pop()
+        block = fn.blocks[label]
+        facts = incoming[label].copy()
         for inst in block.instructions:
-            if inst.dest in defined:
-                raise ValueError(f"redefined {inst.dest} at {inst.loc}")
-            defined.add(inst.dest)
-            ty = fn.types[inst.dest]
-            if isinstance(inst.op, int) and ty == "usize":
-                constants[inst.dest] = inst.op
-            elif inst.op == "len":
-                lengths[inst.dest] = inst.args[0]
-            elif inst.op in ("<", "=="):
+            dest, op = inst.dest, inst.op
+            ty = fn.types[dest]
+            if op == "increment":
+                index, step = inst.args
+                # index < len <= usize::MAX implies index + 1 fits.
+                bounded = any(i == index and test is None for _, i, test in facts.bounds)
+                if constants.get(step) != 1 or not bounded:
+                    raise ValueError(f"unproved increment {index} + {step} at {inst.loc}")
+            facts.overwrite(dest)
+            if op == "copy" and ty == "usize":
+                facts.copy_index(dest, inst.args[0])
+            elif op == "<":
                 left, right = inst.args
-                if left not in lengths or right not in constants:
-                    continue
-                if inst.op == "<":
-                    false_bounds[inst.dest] = (lengths[left], constants[right])
-                elif constants[right] == 0:
-                    false_bounds[inst.dest] = (lengths[left], 1)
-            elif inst.op == "index":
+                base = lengths.get(right)
+                if base and fn.types[base] == "Bytes":
+                    facts.bounds.update((base, i, dest) for i in facts.aliases(left))
+            elif op == "index":
                 base, index = inst.args
-                if (fn.types[base], ty) not in ((ARGV, "Bytes"), ("Bytes", "u8")):
+                access = fn.types[base], fn.types[index], ty
+                if access not in ((ARGV, "usize", "Bytes"), ("Bytes", "usize", "u8")):
                     raise ValueError(f"invalid index types at {inst.loc}")
-                if index not in constants or constants[index] >= bounds.get(base, 0):
+                constant = index in constants and constants[index] < facts.minimum.get(base, 0)
+                if not constant and (base, index, None) not in facts.bounds:
                     raise ValueError(f"unproved index for {ty} = {base}[{index}] at {inst.loc}")
 
         for arm, target in enumerate(block.targets):
-            if int(target[1:]) <= int(label[1:]):
-                raise ValueError(f"back edge in indexed function at {block.loc}")
-            edge = bounds.copy()
+            if loads_argv and int(target[1:]) <= int(label[1:]):
+                raise ValueError(f"back edge in argument reader at {block.loc}")
+            edge = facts.copy()
+            if arm == 0 and block.value:
+                edge.bounds.update(
+                    (base, i, None) for base, i, test in facts.bounds if test == block.value
+                )
             if arm == 1 and block.value in false_bounds:
                 base, minimum = false_bounds[block.value]
-                edge[base] = max(edge.get(base, 0), minimum)
+                edge.minimum[base] = max(edge.minimum.get(base, 0), minimum)
             if target in incoming:
-                other = incoming[target]
-                edge = {k: min(edge[k], other[k]) for k in edge.keys() & other.keys()}
+                edge = edge.join(incoming[target])
+                if edge == incoming[target]:
+                    continue
             incoming[target] = edge
+            pending.append(target)
 
 
 def expression(inst, values, types, functions):
@@ -238,7 +320,9 @@ def expression(inst, values, types, functions):
             return f"arith.extui {args} : i32 to i64"
         if operands == ["Bytes"] and ty == "usize":
             return f"func.call @strlen({args}) : (!llvm.ptr) -> i64"
-    elif ARGV in operands or "Bytes" in operands:
+    elif op == "increment":
+        return f"arith.addi {args} : i64"
+    elif ARGV in operands or ("Bytes" in operands and op not in functions):
         raise ValueError(f"unsupported argument use at {inst.loc}")
     elif op in ("copy", "toInt"):
         source, result = (ty, ty) if op == "copy" else ("usize", "Int")
@@ -268,8 +352,8 @@ def emit_function(fn, functions):
     types = fn.types
     inputs = block_arguments(fn)
     params = ", ".join(f"%{p}: {MLIR[types[p]]}" for p in fn.params)
-    if fn.has_index:
-        verify_indices(fn)
+    verify_indices(fn)
+    if fn.loads_argv:
         params += ", %argv: !llvm.ptr"
     result = MLIR[fn.result]
     linkage = "attributes {llvm.linkage = #llvm.linkage<internal>}"
@@ -335,8 +419,9 @@ def lower(dump, source):
     main = entries[0]
     body = "\n".join(emit_function(fn, functions) for fn in functions.values())
     params, args, signature = ("%argc: i32", "%argc", "i32") if main.params else ("", "", "")
-    if main.has_index:
+    if any("Bytes" in fn.types.values() for fn in functions.values()):
         body = "  func.func private @strlen(!llvm.ptr) -> i64\n" + body
+    if main.loads_argv:
         params += ", %argv: !llvm.ptr"
         args += ", %argv"
         signature += ", !llvm.ptr"

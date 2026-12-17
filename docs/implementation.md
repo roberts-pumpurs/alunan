@@ -247,7 +247,9 @@ needs one observable result across the service, database and live clients.
       programs exit successfully.
 - [x] [Lower guarded argument reads](adr/1303-argument-bytes.md) at constant
       indices. Check the first byte against the interpreter and optimized C.
-- [ ] Carry checked bounds through variable indices and loops.
+- [x] [Scan one argument](adr/1304-indexed-scan.md) with a loop index.
+      Check the bound before loading each byte and test the first `=`.
+- [ ] Pass a borrowed byte slice with an explicit length through MLIR.
 
 ## Language comparison
 

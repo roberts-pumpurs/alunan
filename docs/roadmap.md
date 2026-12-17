@@ -309,9 +309,11 @@ branch in both optimized objects. All three engines agree at 255 and
 wrong result that the process exit code alone concealed.
 
 The [argument reader](adr/1303-argument-bytes.md) also checks for a
-missing argument, an empty argument and a leading `!`. The paired run
-covers 31 inputs. The reader accepts constant indices with bounds that
-hold on every incoming path. It still rejects variable indices and loops.
+missing argument, an empty argument and a leading `!`. The [indexed
+scan](adr/1304-indexed-scan.md) checks the loop bound before each load
+and returns the offset of the first `=`. The full comparison now covers
+48 inputs. The scan takes a complete process argument. A shorter view
+needs its own length so it cannot read past the end of the slice.
 
 The [mask correspondence proof](adr/1302-mask-correspondence.md) checks
 the order and value of byte stores for any length, including a split

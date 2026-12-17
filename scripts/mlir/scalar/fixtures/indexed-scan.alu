@@ -1,0 +1,14 @@
+fn find(data: Bytes) -> usize {
+    let mut i = 0;
+    while i < data.len() {
+        if data[i] == b'=' { return i; }
+        i += 1;
+    }
+    data.len()
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if argv.len() < 2 { return 11; }
+    let at = find(argv[1]);
+    if at <= 255 { toInt(at) } else { 41 }
+}
