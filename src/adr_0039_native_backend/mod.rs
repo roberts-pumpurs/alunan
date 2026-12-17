@@ -1454,7 +1454,7 @@ static {result} alu_rust_{index}({view}) {{
         c.push_str(include_str!("arena.c"));
     }
     for (i, record) in program.aliases.records.all().enumerate() {
-        let r = record.record(i, 0);
+        let r = program.aliases.records.by_id(i);
         let mut types = values
             .contains(&i)
             .then_some(Ty::Record(r))

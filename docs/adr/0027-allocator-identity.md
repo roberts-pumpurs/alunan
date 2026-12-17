@@ -17,6 +17,9 @@ the explicit allocator argument and the allocation effect. Check the
 identity through helpers, callbacks and handlers. Keep bare `Alloc`
 for callers that allow requests through any allocator.
 
+[ADR 0216](0216-record-allocators.md) tracks two allocator identities
+through a struct constructor, a helper return and a split.
+
 ## Match each owner to one allocator
 
 Suppose `saved` and `scratch` are two arenas of the same type.

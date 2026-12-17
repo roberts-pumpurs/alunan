@@ -55,6 +55,12 @@ impl Signature {
 
 type LibraryBody = (Signature, Vec<Stmt>);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FieldAllocator {
+    Named(usize),
+    Hidden(LocalId, usize),
+}
+
 struct Builder<'a> {
     required: Vec<(Effect, Span)>,
     directory_callbacks: Vec<(usize, Vec<Ty>)>,
@@ -431,17 +437,21 @@ impl Builder<'_> {
         }
     }
 
-    // Every arm must borrow from the same allocator. A permission can
-    // hide its name, in which case only the same receiver proves equality.
-    fn storage_source(&self, id: LocalId) -> LocalId {
-        self.selections
-            .get(id)
+    fn field_allocator(&self, place: Place) -> FieldAllocator {
+        let place = self
+            .selections
+            .get(place.local)
             .and_then(|places| places.first())
-            .map_or_else(|| self.held.root(id), |place| place.local)
-    }
-
-    fn field_allocator(&self, id: LocalId) -> Option<usize> {
-        self.ty(self.storage_source(id)).record().unwrap().brand
+            .copied()
+            .unwrap_or(place);
+        let root = self.held.root(place.local);
+        let record = self.ty(root).record().unwrap();
+        let field = &self.defs.aliases.records.get(record).fields[place.field.unwrap()];
+        let slot = crate::identity::parameter(field.ty).unwrap();
+        match record.brands[slot] {
+            Some(id) => FieldAllocator::Named(id),
+            None => FieldAllocator::Hidden(root, slot),
+        }
     }
 
     fn check_branch_type(
@@ -457,14 +467,12 @@ impl Builder<'_> {
         }
         if let Ty::SelectedStorage(view, access) = expected
             && self.selections.get(dest).is_some()
-            && self.storage_source(dest) != self.storage_source(value)
-            && (self.field_allocator(dest).is_none()
-                || self.field_allocator(dest) != self.field_allocator(value))
+            && self.field_allocator(Place::whole(dest)) != self.field_allocator(Place::whole(value))
         {
             if access == Access::Exclusive {
                 return Err(Error::new(
                     site.clone(),
-                    "select mutable fields on one receiver or name the same allocator on both inputs",
+                    "select mutable fields that share a declared parameter or name the same allocator on both inputs",
                 ));
             }
             let read = match view {
@@ -2084,11 +2092,9 @@ impl Builder<'_> {
                     .iter()
                     .zip(&values)
                     .find_map(|((_, ty), &value)| {
-                        if crate::identity::parameter(*ty) == Some(slot) {
-                            crate::identity::parameter(self.ty(value))
-                        } else {
-                            None
-                        }
+                        crate::identity::parameters(*ty)
+                            .zip(crate::identity::parameters(self.ty(value)))
+                            .find_map(|(formal, actual)| (formal == slot).then_some(actual))
                     })
             };
             let Some(brand) = brand else {

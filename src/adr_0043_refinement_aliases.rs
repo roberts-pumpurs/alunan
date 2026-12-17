@@ -407,10 +407,10 @@ impl Aliases {
             };
         }
         if let Some(mut record) = self.record(&t.name)
-            && record.brand.is_some()
+            && record.has_storage()
             && !t.args.is_empty()
         {
-            record.brand = Some(crate::identity::brand(t, brands)?);
+            record.brands = crate::identity::record_brands(record, t, brands)?;
             return match &t.bound {
                 Some(Bound::Fields(selection, names)) => self
                     .records
@@ -481,7 +481,7 @@ impl Aliases {
                 }
                 member
             } else if let Ty::Buffer(storage) = success {
-                if record.brand != Some(storage.brand) {
+                if record.single_brand() != Some(storage.brand) {
                     return Err(Error::new(
                         value.span.clone(),
                         "the returned storage and recovery owner must use the same allocator identity",
@@ -508,9 +508,15 @@ impl Aliases {
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()
             && t.bound.is_none()
-            && (value.name == "(,)" || self.record(&value.name).is_some_and(|r| r.brand.is_some()))
+            && (value.name == "(,)" || self.record(&value.name).is_some_and(|r| r.has_storage()))
         {
             let payload = self.result_type(value, brands)?;
+            if payload.owned_record().is_some_and(|r| r.two_brands()) {
+                return Err(Error::new(
+                    value.span.clone(),
+                    "a Result can carry only one allocator identity",
+                ));
+            }
             let Some(success @ ResultShape::Record(_)) = ResultShape::from_value(payload) else {
                 return Err(Error::new(
                     value.span.clone(),
@@ -581,7 +587,7 @@ impl Aliases {
                     "owned file fields require a file policy",
                 ));
             }
-            if selected.brand.is_some() {
+            if selected.has_storage() {
                 return Err(Error::new(
                     t.span.clone(),
                     "owned fields require an allocator identity",
@@ -609,11 +615,10 @@ impl Aliases {
                     format!("{} requires a file policy", t.name),
                 ));
             }
-            if matches!(ty, Ty::Record(r) if r.brand.is_some()) {
-                return Err(Error::new(
-                    t.span.clone(),
-                    format!("{} requires one declared allocator identity", t.name),
-                ));
+            if let Ty::Record(r) = ty
+                && r.has_storage()
+            {
+                crate::identity::record_brands(*r, t, &[])?;
             }
             return Ok(*ty);
         }
@@ -801,11 +806,16 @@ fn resolve_field(
                 ));
             }
             (ty, None)
-        } else if let [brand] = parameters
-            && (matches!(t.name.as_str(), "String" | "Buffer") && t.bound.is_none()
-                || aliases.record(&t.name).is_some_and(|r| r.brand.is_some()) && !t.args.is_empty())
+        } else if !parameters.is_empty()
+            && matches!(t.name.as_str(), "String" | "Buffer")
+            && t.bound.is_none()
+            || parameters.len() == 1
+                && aliases
+                    .record(&t.name)
+                    .is_some_and(|r| r.has_storage() && !r.two_brands())
+                && !t.args.is_empty()
         {
-            (aliases.result_type(&t, std::slice::from_ref(brand))?, None)
+            (aliases.result_type(&t, parameters)?, None)
         } else if t.args.is_empty()
             && t.bound.is_none()
             && let Some(id) = aliases.value_enum(&t.name)
@@ -875,10 +885,10 @@ pub fn resolve(
                 }
                 Pending::Branded(brand, t) => {
                     let ty = aliases.result_type(&t, &[brand])?;
-                    if !matches!(ty,Ty::Record(r) if r.brand.is_some()) {
+                    if !matches!(ty,Ty::Record(r) if r.single_brand().is_some()) {
                         return Err(Error::new(
                             t.span,
-                            "allocator alias requires a struct with owned fields",
+                            "allocator alias requires a struct with one live allocator parameter",
                         ));
                     }
                     (Alias::Value(ty), t.span)
@@ -892,7 +902,7 @@ pub fn resolve(
                     if parameters.len() > 2 || matches!(parameters.as_slice(), [a, b] if a == b) {
                         return Err(Error::new(
                             span,
-                            "expected one allocator parameter or a policy and a distinct optional grant",
+                            "expected up to two distinct allocator parameters or a policy and a distinct optional grant",
                         ));
                     }
                     let mut declaration = crate::adr_0035_library_policies::Declaration {
@@ -934,19 +944,39 @@ pub fn resolve(
                         Ok(std::rc::Rc::new(f))
                     }))?;
                     let record = aliases.records.declare(declaration);
-                    if record.files.is_some() && record.brand.is_some() {
+                    if record.files.is_some() && record.has_storage() {
                         return Err(Error::new(
                             span,
                             "a file policy cannot also name an allocator identity",
                         ));
                     }
                     if parameters.len() == 2 && record.files.is_none() {
-                        return Err(Error::new(
-                            span,
-                            "a second struct parameter requires a file field with a grant",
-                        ));
+                        if !record.two_brands() {
+                            return Err(Error::new(
+                                span,
+                                "each struct allocator parameter must name an owned field",
+                            ));
+                        }
+                        let declaration = aliases.records.get(record);
+                        if record.borrowed
+                            || declaration
+                                .fields
+                                .iter()
+                                .any(|f| matches!(f.ty, Ty::Record(_)))
+                            || declaration
+                                .fields
+                                .iter()
+                                .filter(|f| f.ty.holds_buffer())
+                                .count()
+                                != 2
+                        {
+                            return Err(Error::new(
+                                span,
+                                "a struct with two allocator parameters requires two direct storage fields and no views or nested structs",
+                            ));
+                        }
                     }
-                    if !parameters.is_empty() && record.brand.is_none() && record.files.is_none() {
+                    if !parameters.is_empty() && !record.has_storage() && record.files.is_none() {
                         return Err(Error::new(span, "unused struct allocator identity"));
                     }
                     (Alias::Value(Ty::Record(record)), span)

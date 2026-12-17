@@ -1,6 +1,6 @@
 use super::{
-    Access, Builder, Effect, Error, Errors, Expr, Kind, Loan, LocalId, Op, Result, ResultShape,
-    Span, Ty,
+    Access, Builder, Effect, Error, Errors, Expr, FieldAllocator, Kind, Loan, LocalId, Op, Result,
+    ResultShape, Span, Ty,
 };
 use crate::{
     data::{Exit, Place, Storage, View},
@@ -105,11 +105,10 @@ impl Builder<'_> {
         Ok((id, brand))
     }
 
-    fn swap_operand(&mut self, owner: &str, arg: &Expr) -> Result<(Place, Option<usize>)> {
+    fn swap_operand(&mut self, owner: &str, arg: &Expr) -> Result<(Place, FieldAllocator)> {
         let (place, brand, view) =
             if let Some((place, view)) = self.storage_field(arg, Access::Exclusive, true)? {
                 let root = self.held.root(place.local);
-                let record = self.ty(root).record().unwrap();
                 self.loans.push(Loan {
                     place: Place {
                         local: root,
@@ -118,12 +117,12 @@ impl Builder<'_> {
                     access: Access::Exclusive,
                     span: arg.span.clone(),
                 });
-                (place, record.brand, view)
+                (place, self.field_allocator(place), view)
             } else {
                 let (id, brand) = self.resource(arg, Resource::Buffer)?;
                 (
                     Place::whole(id),
-                    Some(brand),
+                    FieldAllocator::Named(brand),
                     self.ty(id).storage().unwrap().view,
                 )
             };
@@ -152,23 +151,16 @@ impl Builder<'_> {
         let (a, first) = self.swap_operand(owner, left)?;
         let (b, second) = self.swap_operand(owner, right)?;
         self.loans.truncate(start);
-        // Two fields of one struct share the same allocator even when
-        // a permission hides its name. Two unnamed inputs need not agree.
-        if self.held.root(a.local) != self.held.root(b.local) {
+        if first != second {
             let message = match (first, second) {
-                (Some(i), Some(j)) if i == j => None,
-                (Some(i), Some(j)) => Some(format!(
+                (FieldAllocator::Named(i), FieldAllocator::Named(j)) => format!(
                     "allocator identity mismatch: expected {}, found {}",
                     self.brands[i], self.brands[j]
-                )),
-                _ => Some(
-                    "swap requires the same named allocator identity on both inputs".to_owned(),
                 ),
+                _ => "swap requires the same named allocator identity on both inputs".to_owned(),
             };
-            if let Some(message) = message {
-                return Err(Error::new(right.span.clone(), message)
-                    .related(left.span.clone(), "first swap operand"));
-            }
+            return Err(Error::new(right.span.clone(), message)
+                .related(left.span.clone(), "first swap operand"));
         }
         Ok((Ty::Unit, Op::Swap([a, b])))
     }
@@ -258,7 +250,10 @@ impl Builder<'_> {
         let start = self.loans.len();
         let field = self.append_field(dest, receiver.is_none())?;
         let (buffer, brand, part_type) = if let Some((place, view)) = field {
-            let brand = self.field_allocator(place.local);
+            let brand = match self.field_allocator(place) {
+                FieldAllocator::Named(id) => Some(id),
+                FieldAllocator::Hidden(..) => None,
+            };
             if receiver.is_some() != (view == View::Text) {
                 return Err(Error::new(
                     dest.span.clone(),

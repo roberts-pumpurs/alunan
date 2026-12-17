@@ -11,11 +11,30 @@ pub struct Record {
     pub id: usize,
     pub width: usize,
     pub borrowed: bool,
-    pub brand: Option<usize>,
+    pub brands: [Option<usize>; 2],
     pub files: Option<crate::adr_0031_grant_identity::FileScope>,
 }
 
 impl Record {
+    pub fn has_storage(self) -> bool {
+        self.brands != [None, None]
+    }
+
+    pub fn two_brands(self) -> bool {
+        matches!(self.brands, [Some(_), Some(_)])
+    }
+
+    pub fn single_brand(self) -> Option<usize> {
+        match self.brands {
+            [Some(i), None] | [None, Some(i)] => Some(i),
+            _ => None,
+        }
+    }
+
+    pub fn selected_brands(self, source: [Option<usize>; 2]) -> [Option<usize>; 2] {
+        std::array::from_fn(|i| self.brands[i].and(source[i]))
+    }
+
     pub fn accepted_by(self, expected: Self) -> bool {
         self.id == expected.id
             && match (expected.files, self.files) {
@@ -48,15 +67,17 @@ pub struct Declaration {
 }
 
 impl Declaration {
-    pub fn record(&self, id: usize, brand: usize) -> Record {
+    pub fn record(&self, id: usize, arguments: [Option<usize>; 2]) -> Record {
+        let mut brands = [None; 2];
+        for field in &self.fields {
+            if let Some(slot) = crate::identity::parameter(field.ty) {
+                brands[slot] = arguments[slot];
+            }
+        }
         Record {
             id,
             width: self.fields.len(),
-            brand: self
-                .fields
-                .iter()
-                .any(|f| f.ty.holds_buffer())
-                .then_some(brand),
+            brands,
             files: self.fields.iter().find_map(|f| f.ty.file_policy()),
             borrowed: self.fields.iter().any(|f| f.ty.borrowed_view()),
         }

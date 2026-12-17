@@ -131,13 +131,19 @@ impl Resolved {
             if declaration.root != record.id {
                 return Err(Error::new(span, "declare methods on the original struct"));
             }
-            if brand.is_some() && record.brand.is_none() {
+            if brand.is_some() && record.two_brands() {
+                return Err(Error::new(
+                    span,
+                    "an impl can name only one allocator identity",
+                ));
+            }
+            if brand.is_some() && !record.has_storage() {
                 return Err(Error::new(
                     span,
                     format!("{name} has no allocator identity"),
                 ));
             }
-            record.brand = brand.as_ref().map(|_| 0);
+            record.brands = [brand.as_ref().map(|_| 0), None];
             (
                 MethodRoot::Record(record.id),
                 declaration.span.clone(),
@@ -411,7 +417,7 @@ impl Resolved {
             }
             sig.name = format!("{bound}<{name}>.{}", sig.name);
             let mut receiver = record;
-            receiver.brand = None;
+            receiver.brands = [None; 2];
             // The declaration counts explicit arguments. The body also has self in slot zero.
             if let Some((bound, _)) = &mut sig.result_bound {
                 *bound = bound.substitute(|i| crate::adr_0042_reusable_indices::Limit::Slot(i + 1));

@@ -180,7 +180,7 @@ impl ResultShape {
             Ty::Float => Self::Scalar(Scalar::Float),
             Ty::OwnedFile(policy) => Self::File(policy),
             Ty::Buffer(brand) => Self::Buffer(brand),
-            Ty::Record(r) if !r.borrowed => Self::Record(r),
+            Ty::Record(r) if !r.borrowed && !r.two_brands() => Self::Record(r),
             Ty::Result(shape, e) => Self::Nested(crate::unions::Scalars::from_shape(shape)?, e),
             _ => return None,
         })
@@ -192,7 +192,7 @@ impl ResultShape {
             Self::File(p) => Ty::OwnedFile(p),
             Self::Recovery(_, RecoveryValue::Scalar(s)) => s.ty(),
             Self::Recovery(record, RecoveryValue::Storage(view)) => Ty::Buffer(Storage {
-                brand: record.brand.expect("storage retry handle"),
+                brand: record.single_brand().expect("storage retry handle"),
                 view,
             }),
             Self::Text => Ty::Text,
@@ -317,7 +317,7 @@ impl Ty {
             Self::Record(r)
             | Self::RecoveryPair(r, _)
             | Self::Result(ResultShape::Record(r) | ResultShape::Recovery(r, _), _)
-                if r.brand.is_some() =>
+                if r.has_storage() =>
             {
                 Some(r)
             }
@@ -341,7 +341,7 @@ impl Ty {
             Self::Buffer(storage) | Self::Result(ResultShape::Buffer(storage), _) => Some(storage),
             Self::Result(ResultShape::Recovery(record, RecoveryValue::Storage(view)), _) => {
                 Some(Storage {
-                    brand: record.brand?,
+                    brand: record.single_brand()?,
                     view,
                 })
             }

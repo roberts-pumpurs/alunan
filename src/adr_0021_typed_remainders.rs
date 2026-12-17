@@ -22,7 +22,7 @@ impl Records {
     }
 
     pub fn by_id(&self, id: usize) -> Record {
-        self.0.borrow()[id].record(id, 0)
+        self.0.borrow()[id].record(id, [Some(0), Some(1)])
     }
 
     pub fn get(&self, record: Record) -> Rc<Declaration> {
@@ -50,7 +50,7 @@ impl Records {
     pub fn declare(&mut self, mut declaration: Declaration) -> Record {
         let records = self.0.get_mut();
         declaration.root = records.len();
-        let record = declaration.record(declaration.root, 0);
+        let record = declaration.record(declaration.root, [Some(0), Some(1)]);
         records.push(Rc::new(declaration));
         record
     }
@@ -72,7 +72,7 @@ impl Records {
             .enumerate()
             .find(|(_, decl)| decl.positional && decl.fields.iter().map(|f| f.ty).eq(types))
         {
-            return Ok(decl.record(id, brand));
+            return Ok(decl.record(id, [Some(brand), None]));
         }
         let id = records.len();
         let declaration = Declaration {
@@ -94,7 +94,7 @@ impl Records {
             copy: false,
             span: span.clone(),
         };
-        let record = declaration.record(id, brand);
+        let record = declaration.record(id, [Some(brand), None]);
         records.push(Rc::new(declaration));
         Ok(record)
     }
@@ -125,7 +125,7 @@ impl Records {
             .map(|(field, _)| field.clone())
             .collect();
         let selected = |decl: &Declaration, id| {
-            let mut r = decl.record(id, source.brand.unwrap_or_default());
+            let mut r = decl.record(id, source.brands);
             r.files = r.files.and(source.files);
             r
         };
