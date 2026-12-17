@@ -239,15 +239,18 @@ impl Aliases {
                     ),
                 ));
             }
-            if self
-                .payloads
-                .iter()
-                .any(|(&(e, _), p)| member == e && !matches!(p.first, Field::Value(_)))
-            {
+            if self.payloads.iter().any(|(&(e, _), p)| {
+                member == e
+                    && match p.first {
+                        Field::Value(_) => false,
+                        Field::Error(error) => !self.fieldless_enum(error),
+                        Field::Owner(_) => true,
+                    }
+            }) {
                 return Err(Error::new(
                     site.clone(),
                     format!(
-                        "cannot nest {}, the first field of a nested payload must be a scalar or scalar union",
+                        "cannot nest {}, the first field of a nested payload must be a scalar, scalar union or fieldless enum",
                         member.name(self)
                     ),
                 ));
@@ -271,6 +274,10 @@ impl Aliases {
 
     pub fn leaf(&self, member: Errors) -> bool {
         member.single() && !member.paired() && !self.wrappers.contains(&member)
+    }
+
+    pub fn fieldless_enum(&self, member: Errors) -> bool {
+        self.leaf(member) && self.enums.iter().any(|e| e.member == member)
     }
 
     pub fn payload(&self, member: Errors, index: usize) -> Option<Payload> {

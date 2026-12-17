@@ -72,6 +72,13 @@ state before the foreground reads it. One run latches another event
 during that read. Only the next binding sees the new flag. The
 other run delivers a stale interrupt and expects no second write.
 
+The [driver program](../../tests/library/board-hal.alu) runs serial
+loopback, I²C and SPI transactions and an ADC to PWM control loop.
+It signals success through the virtual lamp. Both bus simulations
+exercise a failed transfer and failed cleanup in the same call.
+They then check that another device cannot use the controller until
+recovery.
+
 The script relinks the firmware with four incorrect layouts in a
 temporary directory. Alunan must reject misplaced code, a stack
 overlap and incorrect addresses for the startup copy and clear.

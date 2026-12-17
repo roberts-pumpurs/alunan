@@ -65,7 +65,7 @@ os.execv(os.environ["REAL_ZIG"], ["zig", *args])
     print("4 invalid linked layouts rejected before installation")
 
 
-def emulate(image, code, events, injection, loss=0, lamp_fault=False):
+def emulate(image, code, events, injection, loss=0, lamp_fault=False, *, budget=10000):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     cpu.mem_map(FLASH, 128 * 1024)
     cpu.mem_map(RAM, 32 * 1024)
@@ -154,8 +154,9 @@ def emulate(image, code, events, injection, loss=0, lamp_fault=False):
     cpu.hook_add(UC_HOOK_CODE, schedule)
     foreground = reset
     while True:
-        cpu.emu_start(foreground, FLASH + 131072, count=10000)
+        cpu.emu_start(foreground, FLASH + 131072, count=budget)
         if delay != 0:
+            assert trace and trace[-1][:2] == ("write", 28), f"{image} did not exit within {budget} instructions"
             break
         assert enabled
         delay = None
@@ -227,9 +228,10 @@ with TemporaryDirectory() as work:
     hal = Path(work) / "hal"
     subprocess.run([ALU, "build", "--target", arm, "../../tests/library/board-hal.alu",
                     "-o", hal], check=True)
-    trace, _, _ = emulate(hal, 0, 0, "disabled")
+    # The combined driver tests executed 11,686 foreground instructions with Zig 0.14.1.
+    trace, _, _ = emulate(hal, 0, 0, "disabled", budget=20000)
     assert trace == [("write", 4, 1), ("read", 8, 0), ("write", 28, 0)], trace
-    print("Linked ARM serial loopback, SPI transactions and PWM control loop reported success through the lamp")
+    print("Linked ARM serial loopback, I2C and SPI transactions and PWM control loop reported success through the lamp")
     division = Path(work) / "division"
     subprocess.run([ALU, "build", "--target", arm, "../../tests/library/board-division.alu",
                     "-o", division], check=True)

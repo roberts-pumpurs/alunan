@@ -1,6 +1,8 @@
 mod serial;
 mod control;
 mod spi;
+mod i2c;
+use crate::i2c::i2c;
 use crate::spi::spi;
 use crate::control::control;
 use crate::serial::loopback;
@@ -10,6 +12,8 @@ use std::hal::gpio::OutputPin;
 fn main(lamp: &mut Lamp) -> Int needs LampWrite {
     let serial = loopback();
     if serial != 0 { return serial; }
+    let i2cStatus = i2c();
+    if i2cStatus != 0 { return i2cStatus; }
     let spiStatus = spi();
     if spiStatus != 0 { return spiStatus; }
     let status = control();

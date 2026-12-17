@@ -216,8 +216,8 @@ and payload. The same rule applies to `mapErr(Wrapped.Inner)` and
 direct construction with `Wrapped.Inner(Issue.Bad(1u8))`.
 
 A nested enum can mix fieldless variants with variants carrying one
-scalar or scalar union. Its payload variants must appear in the first
-255 positions. The [layout comparison](../research/error-layout.md#nested-scalar-causes)
+scalar, scalar union or [fieldless enum](0165-nested-enum-fields.md).
+Its payload variants must appear in the first 255 positions. The [layout comparison](../research/error-layout.md#nested-scalar-causes)
 explains this prototype limit. The checker rejects [recursive
 causes](../../tests/programs/nested-cause-recursive.alu) and a pair
 inside either side of FinishError. A [single-field wrapper](0159-wrapped-transfers.md)

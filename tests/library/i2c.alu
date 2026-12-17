@@ -1,0 +1,198 @@
+use std::hal::i2c::{I2cController, I2cRead, I2cWrite, I2cWriteRead, read, write, writeRead};
+use std::hal::i2c::{State, Stop, BusPhase, BusError, TransferError};
+
+enum Device { Clock, Memory }
+enum Fault { None, Reject, Lost, Short, Unknown, StopOnly, ShortAndStop }
+
+struct Controller {
+    device: Device, fault: Fault, status: State,
+    starts: usize, repeated: usize, stops: usize, sent: usize
+}
+
+impl Controller {
+    fn bind(&mut self, device: Device) -> Bool {
+        if self.status != State.Ready { return false; }
+        self.device = device;
+        true
+    }
+
+    fn recover(&mut self) -> Unit {
+        self.status = State.Ready;
+        self.fault = Fault.None;
+    }
+
+    fn start(&mut self) -> Unit {
+        if self.status == State.Busy { self.repeated = wrappingAdd(self.repeated, 1); }
+        self.status = State.Busy;
+        self.starts = wrappingAdd(self.starts, 1);
+    }
+}
+
+impl I2cController<{}> for Controller {
+    fn state(&self) -> State { self.status }
+
+    fn startWrite(&mut self, command: Bytes) -> Result<Unit, TransferError> {
+        self.start();
+        if self.fault == Fault.Reject { return Err(TransferError.AddressRejected(BusPhase.WriteAddress)); }
+        if self.fault == Fault.Lost && command.len() > 1 {
+            self.sent = 1;
+            return Err(TransferError.ArbitrationLost(1, BusPhase.Command));
+        }
+        self.sent = command.len();
+        Ok(())
+    }
+
+    fn startRead(&mut self, into: &mut [u8]) -> Result<Unit, TransferError> {
+        self.start();
+        if self.fault == Fault.Unknown { return Err(TransferError.UnknownDevice(BusPhase.Reply)); }
+        let byte = if self.device == Device.Clock { 42u8 } else { 77u8 };
+        let mut i = 0;
+        while i < into.len() {
+            if i == 2 && (self.fault == Fault.Short || self.fault == Fault.ShortAndStop) {
+                return Err(TransferError.Timeout(i, BusPhase.Reply));
+            }
+            into[i] = byte;
+            i += 1;
+        }
+        Ok(())
+    }
+
+    fn stop(&mut self) -> Stop {
+        self.stops = wrappingAdd(self.stops, 1);
+        if self.fault == Fault.StopOnly || self.fault == Fault.ShortAndStop { return Stop.Failed; }
+        self.status = State.Ready;
+        Stop.Complete
+    }
+
+    fn retire(&mut self) -> Unit { self.status = State.Unavailable; }
+}
+
+impl I2cRead<{}> for Controller {
+    fn read(&mut self, into: &mut [u8]) -> Result<Unit, BusError> {
+        read(&mut self, &mut into)
+    }
+}
+
+impl I2cWrite<{}> for Controller {
+    fn write(&mut self, command: Bytes) -> Result<Unit, BusError> {
+        write(&mut self, command)
+    }
+}
+
+impl I2cWriteRead<{}> for Controller {
+    fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError> {
+        writeRead(&mut self, command, &mut into)
+    }
+}
+
+fn controller(fault: Fault) -> Controller {
+    Controller {
+        device: Device.Clock, fault: fault, status: State.Ready,
+        starts: 0, repeated: 0, stops: 0, sent: 0
+    }
+}
+
+fn sample<E, D: I2cWriteRead<E>>(device: &mut D, reply: &mut [u8]) -> Result<Unit, BusError> needs E {
+    device.writeRead(b"abc", &mut reply)
+}
+
+fn success() -> Result<Bool, BusError> {
+    let mut bus = controller(Fault.None);
+    let mut reply = [0u8; 3];
+    sample(&mut bus, &mut reply)?;
+    if reply[2] != 42u8 || bus.starts != 2 || bus.repeated != 1 || bus.stops != 1 { return Ok(false); }
+    if !bus.bind(Device.Memory) { return Ok(false); }
+    bus.write(b"x")?;
+    bus.read(&mut reply)?;
+    Ok(reply[2] == 77u8 && bus.starts == 4 && bus.repeated == 1 && bus.stops == 3 && bus.sent == 1)
+}
+
+fn invalid(result: Result<Unit, BusError>) -> Bool {
+    match move result { Err(BusError.Invalid) => true, Err(_) => false, Ok(_) => false, }
+}
+
+fn validation() -> Bool {
+    let mut bus = controller(Fault.None);
+    let mut empty = [0u8; 0];
+    let mut dest = [0u8; 1];
+    if !invalid(bus.writeRead(b"", &mut dest)) { return false; }
+    if !invalid(bus.writeRead(b"x", &mut empty)) { return false; }
+    if !invalid(bus.write(b"")) || !invalid(bus.read(&mut empty)) { return false; }
+    bus.status = State.Busy;
+    match bus.read(&mut dest) {
+        Err(BusError.Busy) => bus.starts == 0 && bus.stops == 0 && bus.status == State.Busy,
+        Err(_) => false,
+        Ok(_) => false,
+    }
+}
+
+fn failure(fault: Fault) -> Bool {
+    let mut bus = controller(fault);
+    let mut reply = [0xffu8; 3];
+    let valid = match sample(&mut bus, &mut reply) {
+        Err(BusError.Transfer(error)) => match move error {
+            TransferError.AddressRejected(phase) => match move phase {
+                BusPhase.WriteAddress => fault == Fault.Reject && bus.sent == 0 && bus.starts == 1 && bus.stops == 1,
+                _: BusPhase => false,
+            },
+            TransferError.ArbitrationLost(done, phase) => match move phase {
+                BusPhase.Command => fault == Fault.Lost && done == 1 && bus.sent == 1 && bus.starts == 1 && bus.stops == 0,
+                _: BusPhase => false,
+            },
+            TransferError.Timeout(done, phase) => match move phase {
+                BusPhase.Reply => fault == Fault.Short && done == 2 && bus.stops == 1,
+                _: BusPhase => false,
+            },
+            TransferError.UnknownDevice(phase) => match move phase {
+                BusPhase.Reply => fault == Fault.Unknown && bus.stops == 1,
+                _: BusPhase => false,
+            },
+            _: TransferError => false,
+        },
+        Err(BusError.TransferAndStop(error)) => match move error {
+            TransferError.Timeout(done, phase) => match move phase {
+                BusPhase.Reply => fault == Fault.ShortAndStop && done == 2 && bus.stops == 1,
+                _: BusPhase => false,
+            },
+            _: TransferError => false,
+        },
+        Err(BusError.Stop) => fault == Fault.StopOnly && bus.stops == 1 && reply[2] == 42u8,
+        Err(_) => false,
+        Ok(_) => false,
+    };
+    if !valid { return false; }
+    if fault == Fault.Short || fault == Fault.ShortAndStop {
+        if bus.repeated != 1 || reply[0] != 42u8 || reply[1] != 42u8 || reply[2] != 255u8 { return false; }
+    }
+    if fault == Fault.Reject || fault == Fault.Short || fault == Fault.Unknown {
+        return bus.status == State.Ready;
+    }
+    if bus.bind(Device.Memory) { return false; }
+    let starts = bus.starts;
+    let stops = bus.stops;
+    match bus.read(&mut reply) {
+        Err(BusError.Unavailable) => {},
+        Err(_) => { return false; },
+        Ok(_) => { return false; },
+    };
+    if bus.starts != starts || bus.stops != stops { return false; }
+    bus.recover();
+    if !bus.bind(Device.Memory) { return false; }
+    match bus.read(&mut reply) { Ok(_) => reply[2] == 77u8, Err(_) => false, }
+}
+
+pub fn i2c() -> Int {
+    if !validation() { return 1; }
+    if !failure(Fault.Reject) { return 2; }
+    if !failure(Fault.Lost) { return 3; }
+    if !failure(Fault.Short) { return 4; }
+    if !failure(Fault.Unknown) { return 5; }
+    if !failure(Fault.StopOnly) { return 6; }
+    if !failure(Fault.ShortAndStop) { return 7; }
+    match success() {
+        Ok(valid) => match valid { true => 0, false => 8, },
+        Err(_) => 9,
+    }
+}
+
+fn main() -> Int { i2c() }

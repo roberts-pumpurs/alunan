@@ -255,7 +255,12 @@ fn success_fields(value: &str, layout: Ty) -> String {
     }
 }
 
-fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
+fn statement(
+    inst: &Instruction,
+    body: &Body,
+    captures: usize,
+    aliases: &crate::aliases::Aliases,
+) -> String {
     let local = |id| binding(id, captures);
     let scalar_bits = |id: LocalId| {
         if body.locals[id].0 == Ty::Float {
@@ -401,6 +406,14 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::UnwrapError(x, 0) if matches!(body.locals[inst.dest].0, Ty::Buffer(_)) => {
             format!("&{}.buffer", local(*x))
+        }
+        // A nested fieldless enum has one statically known family. Its ordinal
+        // occupies the payload word. The four-bit union tag cannot hold its ID.
+        Op::UnwrapError(x, 0)
+            if let Ty::Error(e) | Ty::BorrowedError(e) = body.locals[inst.dest].0
+                && aliases.fieldless_enum(e) =>
+        {
+            format!("(Result){{.error={}, .value={}.value}}", tag(e), local(*x))
         }
         Op::UnwrapError(x, 1) => {
             let from = local(*x);
@@ -1780,7 +1793,7 @@ static {result} alu_rust_{index}({view}) {{
                 writeln!(
                     c,
                     "    {} // line {}",
-                    statement(inst, body, captures),
+                    statement(inst, body, captures, &program.aliases),
                     line(&body.sites[inst.site])
                 )
                 .unwrap();

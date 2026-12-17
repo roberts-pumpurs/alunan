@@ -16,7 +16,8 @@ rg -n 'BusPhase|Unavailable' examples/weather/retry.alu
 The [provider](../../src/adr_0071_host_environments/chip_a.c) checks the
 controller after each bus write. The [endpoint](../../src/library/sensor.alu)
 maps each loss to a portable phase. It marks the port unavailable
-before returning `Err(BusError.ArbitrationLost(phase))`. The reader
+before [wrapping](0165-nested-enum-fields.md)
+`TransferError.ArbitrationLost(0, phase)` in `BusError.Transfer`. The reader
 has to follow the binding of `phase` to see which variants can reach
 that return. All three paths share the same state change.
 

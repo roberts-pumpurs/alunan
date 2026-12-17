@@ -201,6 +201,14 @@ driver and interrupt APIs to the rules they depend on.
 | [0155. Borrowed callback records](adr/0155-bound-records.md) | Accepted for the prototype | Keep a message and its payload borrowed across a socket callback. |
 | [0156. Unsigned division](adr/0156-unsigned-division.md) | Accepted for the prototype | Prove nonzero divisors and format decimal values into a borrowed slice. |
 | [0157. WebSocket message deadlines](adr/0157-websocket-message-deadlines.md) | Accepted for macOS and Linux | Share one read deadline across fragments and pings. Allow idle waits between messages on the server. |
+| [0158. Trait result bounds](adr/0158-trait-result-bounds.md) | Accepted for the prototype | Let a serial driver use a checked byte count as a slice bound. |
+| [0159. Wrapped transfers](adr/0159-wrapped-transfers.md) | Accepted for the prototype | Preserve a byte count and a cause when a relay wraps a send failure. |
+| [0160. Enum causes](adr/0160-enum-causes.md) | Accepted for the prototype | Report the I²C phase that lost arbitration. |
+| [0161. UTF-8 prefixes](adr/0161-utf8-prefix.md) | Accepted for the prototype | Reject invalid WebSocket text before the last fragment and keep incomplete characters across reads. |
+| [0162. Workspace membership](adr/0162-workspace-membership.md) | Accepted for the prototype | Resolve one lock per workspace member after following symlinks. |
+| [0163. Trait return values](adr/0163-trait-values.md) | Accepted for the prototype | Return structs and fieldless enums through a trait bound. |
+| [0164. Borrowed struct slices](adr/0164-record-slices.md) | Accepted for the prototype | Copy descriptors and retain the loans of their byte sources. |
+| [0165. Nested enum fields](adr/0165-nested-enum-fields.md) | Accepted for the prototype | Recover an enum's declaration from the type of a wrapped field. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

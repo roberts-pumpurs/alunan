@@ -39,7 +39,9 @@ impl Fault {
     fn cause(self) -> Cause {
         match self {
             Self::Plain(_) | Self::RaisedInfo(_) => Cause::Plain(self.outer()),
-            Self::Fields(member, index, Ok(value), None) => Cause::Scalar(member, index, value),
+            Self::Fields(member, index, first, None) => {
+                Cause::Scalar(member, index, Payload::nested(first))
+            }
             _ => unreachable!("checked error cause"),
         }
     }
@@ -62,6 +64,15 @@ enum Payload {
 }
 
 impl Payload {
+    // The projected type supplies a fieldless enum's declaration.
+    fn nested(first: Result<Self, Cause>) -> Self {
+        match first {
+            Ok(value) => value,
+            Err(Cause::Plain(Failure::Variant(_, ordinal))) => Self::Scalar(ordinal),
+            _ => unreachable!("checked nested payload"),
+        }
+    }
+
     fn save(value: &Value<'_>) -> Self {
         match value {
             Value::Union(member, n) => Self::Union(*member, *n),
@@ -1321,10 +1332,15 @@ impl Program {
                             Value::Result(Err(Fault::Fields(
                                 member,
                                 index,
-                                Ok(value),
+                                value,
                                 Some(cause),
                             ))) => Value::Result(Err(Fault::WrappedPair(
-                                c.member, c.index, member, index, value, cause,
+                                c.member,
+                                c.index,
+                                member,
+                                index,
+                                Payload::nested(value),
+                                cause,
                             ))),
                             Value::Result(Err(e)) => Value::Result(Err(Fault::Fields(
                                 c.member,
@@ -1448,6 +1464,12 @@ impl Program {
                         | (Fault::Cleanup(_, _, error), 1)
                         | (Fault::Fields(_, _, _, Some(error)), 1) => {
                             Value::Result(Err(error.load()))
+                        }
+                        (Fault::Fields(_, _, Ok(Payload::Scalar(ordinal)), _), 0)
+                            if let Ty::Error(member) | Ty::BorrowedError(member) =
+                                body.locals[instr.dest].0 =>
+                        {
+                            Value::plain(Err(Failure::Variant(member, ordinal)))
                         }
                         (Fault::Fields(_, _, Ok(value), _), 0) => value.load(),
                         _ => unreachable!("checked payload pattern"),

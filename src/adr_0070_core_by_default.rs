@@ -49,7 +49,11 @@ pub const SOURCES: &[Source] = &[
     library!("std::hal::pwm", "pwm", ; "Ticks", "Duty", "DutyError"),
     library!("std::hal::time", "delay", ; "Delay", "DelayError"),
     library!("std::hal::gpio", "gpio", ; "InputPin", "OutputPin", "OutputState", "PinError"),
-    library!("std::hal::i2c", "i2c", ; "BusError", "BusPhase", "I2cWriteRead"),
+    library!(
+        "std::hal::i2c", "i2c", "read", "write", "writeRead";
+        "BusError", "BusPhase", "TransferError", "State", "Stop",
+        "I2cRead", "I2cWrite", "I2cWriteRead", "I2cController"
+    ),
     library!(
         "std::hal::spi", "spi", "write", "exchange", "transact";
         "Operation", "Segment", "Step", "Mode", "BitOrder", "Config",

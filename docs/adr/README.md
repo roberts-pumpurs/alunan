@@ -115,6 +115,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0009. Recoverable errors](0009-recoverable-errors.md)
 * [0160. Use a fieldless enum value as an error cause](0160-enum-causes.md)
 * [0159. Preserve a transfer count and its cause in a wrapper](0159-wrapped-transfers.md)
+* [0165. Keep a fieldless enum inside a wrapped error](0165-nested-enum-fields.md)
 * [0045. Termination](0045-termination.md)
 * [0152. Check stream progress through helper calls](0152-stream-helpers.md)
 * [0046. No normal return](0046-never.md)

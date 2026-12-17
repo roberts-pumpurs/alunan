@@ -1,6 +1,86 @@
-pub enum BusPhase { WriteAddress, Command, ReadAddress }
-pub enum BusError { Invalid, Exhausted, ArbitrationLost(BusPhase), Unavailable }
+pub enum BusPhase { WriteAddress, Command, ReadAddress, Reply }
+pub enum TransferError {
+    AddressRejected(BusPhase), DataRejected(usize), ArbitrationLost(usize, BusPhase),
+    Timeout(usize, BusPhase), Device(usize, BusPhase), UnknownTimeout(BusPhase), UnknownDevice(BusPhase)
+}
+pub enum BusError {
+    Invalid, Exhausted, Busy, Unavailable, Transfer(TransferError), Stop, TransferAndStop(TransferError)
+}
+
+pub trait I2cRead<E> {
+    fn read(&mut self, into: &mut [u8]) -> Result<Unit, BusError> needs E;
+}
+
+pub trait I2cWrite<E> {
+    fn write(&mut self, bytes: Bytes) -> Result<Unit, BusError> needs E;
+}
 
 pub trait I2cWriteRead<E> {
     fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError> needs E;
+}
+
+pub enum State { Ready, Busy, Unavailable }
+pub enum Stop { Complete, Failed }
+
+// Each phase starts with START and the bound address. Neither issues STOP.
+pub trait I2cController<E> {
+    fn state(&self) -> State;
+    fn startWrite(&mut self, command: Bytes) -> Result<Unit, TransferError> needs E;
+    fn startRead(&mut self, into: &mut [u8]) -> Result<Unit, TransferError> needs E;
+    fn stop(&mut self) -> Stop needs E;
+    fn retire(&mut self) -> Unit;
+}
+
+fn ready(state: State) -> Result<Unit, BusError> {
+    match state {
+        State.Ready => Ok(()),
+        State.Busy => Err(BusError.Busy),
+        State.Unavailable => Err(BusError.Unavailable),
+    }
+}
+
+fn complete<E, C: I2cController<E>>(bus: &mut C, work: Result<Unit, TransferError>)
+    -> Result<Unit, BusError> needs E {
+    let lost = match &work {
+        Err(TransferError.ArbitrationLost(_, _)) => true,
+        Err(_) => false,
+        Ok(_) => false,
+    };
+    if lost {
+        bus.retire();
+        return (move work).mapErr(BusError.Transfer);
+    }
+    if bus.stop() == Stop.Failed {
+        bus.retire();
+        (move work).mapErr(BusError.TransferAndStop)?;
+        return Err(BusError.Stop);
+    }
+    (move work).mapErr(BusError.Transfer)
+}
+
+pub fn read<E, C: I2cController<E>>(bus: &mut C, into: &mut [u8])
+    -> Result<Unit, BusError> needs E {
+    if into.len() == 0 { return Err(BusError.Invalid); }
+    ready(bus.state())?;
+    let work = bus.startRead(&mut into);
+    complete(bus, move work)
+}
+
+pub fn write<E, C: I2cController<E>>(bus: &mut C, command: Bytes)
+    -> Result<Unit, BusError> needs E {
+    if command.len() == 0 { return Err(BusError.Invalid); }
+    ready(bus.state())?;
+    let work = bus.startWrite(command);
+    complete(bus, move work)
+}
+
+pub fn writeRead<E, C: I2cController<E>>(bus: &mut C, command: Bytes, into: &mut [u8])
+    -> Result<Unit, BusError> needs E {
+    if command.len() == 0 || into.len() == 0 { return Err(BusError.Invalid); }
+    ready(bus.state())?;
+    let work: Result<Unit, TransferError> = match bus.startWrite(command) {
+        Ok(_) => bus.startRead(&mut into),
+        Err(e) => Err(move e),
+    };
+    complete(bus, move work)
 }

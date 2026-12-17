@@ -1,4 +1,4 @@
-use std::hal::i2c::{I2cWriteRead, BusError, BusPhase};
+use std::hal::i2c::{I2cWriteRead, BusError, BusPhase, TransferError};
 
 pub enum ProbeStatus { Complete, LostWriteAddress, LostCommand, LostReadAddress }
 
@@ -27,6 +27,6 @@ impl I2cWriteRead<{ProbeRead, ProbeWrite}> for SensorPort {
             ProbeStatus.LostReadAddress => BusPhase.ReadAddress,
         };
         self.lost = true;
-        Err(BusError.ArbitrationLost(phase))
+        Err(BusError.Transfer(TransferError.ArbitrationLost(0, phase)))
     }
 }

@@ -32,7 +32,8 @@ when sending a pong or close.
 ## Decision
 
 Allow a variant with one field to wrap a declared two-field error.
-The inner variant's first field must be a scalar or scalar union.
+The inner variant's first field can be a scalar, a scalar union or
+a [fieldless enum](0165-nested-enum-fields.md).
 The second field follows the [existing cause rules](0018-finish.md#keeping-a-payload-in-each-cause).
 Both direct construction and `mapErr` retain the variant and both fields.
 For example, the following value reports two confirmed bytes in the
@@ -56,7 +57,7 @@ tags stay in place. Unwrapping restores the original result. This
 uses the existing WideResult layout and requires no allocation.
 
 A wrapper cannot add a third word. Reject a pair inside another pair,
-a nested pair whose first field is itself an error, a further wrapper,
+a nested pair with a variable error family in its first field, a further wrapper,
 and recursive causes. The first 255 variant positions remain available
 for nested variants with payloads. FinishError still needs space for
 both operations and cannot use this rule to store a pair in either one.

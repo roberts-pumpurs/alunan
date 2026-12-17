@@ -3,8 +3,35 @@ use std::io::WriteError;
 enum Delivery { Forward(Failures), Rejected }
 type Failures = Transfer | WriteError;
 type Count = Bool | u64;
-enum Transfer { Sent(Count, Detail), Zero(usize), Closed }
+enum Transfer { Sent(Count, Detail), Zero(usize), Closed, At(Phase), Failed(Phase, Detail) }
 enum Detail { Offset(Count), Timeout }
+// Put Phase beyond the four-bit union tag.
+enum Slot1 { Empty }
+enum Slot2 { Empty }
+enum Slot3 { Empty }
+enum Slot4 { Empty }
+enum Slot5 { Empty }
+enum Phase { Request, Reply }
+enum Interrupted { During(Phase) }
+type Combined = FinishError<Unit, Interrupted, Interrupted>;
+
+fn bothPhases() -> Bool {
+    let work: Result<Unit, Interrupted> = Err(Interrupted.During(Phase.Request));
+    let cleanup: Result<Unit, Interrupted> = Err(Interrupted.During(Phase.Reply));
+    let result: Result<Unit, Combined> = finish(move work, move cleanup);
+    match &result {
+        Err(Combined.Both(first, second)) => {
+            let request = match &first {
+                Interrupted.During(phase) => match &phase { Phase.Request => true, Phase.Reply => false, },
+            };
+            match &second {
+                Interrupted.During(phase) => match &phase { Phase.Request => false, Phase.Reply => request, },
+            }
+        },
+        Err(_) => false,
+        Ok(_) => false,
+    }
+}
 
 fn send(n: usize) -> Result<usize, Failures> {
     if n == 1 { return Err(Transfer.Sent(18446744073709551615u64, Detail.Offset(true))); }
@@ -12,6 +39,8 @@ fn send(n: usize) -> Result<usize, Failures> {
     if n == 3 { return Err(Transfer.Zero(9)); }
     if n == 4 { return Err(Transfer.Closed); }
     if n == 5 { return Err(WriteError.TimedOut); }
+    if n == 6 { return Err(Transfer.At(Phase.Reply)); }
+    if n == 7 { return Err(Transfer.Failed(Phase.Request, Detail.Offset(true))); }
     Ok(42)
 }
 
@@ -43,6 +72,20 @@ fn check(result: Result<usize, Delivery | BoundsError>, n: usize) -> Bool {
                     Detail.Timeout => false,
                 }
             },
+            Transfer.At(phase) => match move phase {
+                Phase.Reply => n == 6,
+                Phase.Request => false,
+            },
+            Transfer.Failed(phase, detail) => {
+                let request = match move phase { Phase.Request => true, Phase.Reply => false, };
+                match move detail {
+                    Detail.Offset(value) => match move value {
+                        enabled: Bool => n == 7 && enabled && request,
+                        _: u64 => false,
+                    },
+                    Detail.Timeout => false,
+                }
+            },
             Transfer.Zero(at) => n == 3 && at == 9,
             Transfer.Closed => n == 4,
             WriteError.TimedOut => n == 5,
@@ -54,7 +97,7 @@ fn check(result: Result<usize, Delivery | BoundsError>, n: usize) -> Bool {
 
 fn main() -> Int {
     let mut i = 0;
-    while i < 6 {
+    while i < 8 {
         if !check(deliver(i), i) { return 1; }
         i += 1;
     }
@@ -78,5 +121,6 @@ fn main() -> Int {
     if !preserved { return 3; }
     if !check(move direct, 2) { return 2; }
     if !check(fromNarrow(true), 0) || !check(fromNarrow(false), 5) { return 4; }
+    if !bothPhases() { return 5; }
     0
 }

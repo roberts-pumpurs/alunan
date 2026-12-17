@@ -2047,41 +2047,69 @@ fn append_sync_requires_a_grant_and_an_existing_regular_file() {
     err(dir, &["check", "sync.alu"], "requires FsSync");
 }
 
-#[test]
-fn spi_validates_before_selection_and_retires_the_bus_after_failed_cleanup() {
+fn check_bus_driver(source: &str, cases: &[(String, &str)]) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let source = include_str!("library/spi.alu");
-    write(dir, "spi.alu", source);
-    ok(dir, &["run", "spi.alu"]);
-    ok(dir, &["build", "spi.alu", "-o", "spi"]);
-    let status = Command::new(dir.join("spi")).status().unwrap();
+    write(dir, "driver.alu", source);
+    ok(dir, &["run", "driver.alu"]);
+    ok(dir, &["build", "driver.alu", "-o", "driver"]);
+    let status = Command::new(dir.join("driver")).status().unwrap();
     assert!(status.success(), "{status}");
-    for (invalid, diagnostic) in [
-        (
-            source.replace("needs E {", "{"),
-            "propagate the SpiTransaction effect parameter E",
-        ),
-        (
-            source.replace(
-                "device.transaction(",
-                "discard device.select(); device.transaction(",
-            ),
-            "SpiTransaction has no method select",
-        ),
-        (
-            source.replace(
-                "command(&mut bus, &mut reply)?;",
-                "let inputs = &[exchange(&reply[0..3])]; bus.transaction(inputs, &mut reply)?;",
-            ),
-            "invalidate borrowed bytes",
-        ),
-    ] {
-        write(dir, "invalid.alu", &invalid);
+    for (invalid, diagnostic) in cases {
+        write(dir, "invalid.alu", invalid);
         for cmd in ["check", "build", "run"] {
             err(dir, &[cmd, "invalid.alu"], diagnostic);
         }
     }
+}
+
+#[test]
+fn i2c_keeps_the_reply_prefix_and_skips_stop_after_arbitration_loss() {
+    let source = include_str!("library/i2c.alu");
+    check_bus_driver(
+        source,
+        &[
+            (
+                source.replace("needs E {", "{"),
+                "propagate the I2cWriteRead effect parameter E",
+            ),
+            (
+                source.replace(
+                    "device.writeRead(",
+                    "discard device.stop(); device.writeRead(",
+                ),
+                "I2cWriteRead has no method stop",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn spi_validates_before_selection_and_retires_the_bus_after_failed_cleanup() {
+    let source = include_str!("library/spi.alu");
+    check_bus_driver(
+        source,
+        &[
+            (
+                source.replace("needs E {", "{"),
+                "propagate the SpiTransaction effect parameter E",
+            ),
+            (
+                source.replace(
+                    "device.transaction(",
+                    "discard device.select(); device.transaction(",
+                ),
+                "SpiTransaction has no method select",
+            ),
+            (
+                source.replace(
+                    "command(&mut bus, &mut reply)?;",
+                    "let inputs = &[exchange(&reply[0..3])]; bus.transaction(inputs, &mut reply)?;",
+                ),
+                "invalidate borrowed bytes",
+            ),
+        ],
+    );
 }
 
 #[test]

@@ -527,6 +527,10 @@ mod tests {
                 "first field of a nested payload",
             ),
             (
+                "enum A { Bad(B) } enum B { At(C | D) } enum C { X } enum D { X }".into(),
+                "first field of a nested payload",
+            ),
+            (
                 "enum A { Bad(B) } enum B { Wrap(C) } enum C { Offset(usize, ReadError) }".into(),
                 "cannot nest B",
             ),

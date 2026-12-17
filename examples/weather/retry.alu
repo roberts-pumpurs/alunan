@@ -1,5 +1,5 @@
 use std::board::chipA::{SensorPort, ProbeRead, ProbeWrite};
-use std::hal::i2c::{BusError, BusPhase, I2cWriteRead};
+use std::hal::i2c::{BusError, BusPhase, TransferError, I2cWriteRead};
 
 effect Attempt {
     fn read() -> Result<Unit, BusError>;
@@ -16,10 +16,17 @@ fn main(port: &mut SensorPort) -> Int needs ProbeRead, ProbeWrite {
     let first = handle Attempt.read() with Reader(&mut port);
     let status: Int = match move first {
         Ok(_) => { return 10; },
-        Err(BusError.ArbitrationLost(phase)) => match move phase {
-            BusPhase.WriteAddress => 1,
-            BusPhase.Command => 2,
-            BusPhase.ReadAddress => 3,
+        Err(BusError.Transfer(error)) => match move error {
+            TransferError.ArbitrationLost(done, phase) => {
+                if done != 0 { return 14; }
+                match move phase {
+                    BusPhase.WriteAddress => 1,
+                    BusPhase.Command => 2,
+                    BusPhase.ReadAddress => 3,
+                    BusPhase.Reply => { return 15; },
+                }
+            },
+            _: TransferError => { return 16; },
         },
         Err(_) => { return 11; },
     };

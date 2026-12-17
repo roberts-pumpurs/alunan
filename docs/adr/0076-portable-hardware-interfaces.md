@@ -213,6 +213,43 @@ The [retry example](../../examples/weather/retry.alu) checks the
 unavailable state through another handler. This endpoint has no
 multi-byte phase, partial reply or recovery command.
 
+### Multi-byte transfers
+
+Can a second endpoint use the bus after the controller receives
+two of three reply bytes and fails to issue STOP?
+
+```sh
+rg -n 'I2cController|fn (read|write|writeRead|complete)' src/library/i2c.alu
+rg -n 'fn (failure|success|start|recover)|ShortAndStop' tests/library/i2c.alu
+```
+
+The [helpers](../../src/library/i2c.alu) check the requested lengths
+and controller availability before the first START. Each call to
+`startWrite` or `startRead` sends START and the bound address.
+The helper calls `stop` in `complete`. On a combined
+call the read starts only after the entire command succeeds. The
+exclusive loan covers both phases and cleanup.
+
+A [transfer error](0165-nested-enum-fields.md) counts confirmed bytes
+in the named phase. Address rejection confirms zero. Data rejection
+counts accepted command bytes. A count of two in the reply phase
+makes only its first two bytes usable. Unknown progress leaves the
+affected reply unusable. Follow the controller implementation to
+check its count and the actual address on the wire.
+
+After arbitration loss the controller retires without STOP. A
+different controller may own the bus. Other transfer failures still
+require an attempt to stop. If that fails, `TransferAndStop` preserves
+the transfer error. A failed STOP after successful work returns
+`Stop`. Both failures retire the controller. No path replays a command.
+
+The [simulation](../../tests/library/i2c.alu) records one START,
+one repeated START and one STOP for a successful combined call.
+Two independent calls issue two STOPs. After loss or failed STOP,
+a new binding and a read both fail without traffic. Recovery permits
+a read from the second device. This controller models one active
+endpoint at a time. It cannot verify the electrical signals.
+
 ## SPI evidence
 
 After a timeout on the display, which bytes can the caller read?
