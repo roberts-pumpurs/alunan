@@ -62,12 +62,13 @@ author had written `data: data`. A path, member, call, `move`, `copy` or
 borrow still needs the colon and expression.
 Keep special values such as `None` explicit.
 
-The [lexer](../../src/adr_0062_parser_architecture/lexer.rs) currently
-recognizes a constructor by `Name { Name :`, with exceptions for
-declarations and typed match arms. Also recognize `Name { Name ,` in
-expression position. Exclude `enum Role { Client, Server }`, field sets
-after `only` and `without`, splits and `from { host, path }`. Never consult
-capitalization or the type table to choose a parse.
+The [lexer](../../src/adr_0062_parser_architecture/lexer.rs) recognizes
+`Name { Name :` and `Name { Name ,` in expression position. It excludes
+declarations, typed match arms, splits and `from { host, path }`.
+For `only { x, y }` and `without { x, y }`, follow `FieldSelector` into
+`FieldSet` and `ConstructorName` in the grammar. In a type, `Row only { x, y }`
+selects fields. In an expression, `only { x, y }` constructs a record
+named `only`. The parser needs neither capitalization nor the type table.
 
 A single bare field needs the comma in `Label { text, }`. Without it,
 the token pattern `Name { Name }` also matches the result type and body

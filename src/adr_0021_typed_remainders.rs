@@ -5,7 +5,7 @@ use crate::{
 };
 use std::{cell::RefCell, rc::Rc};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Selection {
     Only,
     Without,

@@ -1,4 +1,4 @@
-use crate::diagnostic::Error;
+use crate::{adr_0021_typed_remainders::Selection, diagnostic::Error};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Token<'a> {
@@ -7,6 +7,7 @@ pub enum Token<'a> {
     Restrictions(Vec<String>),
     CallOpen,
     Constructor(&'a str),
+    FieldSelector(Selection),
     Name(&'a str),
     Lifetime(&'a str),
     Number(usize),
@@ -197,14 +198,17 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             (_, Token::Fixed(separator @ (":" | ",")), _),
             ..,
         ] = &tokens[i..]
-            && !(*separator == "," && matches!(*name, "only" | "without"))
             && !matches!(tokens.get(i + 5), Some((_, Token::Fixed("=>"), _)))
             && !matches!(
                 i.checked_sub(1).map(|p| &tokens[p].1),
                 Some(Token::Fixed("struct" | "enum" | "implements"))
             )
         {
-            tokens[i].1 = Token::Constructor(name);
+            tokens[i].1 = match (*name, *separator) {
+                ("only", ",") => Token::FieldSelector(Selection::Only),
+                ("without", ",") => Token::FieldSelector(Selection::Without),
+                _ => Token::Constructor(name),
+            };
         }
         if matches!(
             &tokens[i..],

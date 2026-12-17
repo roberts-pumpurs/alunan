@@ -50,6 +50,21 @@ fn bare_fields_do_not_move_or_copy_owners() {
 }
 
 #[test]
+fn selector_names_can_also_construct_records_with_shorthand() {
+    compile(
+        "struct only { x: usize, y: usize, z: usize }
+         struct without { x: usize }
+         type XY = only only { x, y };
+         type Z = only without { x, y };
+         fn compare(x: usize, y: usize, z: usize) -> Bool {
+             let row = only { x, y, z };
+             row.y > without { x, }.x
+         }",
+    )
+    .unwrap();
+}
+
+#[test]
 fn single_bare_field_needs_a_comma_but_a_block_can_return_a_name() {
     let source = include_str!("../../tests/programs/struct-view.alu");
     compile(&source.replace("text: text", "text,")).unwrap();

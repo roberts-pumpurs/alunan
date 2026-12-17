@@ -1,5 +1,6 @@
 use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, FieldInit, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, StateParam, Statement, Stmt, StructField, Token, TypeName};
 use crate::data::{Binary, Ty};
+use crate::adr_0021_typed_remainders::Selection;
 use super::names::{Names, Space};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>, positions: &'err mut Option<Names>);
@@ -177,8 +178,9 @@ ParameterType: TypeName = {
 OwnedFields: Vec<(String,crate::data::Span)> = "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" =>
     fields.into_iter().chain(last).collect();
 FieldSet: Bound = {
-    "only" <fields:OwnedFields> => Bound::Fields(crate::adr_0021_typed_remainders::Selection::Only, fields),
-    "without" <fields:OwnedFields> => Bound::Fields(crate::adr_0021_typed_remainders::Selection::Without,fields),
+    "only" <fields:OwnedFields> => Bound::Fields(Selection::Only, fields),
+    "without" <fields:OwnedFields> => Bound::Fields(Selection::Without, fields),
+    <selector:"field selector"> <fields:OwnedFields> => Bound::Fields(selector, fields),
     "only" <fields:BorrowedFields> => Bound::BorrowFields(fields),
 };
 Type: TypeName = {
@@ -380,8 +382,15 @@ Receiver: Expr = <e:Postfix> => {
     if let Some(p) = positions { p.receiver(&e); }
     e
 };
+ConstructorName: &'input str = {
+    "constructor",
+    <selector:"field selector"> => match selector {
+        Selection::Only => "only",
+        Selection::Without => "without",
+    },
+};
 PostfixKind: Kind = {
-    <l:@L> <name:"constructor"> "{" <fields:TrailingList<Field>> "}" => {
+    <l:@L> <name:ConstructorName> "{" <fields:TrailingList<Field>> "}" => {
         if let Some(p) = positions { p.references.insert(l, Space::Type); }
         Kind::Construct(name.into(),fields)
     },
@@ -484,6 +493,7 @@ extern {
         "Catch" => Token::Fixed("Catch"),
         "CatchPanic" => Token::Fixed("CatchPanic"),
         "constructor" => Token::Constructor(<&'input str>),
+        "field selector" => Token::FieldSelector(<Selection>),
         "trait" => Token::Fixed("trait"),
         "impl" => Token::Fixed("impl"),
         "for" => Token::Fixed("for"),
