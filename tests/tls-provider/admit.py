@@ -20,7 +20,7 @@ FIXTURE = Path(__file__).resolve().parent
 RELEASE = "openssl-3.5.10"
 TARGET = "aarch64-apple-darwin"
 APPROVAL = "openssl-3.5.10-memory-v1"
-PINS = "5e0e25e3ccbecff76a385fd39e79c7ceacd2c5ddd049ea40e323699e3d429189"
+PINS = "dea46570fcd6e8aed30b9256fabf325b288fea51298b655c34b415ab6baeaa3d"
 XCODE = Path("/Applications/Xcode.app/Contents/Developer")
 TOOLS = XCODE / "Toolchains/XcodeDefault.xctoolchain/usr"
 SDK = XCODE / "Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk"
@@ -71,6 +71,14 @@ def check_sources(build, release, pins, work):
 
 
 def check_config(build, pins):
+    # Configure emits the same dependency names in a different order each run.
+    makefile = build / "Makefile"
+    before, marker, tail = read(makefile).partition(b"\nDEPS=")
+    deps, separator, after = tail.partition(b"\n\n")
+    names = deps.replace(b" \\\n     ", b" ").split(b" ")
+    normalized = before + marker + b" ".join(sorted(names)) + separator + after
+    verify(makefile, normalized, pins.pop("build/Makefile"))
+
     # A copied build retains the original directory in both Perl files.
     # Compare all other bytes and never evaluate the files.
     config = read(build / "configdata.pm")
@@ -159,7 +167,7 @@ def main():
     if os.environ.get("ALUNAN_TLS_APPROVAL") != APPROVAL:
         raise ValueError(f"requires ALUNAN_TLS_APPROVAL={APPROVAL}")
 
-    with tempfile.TemporaryDirectory(dir=FIXTURE) as directory:
+    with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         check_inputs(Path(sys.argv[1]), work)
         count = check_link(work)
@@ -168,7 +176,7 @@ def main():
     print("Provider authority includes OS entropy via CCRandomGenerateBytes, internal "
           "clocks via time and gettimeofday, CPU queries via sysctlbyname, "
           "malloc and other memory operations, pthread state and synchronization, "
-          "process identity, execution contexts and cleanup.")
+          "process identity, execution contexts, cleanup and abort.")
     print("The caller supplies certificate verification time separately. "
           "No Rust entropy grant authorizes this provider. "
           "This check establishes neither build provenance nor compiler admission.")

@@ -21,10 +21,15 @@ FIXTURE_CHANGES = (
     (f"{RELEASE}-memory.patch", "+    return NULL;", "+    return getenv(name);"),
     ("build.sh", "no-sock", "enable-sock"),
     ("memory-client.imports", "_getpid", "_getenv"),
+    ("admission-inputs.sha256", "bin/clang", "bin/other"),
 )
 BUILD_CHANGES = (
     ("Makefile", "PLATFORM=darwin64-arm64-cc", "PLATFORM=darwin64-x86_64-cc"),
+    ("Makefile", "CFLAGS=-O3 -Wall", "CFLAGS=-O0 -Wall"),
+    ("Makefile", "crypto/libcrypto-lib-provider_conf.d", "crypto/other.d"),
     ("include/openssl/configuration.h", "define OPENSSL_NO_SOCK", "undef OPENSSL_NO_SOCK"),
+    ("include/openssl/ssl.h", "#define SSL_VERIFY_PEER 0x01", "#define SSL_VERIFY_PEER 0x00"),
+    ("crypto/time.c", "gettimeofday(&t, NULL)", "gettimeofday(NULL, NULL)"),
     ("crypto/getenv.c", "return NULL;", "return getenv(name);"),
     ("crypto/armcap.c", "sys_value == 1", "sys_value == 0"),
     ("crypto/info.c", "OPENSSL_armcap=0x%x", "OPENSSL_armcap=0x00"),
@@ -38,21 +43,16 @@ BUILD_CHANGES = (
 class AdmissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        private = TemporaryDirectory(dir=FIXTURE.parent)
+        private = TemporaryDirectory()
         cls.addClassCleanup(private.cleanup)
         cls.work = Path(private.name)
         cls.fixture = cls.work / "tests/tls-provider"
         cls.build = cls.work / "build"
         cls.lib = cls.build / RELEASE
         shutil.copytree(FIXTURE, cls.fixture)
-        source = build_parent / RELEASE
-        inputs = {"configdata.pm", "VERSION.dat", "libssl.a", "libcrypto.a"}
-        inputs.update(name for name, _, _ in BUILD_CHANGES)
-        inputs.update(str(header.relative_to(source)) for header in source.glob("include/openssl/*.h"))
-        for name in inputs:
-            path = cls.lib / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source / name, path)
+        shutil.copytree(build_parent / RELEASE, cls.lib)
+        for name, _, _ in BUILD_CHANGES:
+            (cls.lib / name).parent.chmod(0o700)
         shutil.copy2(build_parent / f"{RELEASE}.tar.gz", cls.build)
 
     def admit(self, approval=APPROVAL, target=TARGET):
