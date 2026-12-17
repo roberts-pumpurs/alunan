@@ -24,6 +24,11 @@ library. Only contributors building the compiler need Rust. A user
 who installs the release can check source and run the interpreter
 with that package alone.
 
+The [packager](../../scripts/package-macos.py) takes regular files under
+`examples/` from Git `HEAD`. This excludes local builds, uncommitted
+edits, and symlinks. Run `python3 -B tests/package-macos.py` to check
+the archive contents.
+
 For a native build, use Apple's installed Command Line Tools or Xcode.
 Find Clang and the macOS SDK through `xcrun`. Alunan generates
 [C11](0039-native-backend.md) and invokes Clang. A user runs one
