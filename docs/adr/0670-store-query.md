@@ -8,7 +8,7 @@ a different value. Which bytes reach stdout?
 
 ```sh
 rg -n 'openRead|readInto|rebuild|lookup|readAt|ReadFile.close' examples/store-query/src
-rg -n 'fn (reopen|readFile)|ReadFile.close' examples/store/src/lib.alu src/library/readFile.alu
+rg -n 'fn (reopen|readFile)|ReadFile.close' examples/store/src/lib.alu examples/file-reader/src/lib.alu
 rg -n 'read_regular_at|pread\(' src/adr_0071_host_environments/files.c
 ```
 

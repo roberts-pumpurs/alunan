@@ -10,7 +10,7 @@ restore a file below a directory excluded by `cache/`? Can a broken
 rg -n 'cache/|test12' examples/search-filters/verify.py
 rg -n 'orderedPaths|selectPaths|applyIgnore|glob\(|readFile|searchFile' examples/search/src
 rg -n 'supportedGlob' examples/search{,-filters}/src
-rg -n 'readFile|openRead|readInto|close' src/library/readFile.alu
+rg -n 'readFile|openRead|readInto|close' examples/file-reader/src/lib.alu
 rg -n 'applyIgnore|applyRule|directoryOnly|negated' examples/search-filters/src/ignore.alu
 rg -n 'nextTree|visit\(|endTree' src/library/walkDir.alu
 rg -n 'descend\(|push_tree\(' src/adr_0071_host_environments/walk.c

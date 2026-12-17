@@ -44,7 +44,7 @@ The table includes proposed helpers. Declare effects on
 | fs.recordSynced | Unit | fs.record set plus FsSync<S> |
 | fs.readInto on a ReadFile<S> | count | FsRead<S> |
 | [fs.readAt](../adr/0610-positioned-file-reads.md) on a ReadFile<S> | count at the requested offset, sequential position unchanged | FsRead<S> |
-| fs.readFile on a ReadDir<S> with allocator A | owned Buffer<A> | FsOpenRead<S>, FsRead<S>, FsClose<S>, Alloc<A>, Free<A>, Stall |
+| [file_reader::readFile](../../examples/file-reader/README.md) on a ReadDir<S> with allocator A | owned Buffer<A> | FsOpenRead<S>, FsRead<S>, FsClose<S>, Alloc<A>, Free<A>, Stall |
 | fs.copy on borrowed read and append handles | bytes appended | FsRead<Source>, FsAppend<Dest>, Stall |
 | time.elapsed between two supplied marks | duration | None |
 | time.elapsedSince reading the current mark | duration | MonoNow |
@@ -167,7 +167,7 @@ of the command.
 
 [readInto](../../src/library/readInto.alu) makes one request. The
 checker carries the upper bound on the count into
-[readFile](../../src/library/readFile.alu) and [copy](../../src/library/copy.alu).
+[readFile](../../examples/file-reader/src/lib.alu) and [copy](../../src/library/copy.alu).
 Copy rejects empty scratch before either request. A failure carries
 the confirmed count and the read or write cause. The count excludes
 any uncertain progress on the last write.
@@ -291,7 +291,7 @@ chunk, an invalid time fraction and a denied clock request.
   runs fs.append, closes once and combines the results with finish.
   recordSynced requests sync only after all appends succeed. Always
   close after a sync failure. Never retry a whole record implicitly.
-* readInto makes one request. readFile opens first, reads into a
+* readInto makes one request. The `file_reader` package opens first, reads into a
   nonempty fixed scratch buffer, then appends each prefix to the
   caller's growing buffer. On failure release the partial buffer and
   close. On EOF transfer the buffer into the work result, then close.

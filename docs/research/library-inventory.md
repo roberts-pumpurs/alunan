@@ -32,7 +32,7 @@ In a scratch copy, registering a second public function beside `base64`
 raised the count to 251. Replacing the call on line 28 of the codec
 test left only line 13 for that file in the Base64 row. The lookup
 check now reads the current source, checks each path under its own alias
-and requires the old Base64 export to be absent.
+and requires both retired imports to fail.
 
 ## Review changes to compiler exports
 
@@ -45,7 +45,7 @@ only `core` heads the table of names available without a module import.
 The test runs in the ordinary Cargo suite.
 
 A removal can leave a historical row. The [lookup check](../../scripts/library-inventory/lookup.py)
-separately verifies that the old Base64 import fails. To propose a new
+separately rejects the old Base64 and whole-file imports. To propose a new
 compiler path, explain which language rule or provider check requires it,
 review the generated row and include it in the change. The test cannot
 detect an unqualified operation implemented entirely outside these
@@ -153,7 +153,7 @@ and `lamp`. [Host selection](../../src/adr_0071_host_environments/mod.rs)
 also adds declarations for selected facilities. Follow `files` and
 `selected` for dependencies, then `validate_bindings` and the
 [operation table](../../src/adr_0071_host_environments/bindings.rs)
-for the target and grant. For example, [`readFile`](../../src/library/readFile.alu)
+for the target and grant. For example, [`readFile`](../../examples/file-reader/src/lib.alu)
 needs a directory scope, open, read and close permissions, `Stall`,
 and allocation and release for the caller's allocator. Its private
 `load` grows the buffer. Its call to [`finish`](../../src/adr_0018_finish/finish.alu)
@@ -193,3 +193,12 @@ remaining 249 declarations include 150 proposed package paths, 85
 intrinsics and 14 language paths. The 27 child modules, three roots and
 59 implicit names remained unchanged. The table above preserves the
 original counts so subsequent moves have a fixed baseline.
+
+## Whole-file reads and ordered keys
+
+[The file reader](../adr/1103-file-reader-package.md) moved from
+`std::fs::readFile` to an ordinary dependency in search and store.
+The inventory now counts 248 paths, including 149 proposed package
+paths, 85 intrinsics and 14 language paths. It still finds 59 bare
+names. The [ordered collection](../adr/1102-ordered-bytes.md) came
+from the store itself, so moving it changed no compiler exports.

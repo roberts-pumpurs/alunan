@@ -40,7 +40,7 @@ Use one `scan` loop for both inputs. Follow `Input.read` to the handler
 installed by `searchStdin` or `scanFile` to tell which descriptor supplies a
 chunk. This extra lookup keeps line numbering and EOF handling in one
 place. The library's [visitLines](../../src/library/visitLines.alu)
-reads only stdin and [readFile](../../src/library/readFile.alu) buffers
+reads only stdin and [readFile](../../examples/file-reader/src/lib.alu) buffers
 the whole file.
 
 Split on LF and search each line as bytes. Finish a nonempty suffix

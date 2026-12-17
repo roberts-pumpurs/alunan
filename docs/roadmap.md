@@ -298,7 +298,8 @@ The [ordered byte collection](adr/1102-ordered-bytes.md) handles insertion,
 deletion and lookup. Store replay decides which transactions to apply.
 Search and store replay now import [whole-file reads](adr/1103-file-reader-package.md)
 through their own package locks. The caller still supplies a read grant and
-allocator.
+allocator. Removing `std::fs::readFile` reduced the total to 248 public
+paths. The number of implicit names stayed at 59.
 
 ## Implementation order
 

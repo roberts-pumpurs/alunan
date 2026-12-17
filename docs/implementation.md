@@ -244,6 +244,7 @@ needs one observable result across the service, database and live clients.
       Check allocation refusal, deletion, slot reuse and byte ordering.
 - [x] [Import file reads from a locked package](adr/1103-file-reader-package.md).
       Compare the store and search grants. Exercise read and close failures.
+      Retire the built-in `std::fs::readFile` after migrating the callers.
 
 ## Check and run grep
 

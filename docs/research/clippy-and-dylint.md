@@ -399,7 +399,7 @@ flag all five. A team that needs a reason at each site can enable the
 [diagnostic rule](../adr/0229-extensible-lints.md#write-a-rule).
 
 Text search alone overcounts discarded results. The
-[file reader](../../src/library/readFile.alu) propagates the error from
+[file reader](../../examples/file-reader/src/lib.alu) propagates the error from
 `checkedAdd` with `?` and discards the successful sum. The lint needs
 the type after propagation.
 

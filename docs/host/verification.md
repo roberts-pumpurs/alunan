@@ -81,7 +81,7 @@ with results. Separate an unavailable fixture from a passed test.
 | Append, sync and close succeed | Observe that order exactly once for recordSynced |
 | Append fails and close fails | Skip sync, return FinishError.Both in work then cleanup order |
 | Sync fails after append | Close once and report sync failure without retrying the append |
-| Successful readFile then failed close | Return the owned buffer in Cleanup, release it once in the test |
+| Successful `file_reader::readFile` then failed close | Return the owned buffer in Cleanup, release it once in the test |
 | Refuse growth after one successful buffer allocation | Release the partial buffer and close once |
 | Time goes backward on the wall clock | Accept wall readings. Elapsed calculations use only monotonic marks |
 | Nanoseconds equal 1000000000 or seconds overflow | Reject before constructing an instant |
