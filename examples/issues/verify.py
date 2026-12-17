@@ -11,7 +11,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from transport import ADAPTER, PEER_SECONDS, launch
+from transport import ADAPTER, PEER_SECONDS, Config, launch
 
 PACKAGE = Path(__file__).resolve().parent
 
@@ -113,6 +113,31 @@ async def check_launch(binary, work):
     expect(list(directory.iterdir()), [])
 
 
+async def check_limits(binary, work):
+    expect(Config(), Config(32, 2))
+    for field, excess in (("max_peers", 33), ("peer_seconds", 3)):
+        for value in (True, False, 1.0, "1", 0, -1, excess):
+            try:
+                Config(**{field: value})
+            except ValueError:
+                continue
+            raise AssertionError((field, value))
+
+    records = []
+    async with launch(binary, work / "limited-peers", config=Config(1, 1),
+                      record=records.append) as service:
+        stream, peer = await asyncio.open_connection(*service.address)
+        with closing(peer):
+            peer.write(b"GET /issues/")
+            refused, extra = await asyncio.open_connection(*service.address)
+            with closing(extra):
+                expect(await asyncio.wait_for(refused.read(), 0.5), b"")
+            expect(records, ["started", "http_busy"])
+            expect(await asyncio.wait_for(stream.read(), 1.5), b"")
+        expect(await send(service, request(b"GET /issues/1")), (401, b""))
+    expect(records, ["started", "http_busy", "http_abandoned", "http_401", "stopped"])
+
+
 async def check_live(service, get):
     reader, editor = service.reader, service.editor
     if "Bearer" in repr(service):
@@ -143,6 +168,7 @@ async def check_live(service, get):
 
 async def verify(binary, work):
     await check_launch(binary, work)
+    await check_limits(binary, work)
     directory = work / "private"
     events = []
     title = 'Rīga "Save"\0🚀'
@@ -199,7 +225,8 @@ async def verify(binary, work):
         committed(directory, saved, history)
 
     expect(await service.authorize_live(reader), False)
-    async with launch(binary, directory, on_edit=events.append) as service:
+    records = []
+    async with launch(binary, directory, on_edit=events.append, record=records.append) as service:
         expect(await service.authorize_live(reader), False)
         expect(await service.authorize_live(editor), False)
         expect(await service.authorize_live(service.reader), True)
@@ -223,6 +250,8 @@ async def verify(binary, work):
         raise AssertionError("shutdown waited for the pending peer")
     expect(await asyncio.wait_for(pending.read(), 1), b"")
     peer.close()
+    expect(records, ["started", "http_401", "http_401", "http_200", "http_abandoned",
+                     "http_200", "http_abandoned", "stopped"])
     committed(directory, saved, history)
 
     wrapper = work / "lose-reply"
@@ -240,7 +269,9 @@ async def verify(binary, work):
     committed(directory, lost, history)
 
     delivered = asyncio.Queue()
-    async with launch(binary, directory, on_edit=delivered.put_nowait) as service:
+    records = []
+    async with launch(binary, directory, on_edit=delivered.put_nowait,
+                      record=records.append) as service:
         title = "\0" * 1024
         _, peer = await asyncio.open_connection(*service.address)
         peer.write(edit(service.editor, title, 3))
@@ -250,6 +281,7 @@ async def verify(binary, work):
         get = request(b"GET /issues/1", service.reader)
         expect(await send(service, get), (200, issue(4, title)))
         expect(delivered.empty(), True)
+    expect(records, ["started", "edited", "http_200", "stopped"])
     final = (1, 4, title, 0)
     committed(directory, final, history + [(*final, 3)])
 
