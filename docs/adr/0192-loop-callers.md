@@ -34,14 +34,13 @@ program at entry and each back edge.
 
 The explicit stack makes the generated goal longer. It also exposes
 a wrong return slot or an uninitialized read after the call. There is
-no assumed contract for the callee. Two calls to a looping helper in
-the same block still need a separate argument about the intermediate
-state.
+no assumed contract for the callee. [Repeated calls](0195-repeated-loop-calls.md) add
+an intermediate argument about the earlier results.
 
 ## Check
 
 Run `python3 -Bu tests/obligations.py`. Prove `countThroughHelper` and
 the two callers in `twiceRemoved` at wasm32 width. Change the operand
 of the negation in `noZero` to its own uninitialized destination.
-Lean must reject both return paths. Require `twoCounts` to show the
-remaining fuel goal and the source map.
+Lean must reject both return paths. See [0195](0195-repeated-loop-calls.md)
+for the remaining fuel goal.

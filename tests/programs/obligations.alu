@@ -105,3 +105,16 @@ fn twiceRemoved(data: Bytes) -> usize { countThroughHelper(data) }
 fn noZero(data: Bytes) -> Bool { !containsZero(data) }
 
 fn twoCounts(data: Bytes) -> Bool { count(data) == count(data) }
+
+fn countThenReach(data: Bytes, limit: usize) -> usize {
+    reach(count(data), limit)
+}
+
+fn bothSearches(a: Bytes, b: Bytes) -> Bool {
+    containsZero(a) == containsZero(b)
+}
+
+fn branchAfterCall(data: Bytes) -> Bool {
+    if count(data) == 0 { return true; }
+    containsZero(data)
+}

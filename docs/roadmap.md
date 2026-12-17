@@ -26,8 +26,9 @@ the remaining P2 extensions.
    `containsZero`. [Nested induction](adr/0188-nested-induction.md)
    handles three dependent counters. [Consecutive loops](adr/0190-consecutive-loops.md)
    can reuse a counter. [Loop proofs through calls](adr/0192-loop-callers.md)
-   cover both returns in `noZero`. Next, prove `twoCounts` and reject
-   lost progress in the second call independently of the first.
+   cover both returns in `noZero`. [Repeated calls](adr/0195-repeated-loop-calls.md)
+   cover `twoCounts` and `countThenReach`. Next, prove `branchAfterCall`
+   and check that the second helper runs only on its selected branch.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins

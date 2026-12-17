@@ -84,7 +84,11 @@ with tempfile.TemporaryDirectory() as directory:
     print("Lean rejected the read at the end of the slice")
 
     # Each counter must make progress even if the other still advances.
-    for item in ["nested", "consecutive"]:
+    for item, counters in [
+        ("nested", ("i1", "i0")),
+        ("consecutive", ("i0", "i1")),
+        ("countThenReach", ("i0", "i0")),
+    ]:
         proof = prove(item).stdout
         graph = subprocess.check_output(
             [ALUNAN, "dump-lean", "--item", item, SOURCE],
@@ -92,7 +96,6 @@ with tempfile.TemporaryDirectory() as directory:
         )
         before, between, after = graph.split(".constant 1")
         (work / "Obligations.lean").write_text(proof)
-        counters = ("i1", "i0") if item == "nested" else ("i0", "i1")
         for (first, second), counter in zip([(0, 1), (1, 0)], counters, strict=True):
             (work / "Subject.lean").write_text(
                 f"{before}.constant {first}{between}.constant {second}{after}"
@@ -116,6 +119,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert failure.count("State.stuck") >= 2, failure
     print("Lean rejected an uninitialized caller read on both exits of a search")
 
+prove("twoCounts")
+prove("bothSearches", "--target", "wasm32-wasip2")
 prove("countThroughHelper")
 prove("twiceRemoved", "--target", "wasm32-wasip2")
 prove("passes", "--target", "wasm32-wasip2")
@@ -124,9 +129,9 @@ prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
 prove("parity")
-loop = prove("twoCounts", status=2)
+loop = prove("branchAfterCall", status=2)
 for expected in [
-    "open obligation for twoCounts",
+    "open obligation for branchAfterCall",
     "obligations.alu",
     "-- exit",
     "unsolved goals",
@@ -134,4 +139,4 @@ for expected in [
 ]:
     assert expected in loop.stderr, loop.stderr
 assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
-print("Proved loops through two callers. Repeated calls still leave a fuel goal.")
+print("Proved repeated calls. A branch between calls still leaves a fuel goal.")

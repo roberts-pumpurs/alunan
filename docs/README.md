@@ -241,6 +241,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0192. Keep suspended callers in loop proofs](adr/0192-loop-callers.md) | Accepted for the prototype | Both search exits must resume the caller and finish the root. |
 | [0193. Check native admission counts against worker reservations](adr/0193-admission-accounting.md) | Accepted for the prototype | Lean checks reservation ownership, rollback and the final count. |
 | [0194. Check the slice selected by the Alunan checksum caller](adr/0194-checksum-window.md) | Accepted for the prototype | Check the actual slice and distinguish an empty call from no call. |
+| [0195. Prove a sequence of calls to counting loops](adr/0195-repeated-loop-calls.md) | Accepted for the prototype | Lean checks the return from one helper and entry to the next. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

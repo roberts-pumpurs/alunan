@@ -13,7 +13,8 @@ loops](../0184-counted-loops.md) with scalar state and an optional
 early exit on a byte comparison. [Nested induction](../0188-nested-induction.md)
 checks the inner and outer increments separately. [Consecutive loops](../0190-consecutive-loops.md)
 use the actual exit state at each later header. [Caller frames](../0192-loop-callers.md)
-keep the caller in the proof when a helper runs the loop.
+keep the caller in the proof when a helper runs the loop. [Repeated
+calls](../0195-repeated-loop-calls.md) can pass a scalar result into the next loop.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
