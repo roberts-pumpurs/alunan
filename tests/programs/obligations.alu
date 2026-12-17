@@ -227,3 +227,9 @@ fn matchesPairs(line: Bytes, pattern: Bytes) -> Bool {
     }
     false
 }
+
+fn main() -> Int {
+    if guardedCount(5, 2) != 3 || guardedCount(2, 5) != 5 { return 1; }
+    if !matchesPairs(b"bark", b"ark") || matchesPairs(b"bark", b"art") { return 2; }
+    0
+}
