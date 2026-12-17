@@ -18,6 +18,7 @@ def verify_package(compiler, work):
         for name in ("alunan.toml", "alunan.lock"):
             shutil.copyfile(source / name, target / name)
 
+    shutil.copyfile(PACKAGE / "tests/caller/faults.c", work / "faults.c")
     env = dict(
         os.environ, HOME=str(work), TMPDIR=str(work), CLANG_MODULE_CACHE_PATH=str(work / "modules")
     )
@@ -30,9 +31,10 @@ def verify_package(compiler, work):
     with (work / "caller.c").open("wb") as out:
         subprocess.run([compiler, "dump-c", "--locked"], cwd=caller, env=env, stdout=out, check=True)
     subprocess.run(
-        ["cc", "-std=c11", "-include", PACKAGE / "tests/caller/faults.c", "caller.c", "-o", "probe"],
+        ["cc", "-std=c11", "-include", "faults.c", "caller.c", "-o", "probe"],
         cwd=work, env=env, check=True,
     )
+    verify_reads(compiler, caller, work)
 
     def reject(reason):
         result = subprocess.run(check, cwd=caller, env=env, capture_output=True, text=True)
@@ -41,59 +43,62 @@ def verify_package(compiler, work):
 
     main = caller / "src/main.alu"
     source = main.read_text()
-    for effect in ("Alloc<A>", "FsRead<Input>", "FsClose<Input>"):
+    for effect in ("Alloc<A>", "Free<A>", "FsOpenRead<Input>", "FsRead<Input>", "FsClose<Input>"):
         main.write_text(source.replace(f"{effect}, ", ""))
         reject(f"readFile requires {effect}")
     main.write_text(source)
 
     lock = caller / "alunan.lock"
+    saved = lock.read_bytes()
     lock.unlink()
     reject("alunan.lock is missing or stale under --locked")
-    shutil.copyfile(PACKAGE / "tests/caller/alunan.lock", lock)
+    lock.write_bytes(saved)
     (library / "alunan.toml").unlink()
     reject("dependencies.file_reader")
 
 
-def verify_reads(work):
+def verify_reads(compiler, caller, work):
     root = work / "input"
     root.mkdir()
     (root / "empty.bin").touch()
     (root / "input.bin").write_bytes(b"a" * 4096 + b"b" * 4096 + b"\xff")
     (root / "denied.txt").touch()
-    grant = {"ALUNAN_DIR_READ_Input": f"managed:{root}"}
+    private = {"HOME": str(work), "TMPDIR": str(work)}
+    grant = {**private, "ALUNAN_DIR_READ_Input": f"managed:{root}"}
 
-    def run(binary, name, env, status, events=()):
+    def run(command, name, env, status, events=()):
         result = subprocess.run(
-            [work / binary, name], cwd=work, env=env, capture_output=True, text=True, timeout=5
+            [*command, name], cwd=caller, env=env, capture_output=True, text=True, timeout=5
         )
         if result.returncode != status or result.stdout or result.stderr.splitlines() != list(events):
             raise AssertionError((env, status, events, result))
 
-    run("native", "input.bin", {}, 2)
-    run("native", "input.bin", grant, 0)
-    run("native", "empty.bin", grant, 0)
-    run("native", "missing.bin", grant, 10)
-    run("native", "denied.txt", grant, 11)
+    for engine in ([compiler, "run", "--locked", "--"], [work / "native"]):
+        run(engine, "input.bin", private, 2)
+        run(engine, "input.bin", grant, 0)
+        run(engine, "empty.bin", grant, 0)
+        run(engine, "missing.bin", grant, 10)
+        run(engine, "denied.txt", grant, 11)
 
+    probe = [work / "probe"]
     directory = ["directory-closed"]
-    run("probe", "input.bin", {}, 2)
-    run("probe", "denied.txt", grant, 11, directory)
-    run("probe", "missing.bin", grant, 10, directory)
-    run("probe", "empty.bin", grant, 0, ["read 0", "close live=0", *directory])
+    run(probe, "input.bin", {}, 2)
+    run(probe, "denied.txt", grant, 11, directory)
+    run(probe, "missing.bin", grant, 10, directory)
+    run(probe, "empty.bin", grant, 0, ["read 0", "close live=0", *directory])
 
     complete = ["read 1024", "read 0", "close live=1", "released"]
     read_error = ["read 1024", "read-error", "released", "close live=0"]
     growth_error = ["read 1024", "out-of-memory", "released", "close live=0"]
     for close, success, read, growth in [({}, 0, 20, 21), ({"FAIL_CLOSE": "1"}, 30, 40, 41)]:
         env = {**grant, **close}
-        run("probe", "input.bin", env, success, complete + directory)
-        run("probe", "input.bin", dict(env, FAIL_READ="1"), read, read_error + directory)
-        run("probe", "input.bin", dict(env, FAIL_GROWTH="1"), growth, growth_error + directory)
+        run(probe, "input.bin", env, success, complete + directory)
+        run(probe, "input.bin", dict(env, FAIL_READ="1"), read, read_error + directory)
+        run(probe, "input.bin", dict(env, FAIL_GROWTH="1"), growth, growth_error + directory)
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory(dir=PACKAGE.parent) as directory:
+    with TemporaryDirectory() as directory:
         verify_package(Path(sys.argv[1]).resolve(), Path(directory))
-        verify_reads(Path(directory))
     print("Locked checks rejected the missing lock, package and each omitted effect.")
-    print("Native reads, grants and releases passed for success, Work, Cleanup and Both.")
+    print("Both engines checked grants and bytes. Native traces verified success, Work, Cleanup and Both.")
