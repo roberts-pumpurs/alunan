@@ -1,4 +1,4 @@
-"""Run python3 -B examples/task-index/verify.py PATH_TO_ALUNAN [--bench]."""
+"""Check the tasks command and an external task_index caller against Python expectations."""
 
 import argparse
 import subprocess
@@ -121,19 +121,21 @@ def benchmark(binary, original):
             data = graph(size)
             expected = plan(data)
             label = f"{graph.__name__} {size}"
-            binaries = [binary, original] if graph is chain and size == 128 else [binary]
-            samples = {exe: [] for exe in binaries}
-            for exe in binaries:
+            binaries = {"tasks": binary}
+            if original is not None and graph is chain and size == 128:
+                binaries["original"] = original
+            samples = {name: [] for name in binaries}
+            for exe in binaries.values():
                 check(label, run([exe], data), expected)
             for _ in range(5):
-                for exe in binaries:
+                for name, exe in binaries.items():
                     start = perf_counter_ns()
                     result = run([exe], data)
-                    samples[exe].append((perf_counter_ns() - start) / 1e6)
+                    samples[name].append((perf_counter_ns() - start) / 1e6)
                     check(label, result, expected)
-            for exe, times in samples.items():
+            for name, times in samples.items():
                 summary = [median(times), min(times), max(times)]
-                print(exe.name, label, *(f"{ms:.3f}" for ms in summary + times), flush=True)
+                print(name, label, *(f"{ms:.3f}" for ms in summary + times), flush=True)
 
 
 def check_caller(compiler, binary):
@@ -149,26 +151,30 @@ def check_caller(compiler, binary):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
-    parser.add_argument("--bench", action="store_true", help="also time native preview")
+    parser.add_argument("--bench", action="store_true", help="also time the native tasks command")
+    parser.add_argument(
+        "--original", type=Path, metavar="PATH",
+        help="with --bench, compare the old tasks binary on the 128-task chain",
+    )
     args = parser.parse_args()
+    if args.original is not None and not args.bench:
+        parser.error("--original requires --bench")
     compiler = args.compiler.resolve()
     with TemporaryDirectory(dir=PACKAGE) as work:
-        original = Path(work) / "tasks"
-        preview = Path(work) / "preview"
+        tasks = Path(work) / "tasks"
         compare = Path(work) / "compare"
-        for package, binary in [(TASKS, original), (PACKAGE, preview), (CALLER, compare)]:
+        for package, binary in [(TASKS, tasks), (CALLER, compare)]:
             subprocess.run(
                 [compiler, "build", "--locked", "--bin", binary.name, "-o", binary],
                 cwd=package, check=True,
             )
         for count, (label, data, expected) in enumerate([*small_cases(), *limits()], 1):
-            for command in ([original], [preview]):
-                check(label, run(command, data), expected)
-        print(f"Both native previews passed {count} cases.", flush=True)
+            check(label, run([tasks], data), expected)
+        print(f"Native tasks passed {count} cases.", flush=True)
         check_caller(compiler, compare)
         print("Native and interpreted callers agreed on order, offsets and refusals.", flush=True)
         if args.bench:
-            benchmark(preview, original)
+            benchmark(tasks, args.original.resolve() if args.original else None)
 
 
 if __name__ == "__main__":
