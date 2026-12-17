@@ -1,0 +1,43 @@
+version = 1
+
+[[package]]
+name = "store_compact"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+store = "../store"
+store_index = "../store-index"
+store_log = "../store-log"
+store_publication = "../store-publication"
+
+[[package]]
+name = "store"
+version = "0.1.0"
+source = "../store"
+
+[package.dependencies]
+store_log = "../store-log"
+
+[[package]]
+name = "store_index"
+version = "0.1.0"
+source = "../store-index"
+
+[package.dependencies]
+store_log = "../store-log"
+
+[[package]]
+name = "store_log"
+version = "0.1.0"
+source = "../store-log"
+
+[package.dependencies]
+
+[[package]]
+name = "store_publication"
+version = "0.1.0"
+source = "../store-publication"
+
+[package.dependencies]
+store_log = "../store-log"

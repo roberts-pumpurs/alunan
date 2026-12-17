@@ -1,0 +1,71 @@
+use alloc::*;
+use core::bytes::equal;
+use store_compact::{CompactError, compact};
+use store_log::{Kind, Operation, append};
+
+fn compactsTo<A>(source: Bytes, expected: Bytes, alloc: &mut Allocator<A>) -> Bool needs Alloc<A>, Free<A> {
+    let Ok(output) = compact(source, alloc) else { return false; };
+    defer Buffer.free(move output, alloc);
+    equal(output.bytes(), expected)
+}
+
+fn rejects<A>(source: Bytes, expected: CompactError, alloc: &mut Allocator<A>) -> Bool needs Alloc<A>, Free<A> {
+    match compact(source, alloc) {
+        Ok(output) => {
+            Buffer.free(move output, alloc);
+            false
+        },
+        Err(CompactError.Incomplete) => expected == CompactError.Incomplete,
+        Err(CompactError.Corrupt) => expected == CompactError.Corrupt,
+        Err(CompactError.Failed) => expected == CompactError.Failed,
+    }
+}
+
+fn history<A>(alloc: &mut Allocator<A>) -> Bool needs Alloc<A>, Free<A> {
+    let data = b"\x00\xffv";
+    let high = Operation { kind: Kind.Put, keyStart: 1, keyEnd: 2, valueStart: 0, valueEnd: 2 };
+    let prefix = Operation { kind: Kind.Put, keyStart: 0, keyEnd: 1, valueStart: 0, valueEnd: 0 };
+    let long = Operation { kind: Kind.Put, keyStart: 0, keyEnd: 2, valueStart: 2, valueEnd: 3 };
+    let empty = Operation { kind: Kind.Put, keyStart: 0, keyEnd: 0, valueStart: 0, valueEnd: 0 };
+    let old = Operation { kind: Kind.Put, keyStart: 1, keyEnd: 2, valueStart: 2, valueEnd: 3 };
+    let retired = Operation { kind: Kind.Put, keyStart: 2, keyEnd: 3, valueStart: 0, valueEnd: 0 };
+    let delete = Operation { kind: Kind.Delete, keyStart: 2, keyEnd: 3, valueStart: 0, valueEnd: 0 };
+    let mut log = [0u8; 128];
+    let Ok(first) = append(&mut log, 0, data, &[copy retired, copy delete]) else { return false; };
+    if first > log.len() || !compactsTo(&log[0..first], b"", alloc) { return false; }
+    let Ok(second) = append(&mut log, first, data, &[move old, copy long, move retired]) else { return false; };
+    let Ok(n) = append(&mut log, second, data, &[copy high, copy prefix, copy empty, move delete]) else { return false; };
+    let mut expected = [0u8; 128];
+    let Ok(a) = append(&mut expected, 0, data, &[move empty]) else { return false; };
+    let Ok(b) = append(&mut expected, a, data, &[move prefix]) else { return false; };
+    let Ok(c) = append(&mut expected, b, data, &[move long]) else { return false; };
+    let Ok(end) = append(&mut expected, c, data, &[move high]) else { return false; };
+    if n > log.len() || n == 0 || end > expected.len() { return false; }
+    if !compactsTo(&log[0..n], &expected[0..end], alloc) { return false; }
+    if !rejects(&log[0..n - 1], CompactError.Incomplete, alloc) { return false; }
+    log[n - 1] = 0u8;
+    rejects(&log[0..n], CompactError.Corrupt, alloc)
+}
+
+fn large<A>(alloc: &mut Allocator<A>) -> Bool needs Alloc<A>, Free<A>, Alloc, Free {
+    let data = [0xffu8; 65530];
+    let mut log = [0u8; 65564];
+    let empty = Operation { kind: Kind.Put, keyStart: 0, keyEnd: 0, valueStart: 0, valueEnd: 0 };
+    let full = Operation { kind: Kind.Put, keyStart: 0, keyEnd: 1, valueStart: 1, valueEnd: 65530 };
+    let Ok(at) = append(&mut log, 0, b"", &[move empty]) else { return false; };
+    let Ok(n) = append(&mut log, at, &data[0..65530], &[move full]) else { return false; };
+    if n != log.len() { return false; }
+    let source = &log[0..65564];
+    let mut pool = Arena.fixed(1024);
+    let refused = with allocator(pool) as scratch<S> {
+        rejects(source, CompactError.Failed, scratch)
+    };
+    refused && compactsTo(source, source, alloc)
+}
+
+fn main<A>(alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Alloc, Free {
+    if !compactsTo(b"", b"", alloc) { return 1; }
+    if !history(alloc) { return 2; }
+    if !large(alloc) { return 3; }
+    0
+}

@@ -1,0 +1,9 @@
+[package]
+name = "store_compact"
+version = "0.1.0"
+
+[dependencies]
+store = { path = "../store" }
+store_index = { path = "../store-index" }
+store_log = { path = "../store-log" }
+store_publication = { path = "../store-publication" }
