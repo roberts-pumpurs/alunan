@@ -85,8 +85,9 @@ first caller. Each step below can fail independently.
       Propagate the exit status and skip dependents after a failure.
 - [x] [Supervise two granted commands](adr/0406-tool-pair.md). Deny the
       second request before starting the first. Check both exit orders.
-- [ ] Run independent siblings together in the scheduler. Drain both output streams from
-      each child, cancel pending jobs and reap every started child.
+- [x] [Run independent siblings together](adr/0412-parallel-tasks.md).
+      Drain both output streams from each child, cancel pending jobs
+      and reap every started child.
 - [x] Compare [task keys](adr/0405-task-keys.md) with an independent
       encoder. Verify the affected tasks after nine edits.
 - [x] [Read declared files](adr/0409-task-inputs.md) under separate

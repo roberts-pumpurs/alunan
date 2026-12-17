@@ -22,10 +22,10 @@ PROBE = {
 }
 
 
-def task(name, status=0, deps=()):
+def task(name, status=0, deps=(), *, tool="probe"):
     args = ["-B", "../run_probe.py", name, str(status)]
     return (
-        f'[tasks.{name}]\ntool = "probe"\n'
+        f'[tasks.{name}]\ntool = "{tool}"\n'
         f'args = {json.dumps(args)}\ndeps = {json.dumps(deps)}\n'
     ).encode()
 
@@ -62,7 +62,7 @@ def preview(binary):
         expect("grant-free preview", invoke(binary, CONFIG, data, {}, 0), (order, b""))
 
 
-def package(binary, compiler):
+def package(binary, compiler, **extra_grants):
     commands = [
         ["check", "--locked"], ["fmt", "--check"], ["lint", "--locked"], ["test", "--locked"],
     ]
@@ -75,6 +75,7 @@ def package(binary, compiler):
         out += direct.stdout
         err += direct.stderr
     grants = {"ALUNAN_TOOLS": "1", "ALUNAN_TOOL_alunan": compiler, "ALUNAN_ARGV_alunan": "all"}
+    grants.update(extra_grants)
     expect("package streams", invoke(binary, CONFIG, MANIFEST, grants, 0), (out, err))
     grants["ALUNAN_TOOL_alunan"] = which("echo")
     order = b"".join((" ".join(args) + "\n").encode() for args in commands)
@@ -151,32 +152,37 @@ def probes(binary, work):
         expect(f"{name} stderr", err, b"\xffe" * 8192 + messages + b"short\xff")
 
 
-def cancellation(binary, work):
+def cancellation(binary, work, active=("wait",), grants=PROBE):
     launches = work / "launches"
     launches.write_bytes(b"")
     manifest = work / "cancel.toml"
-    manifest.write_bytes(task("wait") + task("queued"))
-    pid = work / "pid"
+    manifest.write_bytes(b"".join(task(name) for name in active) + task("queued"))
+    pids = [work / (name + ".pid") for name in active]
     with manifest.open("rb") as source, subprocess.Popen(
-        [binary], cwd=work, env=PROBE, stdin=source, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        [binary], cwd=work, env=grants, stdin=source, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         start_new_session=True,
     ) as runner:
         try:
             deadline = time.monotonic() + 10
-            while not pid.exists():
+            while not all(pid.exists() for pid in pids):
                 if runner.poll() is not None or time.monotonic() >= deadline:
                     raise AssertionError(f"child did not start, runner exit {runner.poll()}")
                 time.sleep(0.01)
+            children = [int(pid.read_text()) for pid in pids]
+            expect("distinct child PIDs", len(set(children)), len(active))
+            for child in children:
+                os.kill(child, 0)
             runner.send_signal(signal.SIGINT)
             out, err = runner.communicate(timeout=10)
             expect(f"SIGINT exit, stderr {err!r}", runner.returncode, 130)
             expect("SIGINT stdout", out, b"")
-            expect("SIGINT launches", launches.read_text().splitlines(), ["wait"])
-            try:
-                os.kill(int(pid.read_text()), 0)
-            except ProcessLookupError:
-                return
-            raise AssertionError("runner exited without reaping its child")
+            expect("SIGINT launches", sorted(launches.read_text().splitlines()), sorted(active))
+            for child in children:
+                try:
+                    os.kill(child, 0)
+                except ProcessLookupError:
+                    continue
+                raise AssertionError(f"runner exited without reaping child {child}")
         except BaseException:
             with suppress(ProcessLookupError):
                 os.killpg(runner.pid, signal.SIGKILL)

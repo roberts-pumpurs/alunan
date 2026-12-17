@@ -7,15 +7,16 @@ from starting even though the manifest lists it first?
 
 ```sh
 rg -n 'tasks\.|deps' examples/task-config/tasks.toml
-rg -n 'prepare|reference|claim|launch\.task|runPrepared|finish|cancel|exitStatus' examples/tasks/src/bin/run.alu
+rg -n 'execute|runOne|prepare|reference|claim|launch\.task|runPrepared|finish|cancel|exitStatus' examples/tasks/src/{bin/run,lib}.alu
 rg -n 'fn (ready|claim|finish|cancel)|state\[dep\]' examples/task-graph/src/schedule.alu
 rg -n 'prepare|checkName|runPrepared|runTool' examples/task-command/src/lib.alu
 rg -n 'Spawn_capture|tool_grant|stopping|wait_child' src/adr_0071_host_environments/child.c
 ```
 
 In the [manifest](../../examples/task-config/tasks.toml), only `test`
-depends on `format`. Follow the child status through `finish` in the
-[runner](../../examples/tasks/src/bin/run.alu). The
+depends on `format`. The [runner](../../examples/tasks/src/bin/run.alu)
+passes `runOne` to [`execute`](../../examples/tasks/src/lib.alu). Follow
+the child status through `complete` to `finish`. The
 [scheduler](../../examples/task-graph/src/schedule.alu) checks for
 success at every dependency in `ready`. After a failed format check,
 `claim` can still select `lint`. It returns `Done` once no task can

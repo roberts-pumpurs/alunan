@@ -102,6 +102,10 @@ lint still runs and the runner skips the dependent tests.
 [Paired launches](adr/0406-tool-pair.md) require `ALUNAN_PARALLEL_TOOLS=1`
 and check both requests before starting either job. The supervisor drains
 four pipes and returns both results in request order.
+The [parallel runner](adr/0412-parallel-tasks.md) starts `check` and
+`format` together. It waits for both before starting `lint`. Only a
+successful set of prerequisites allows `test` to start.
+
 [Task keys](adr/0405-task-keys.md) distinguish
 a change to `check`, which also affects `test`, from an edit to a comment.
 [File observations](adr/0409-task-inputs.md) hash declared inputs and

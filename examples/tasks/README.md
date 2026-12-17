@@ -39,11 +39,40 @@ error or cancellation stops the run.
 | Manifest exceeds either limit or an I/O operation fails | Exit 2. |
 | Runner observes cancellation | Exit 130. No queued task starts. |
 
-After each child exits, the runner forwards up to 16,384 bytes each
+After each child exits, the serial runner forwards up to 16,384 bytes each
 to stdout and stderr. It reports `stdout truncated` or `stderr truncated`
 on stderr for each stream that lost bytes. Truncation leaves the exit
 status unchanged. See [ADR 0411](../../docs/adr/0411-task-execution.md)
 for scheduling and cancellation.
+
+## Run two independent tasks together
+
+Use `parallel` when tasks without a dependency between them can safely
+share the working directory. Declare a dependency if one task needs
+another task's output.
+
+```sh
+A=$(command -v alunan)
+mkdir -p target
+"$A" build --locked --bin parallel -o target/parallel
+(
+    cd ../task-config || exit 2
+    ALUNAN_TOOLS=1 ALUNAN_PARALLEL_TOOLS=1 \
+        ALUNAN_TOOL_alunan="$A" ALUNAN_ARGV_alunan=all \
+        ../tasks/target/parallel < tasks.toml
+)
+```
+
+The host requires `ALUNAN_PARALLEL_TOOLS=1` even when only one task
+is ready. The serial `run` command needs no parallel grant.
+
+Here, `check` and `format` run together. The runner waits for both,
+then runs `lint` alone. It starts `test` only if all three succeeded.
+If both jobs fail, the runner returns the status of `check` even when
+`format` finished first. Each job has the same capture limits as in
+`run`. The runner forwards each stream in the order it claimed the
+jobs. [ADR 0412](../../docs/adr/0412-parallel-tasks.md) explains how
+the graph determines that order.
 
 ## Preview the order
 
@@ -95,7 +124,8 @@ planner resolves forward references and reports byte offsets.
 
 ## Verify both commands
 
-Use Python 3.11 or later for the comparison.
+Use Python 3.11 or later to verify the serial and parallel runners
+and their shared planner.
 
 ```sh
 alunan check --locked
@@ -105,6 +135,7 @@ alunan fmt --check
 alunan build --locked
 python3 -B verify.py "$(command -v alunan)"
 python3 -B verify_run.py "$(command -v alunan)"
+python3 -B verify_parallel.py "$(command -v alunan)"
 ```
 
 The [verifier](verify.py) uses Python's `tomllib` and `TopologicalSorter`
@@ -115,3 +146,7 @@ command's stdout, stderr and exit status.
 The [runner comparison](verify_run.py) checks the package build against
 direct execution. It also checks launch order, failed prerequisites,
 invalid requests, grants, capture limits and cleanup after interruption.
+
+The [parallel comparison](verify_parallel.py) requires two live children
+to open opposite ends of a named pipe. It checks both completion orders
+and interrupts the runner with two jobs active and a third queued.
