@@ -693,3 +693,106 @@ fn ownership_model_growth_preserves_the_other_view_at_the_join() {
         }
     }
 }
+
+#[test]
+fn ownership_model_growth_reuses_a_slot_without_reviving_the_old_view() {
+    use crate::{
+        allocation::{Allocator, System},
+        stream::Failure,
+    };
+    use std::fmt::Write;
+
+    struct Host {
+        succeeds: [bool; 2],
+        requests: usize,
+        slots: [Option<(usize, *const u8)>; 3],
+        trace: String,
+    }
+
+    impl Allocator for Host {
+        fn allocate(&mut self, size: usize) -> Result<Vec<u8>, Failure> {
+            self.requests += 1;
+            let id = self.requests;
+            if id > 2 && !self.succeeds[id - 3] {
+                writeln!(self.trace, "fail {id} {size}").unwrap();
+                return Err(Failure::OutOfMemory);
+            }
+            let block = System.allocate(size)?;
+            let slot = self.slots.iter().position(Option::is_none).unwrap();
+            self.slots[slot] = Some((id, block.as_ptr()));
+            writeln!(self.trace, "alloc {id} {size} {slot}").unwrap();
+            Ok(block)
+        }
+
+        fn free(&mut self, block: Vec<u8>) {
+            let slot = self
+                .slots
+                .iter()
+                .position(|s| s.is_some_and(|(_, p)| p == block.as_ptr()))
+                .unwrap();
+            let (id, _) = self.slots[slot].take().unwrap();
+            writeln!(self.trace, "free {id} {slot}").unwrap();
+        }
+    }
+
+    for (source, cleanup) in arena_join::repeated_programs() {
+        let [first, second] = cleanup;
+        let path = vec![
+            Borrow { owner: 1, slot: 0 },
+            Grow(0),
+            Grow(0),
+            Borrow { owner: 0, slot: 1 },
+            LastUse(1),
+            LastUse(0),
+            Free(first),
+            Free(second),
+            Return,
+        ];
+        let program = check(PAIR, &source, &[(None, path.clone())]).unwrap();
+        for succeeds in arena_join::OUTCOMES {
+            let expected = arena_join::repeated(cleanup, succeeds);
+            let mut host = Host {
+                succeeds,
+                requests: 0,
+                slots: [None; 3],
+                trace: String::new(),
+            };
+            let mut output = vec![];
+            let status = program.command(
+                &[b"test"],
+                &mut std::io::empty(),
+                &mut output,
+                &mut vec![],
+                &mut host,
+            );
+            assert_eq!(host.trace, expected.trace);
+            assert_eq!(output, expected.output.as_bytes());
+            assert_eq!(status, Some(0));
+        }
+
+        for (index, suffix) in ["+", "!"].into_iter().enumerate() {
+            let append = format!(r#"appendGrowing(&mut a, b"{suffix}", alloc)"#);
+            let stale = source.replace("let saved = b.bytes();", "").replace(
+                &format!("discard {append}"),
+                &format!("let saved = a.bytes(); discard {append}"),
+            );
+            let mut conflict = path.clone();
+            conflict.remove(0);
+            conflict.insert(index, Borrow { owner: 0, slot: 0 });
+            let err = check(PAIR, &stale, &[(None, conflict)]).err().unwrap();
+            assert!(err.message.contains("invalidate borrowed bytes"));
+            assert_eq!(&stale[err.span.clone()], append);
+            for (label, site) in [
+                ("borrow starts here", "a.bytes()"),
+                ("this use still needs the bytes", "Stdout.line(saved)"),
+            ] {
+                assert!(
+                    err.labels()
+                        .iter()
+                        .any(|(span, text)| text == label && &stale[span.clone()] == site),
+                    "{err:?}"
+                );
+            }
+        }
+    }
+}

@@ -4508,6 +4508,7 @@ fn ownership_model_growth_releases_each_request_in_its_own_arena() {
             let arena_join::Run {
                 releases: order,
                 output,
+                ..
             } = case.run(owner);
             sanitized_arena(file.to_str().unwrap(), &[1, 1, 2], order.len(), 2, &exe);
             let native = Command::new(&exe)
@@ -4554,5 +4555,38 @@ fn record_arenas_release_each_successful_field_before_its_pool_resets() {
             .output()
             .unwrap();
         assert_eq!(native, interpreted);
+    }
+}
+
+#[test]
+fn ownership_model_growth_reuses_the_original_address_for_request_four() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("growth.alu");
+    let exe = dir.path().join("growth");
+    for (source, cleanup) in arena_join::repeated_programs() {
+        fs::write(&file, source).unwrap();
+        let dump = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        let c = format!(
+            "#define main run_program\n{}\n{}",
+            String::from_utf8(dump.stdout).unwrap(),
+            include_str!("native_growth.c")
+        );
+        sanitize(c.as_bytes(), &exe);
+        for succeeds in arena_join::OUTCOMES {
+            let expected = arena_join::repeated(cleanup, succeeds);
+            let [first, second] = succeeds.map(u8::from);
+            let native = Command::new(&exe)
+                .arg(format!("{first}{second}"))
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8(native.stderr).unwrap(), expected.trace);
+            assert_eq!(native.stdout, expected.output.as_bytes());
+            assert!(native.status.success());
+        }
     }
 }
