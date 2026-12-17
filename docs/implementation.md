@@ -192,7 +192,7 @@ needs one observable result across the service, database and live clients.
 
 ## Compiler measurements
 
-- [ ] [Measure clean, unchanged and edited builds](general-purpose.md#wave-6-measure-the-compiler-and-extend-verification)
+- [x] [Measure clean, unchanged and edited builds](adr/0800-application-build-phases.md)
       of search, tasks and both WebSocket commands. Separate native compilation
       from linking. Compare output and diagnostics after deleting the cache.
 - [ ] [Evaluate the masking loop](roadmap.md#evaluate-mlir-on-the-websocket-masking-loop)

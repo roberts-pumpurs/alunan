@@ -1,0 +1,185 @@
+diff --git a/src/adr_0036_compiler_architecture/lower/generics.rs b/src/adr_0036_compiler_architecture/lower/generics.rs
+index 3f210f8d..40abbf45 100644
+--- a/src/adr_0036_compiler_architecture/lower/generics.rs
++++ b/src/adr_0036_compiler_architecture/lower/generics.rs
+@@ -103,2 +103,3 @@ impl Builder<'_> {
+         }
++        let _phase = crate::phase::start("specialization");
+         let inputs = values.iter().map(|&id| self.ty(id)).collect::<Vec<_>>();
+diff --git a/src/adr_0036_compiler_architecture/mod.rs b/src/adr_0036_compiler_architecture/mod.rs
+index 25004c78..677bad30 100644
+--- a/src/adr_0036_compiler_architecture/mod.rs
++++ b/src/adr_0036_compiler_architecture/mod.rs
+@@ -63,4 +63,9 @@ fn lower_declarations(
+ ) -> Result<Graphs> {
++    let resolution = crate::phase::start("resolution");
+     let mut resolved = resolve::resolve(declarations, visibility)?;
++    drop(resolution);
++    let specialization = crate::phase::start("specialization");
+     let instances = resolve::instances::resolve(&mut resolved)?;
++    drop(specialization);
++    let _phase = crate::phase::start("lowering");
+     let resolve::Resolved {
+@@ -117,2 +122,3 @@ pub(crate) fn compile_observed(
+     } = lower_declarations(declarations, visibility, diagnostics)?;
++    let _phase = crate::phase::start("checking");
+     let mut cursors: Vec<Vec<_>> = (0..functions.len()).map(|_| Vec::new()).collect();
+diff --git a/src/adr_0036_compiler_architecture/resolve/instances.rs b/src/adr_0036_compiler_architecture/resolve/instances.rs
+index 1db123d2..21d664e9 100644
+--- a/src/adr_0036_compiler_architecture/resolve/instances.rs
++++ b/src/adr_0036_compiler_architecture/resolve/instances.rs
+@@ -667,2 +667,3 @@ pub fn lower_all(
+     for template in defs.generic_functions.values() {
++        let _phase = crate::phase::start("specialization");
+         let (generic, signature) = Specialization::abstract_body(defs, template, &mut services)?;
+@@ -713,2 +714,3 @@ pub fn lower_all(
+         }
++        let _phase = crate::phase::start("specialization");
+         if let Ok(lowered) = &mut result {
+diff --git a/src/adr_0040_compiler_distribution.rs b/src/adr_0040_compiler_distribution.rs
+index 36a528ff..ee8db526 100644
+--- a/src/adr_0040_compiler_distribution.rs
++++ b/src/adr_0040_compiler_distribution.rs
+@@ -115,2 +115,10 @@ pub fn build(
+     }
++    let report = crate::phase::FILE
++        .as_ref()
++        .and_then(|_| tempfile::NamedTempFile::new().ok());
++    if let Some(file) = &report {
++        let mut flag = std::ffi::OsString::from("-fproc-stat-report=");
++        flag.push(file.path());
++        link.arg(flag);
++    }
+     let mut child = link
+@@ -126,2 +134,17 @@ pub fn build(
+     }
++    if let Some(file) = report
++        && let Ok(rows) = std::fs::read_to_string(file.path())
++    {
++        for row in rows.lines() {
++            let phase = match row.split(',').next() {
++                Some(r#""clang""#) => "native_compile_cpu",
++                Some(r#""ld""#) => "link_cpu",
++                _ => continue,
++            };
++            // Apple Clang writes tool, output path, total CPU us, user us, peak RSS.
++            if let Some(us) = row.rsplit(',').nth(2).and_then(|s| s.parse().ok()) {
++                crate::phase::record(phase, std::time::Duration::from_micros(us));
++            }
++        }
++    }
+     sent.map_err(|e| e.to_string())
+diff --git a/src/adr_0058_tooling_defaults.rs b/src/adr_0058_tooling_defaults.rs
+index ed9e6ae6..11496a70 100644
+--- a/src/adr_0058_tooling_defaults.rs
++++ b/src/adr_0058_tooling_defaults.rs
+@@ -135,2 +135,3 @@ fn check(
+ ) -> Result<Checked, Failure> {
++    let loading = crate::phase::start("module_resolution");
+     let LoadedRoot {
+@@ -141,2 +142,3 @@ fn check(
+     } = Sources::load_root(&root, graph, rust.map(|r| &r.selection))?;
++    drop(loading);
+     let modules = visibility.modular;
+@@ -196,5 +198,10 @@ impl Checked {
+         let program = &self.program;
++        let emit = crate::phase::start("emit_c");
+         let c = native::emit(program, &self.sources.text)?;
++        drop(emit);
++        let native = crate::phase::start("native_driver");
+         distribution::build(&c, exe, trace, self.bridge.as_ref().map(|b| &b.archive))
+             .map_err(|e| format!("target {target}: {e}"))?;
++        drop(native);
++        let _phase = crate::phase::start("linked_verify");
+         match targets::current().backend {
+@@ -504,2 +511,3 @@ pub fn command() -> Result<u8, String> {
+     } else {
++        let _phase = crate::phase::start("package_discovery");
+         let graph = Graph::discover()?;
+@@ -525,2 +533,3 @@ pub fn command() -> Result<u8, String> {
+     let selected = roots.len();
++    let planning = crate::phase::start("verification_plan");
+     let plan = graph
+@@ -530,2 +539,3 @@ pub fn command() -> Result<u8, String> {
+         .transpose()?;
++    drop(planning);
+     let first_test = roots.len();
+@@ -539,2 +549,3 @@ pub fn command() -> Result<u8, String> {
+         };
++        let _phase = crate::phase::start("package_resolution");
+         g.resolve(&roots, opts.locked, updates)?
+@@ -559,2 +570,3 @@ pub fn command() -> Result<u8, String> {
+     let status = if let (Some(g), Some(plan)) = (&graph, &plan) {
++        let _phase = crate::phase::start("verification");
+         plan.execute(g, &checked, &resolution, cmd == "verify" && opts.json)?
+diff --git a/src/adr_0062_parser_architecture/mod.rs b/src/adr_0062_parser_architecture/mod.rs
+index 4b150918..97c56dc5 100644
+--- a/src/adr_0062_parser_architecture/mod.rs
++++ b/src/adr_0062_parser_architecture/mod.rs
+@@ -506,2 +506,3 @@ fn recover_at(
+     let mut errors = Vec::new();
++    let _phase = crate::phase::start("parse");
+     let mut tokens = lex(source, &mut errors);
+diff --git a/src/main.rs b/src/main.rs
+index 2a2f0387..61a71e2e 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -4,2 +4,3 @@
+ // their first implementation lands. See docs/implementation.md for coverage.
++mod phase;
+ mod adr_0000_first_compiler;
+diff --git a/src/phase.rs b/src/phase.rs
+new file mode 100644
+index 00000000..39db3fac
+--- /dev/null
++++ b/src/phase.rs
+@@ -0,0 +1,49 @@
++use std::{
++    cell::Cell,
++    fs::{File, OpenOptions},
++    io::Write,
++    path::PathBuf,
++    sync::LazyLock,
++    time::{Duration, Instant},
++};
++
++pub static FILE: LazyLock<Option<File>> = LazyLock::new(|| {
++    let path = PathBuf::from(std::env::var_os("ALUNAN_PHASE_FILE")?);
++    if !path.is_absolute() {
++        return None;
++    }
++    OpenOptions::new().create(true).append(true).open(path).ok()
++});
++
++pub fn record(name: &str, duration: Duration) {
++    if let Some(mut file) = FILE.as_ref() {
++        let _ = file.write_all(format!("{name}\t{}\n", duration.as_nanos()).as_bytes());
++    }
++}
++
++// On exit, subtract completed child spans. Charge their recording overhead to no phase.
++thread_local! {
++    static COMPLETED: Cell<Duration> = const { Cell::new(Duration::ZERO) };
++}
++
++pub struct Span {
++    name: &'static str,
++    start: Instant,
++    prior: Duration,
++}
++
++pub fn start(name: &'static str) -> Span {
++    Span {
++        name,
++        start: Instant::now(),
++        prior: COMPLETED.get(),
++    }
++}
++
++impl Drop for Span {
++    fn drop(&mut self) {
++        let children = COMPLETED.get() - self.prior;
++        record(self.name, self.start.elapsed().saturating_sub(children));
++        COMPLETED.set(self.prior + self.start.elapsed());
++    }
++}

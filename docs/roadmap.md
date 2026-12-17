@@ -239,6 +239,15 @@ in saved files. In the search package, replacing `args.index` with
 the report. The [tracker checklist](implementation.md#issue-tracker-and-developer-tools)
 covers the service, database, notifications and editor integration.
 
+### Compiler measurements
+
+[Two runs of the four application builds](adr/0800-application-build-phases.md)
+found different costs for clean and warm builds. Checking took 74% to
+95% of clean build time. With unchanged files, every build still
+compiled and linked C. The native driver used 88% to 95% of the elapsed
+time. These are measurements on a busy arm64 Mac. [Wave 7](post-wave-6.md#wave-7-make-edits-fast-and-start-the-mlir-comparison)
+starts by testing whether unchanged builds can skip both steps.
+
 ## Implementation order
 
 Keep P0 green throughout. The following five priorities link each

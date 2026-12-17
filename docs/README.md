@@ -295,7 +295,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0251. Grant native entropy to one locked Rust dependency graph](adr/0251-rust-entropy-graph.md) | Accepted on native targets | Pin randomness access to the selected Rust libraries, features and dependency edges. A changed graph needs a fresh review. |
 | [0252. Prove a break in a nested byte search](adr/0252-nested-search-break.md) | Accepted for the prototype | Use the facts at `break` to prove that the outer loop advances if the full-match test fails. |
 | [0253. Check split UTF-8 across workers and slot reuse](adr/0253-split-utf8-slot-reuse.md) | Accepted for the prototype | Keep independent validator offsets on two workers. Start the replacement connection at zero even when it takes the retired slot. |
-| [0254. Test staged MLIR lowering on checked byte loops](adr/0254-mlir-backend.md) | Proposed | Compare specialized C, direct LLVM and MLIR on the WebSocket mask and a byte copy. Keep the existing backend throughout the experiment. |
+| [0254. Test staged MLIR lowering on checked byte loops](adr/0254-mlir-backend.md) | Proposed | Compare specialized C, direct LLVM and MLIR on the WebSocket mask and a byte copy. Keep C as the reference throughout the [MLIR migration](post-wave-6.md#wave-11-switch-supported-targets-to-mlir). |
 | [0255. Inspect a named Option with if let](adr/0255-borrowed-option-conditions.md) | Proposed | Test `&opt` in more than one branch, then consume the same saved value with `move opt`. |
 | [0258. Pin local Rust inputs for native entropy](adr/0258-rust-entropy-sources.md) | Accepted on native targets | Require a new source review when a local manifest, compiled module or included file changes under an entropy graph grant. |
 | [0260. Follow a fallible byte cursor through the Lean machine](adr/0260-fallible-cursor-machine.md) | Accepted for the prototype | Check each returned byte, the move of the option and the remaining count on success and failure. |
@@ -381,6 +381,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0700. Report compiler errors at original source ranges](adr/0700-check-diagnostics.md) | Implemented for check | Find the source bytes for a compiler error after a module rewrite. |
 | [0710. Commit each issue edit and its event together](adr/0710-issue-storage.md) | Implemented for native tools | One of two edits with the same prior version succeeds. A failed event insert rolls back the edit. |
 | [0720. Require a version before dispatching an issue edit](adr/0720-issue-routes.md) | Implemented for request fields | Decode a quoted version and format an edit for both the writer and live readers. |
+| [0800. Measure application builds by phase](adr/0800-application-build-phases.md) | Measured on arm64 macOS | Compare clean builds, unchanged sources and one edit. Check the program and replay failures after cache removal. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
