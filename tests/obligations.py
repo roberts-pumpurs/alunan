@@ -318,13 +318,37 @@ with tempfile.TemporaryDirectory() as directory:
             ("37, .constant 1", "37, .constant 0", "i0.add 0"),
         ], *options)
 
-        # Both arms reach a second decision, which the generator won't duplicate.
-        unsupported = breaking.replace(
+        # The second decision sees either the original i or i + 1.
+        joined = breaking.replace(
             "{ break; }", "{ i += 1; } if i == pattern.len() { break; }"
         )
+        scan.write_text(joined)
+        check_mutations("scan", scan, [
+            ("38, .constant 1", "38, .constant 2", "omega could not prove"),
+            (".index 0 23", ".index 0 20", "omega could not prove"),
+            ("42, .constant 1", "42, .constant 0", "j.add 0"),
+            ("37, .constant 1", "37, .constant 0", "i0.add 0"),
+        ], *options)
+
+        # Each of three joins has two incoming edges and one proof.
+        stop = "if i == pattern.len() { break; }"
+        chain = joined.replace(stop, "if i < pattern.len() { i += 1; } " * 2 + stop)
+        scan.write_text(chain)
+        proof = prove("scan", *options, source=scan).stdout
+        for block in (15, 17, 19):
+            assert proof.count(f"have join{block} ") == 1, proof
+            assert proof.count(f"apply join{block} ") == 2, proof
+
+        # A third loop needs its own induction before the break.
+        unsupported = joined.replace(stop, "while i < pattern.len() { i += 1; } " + stop)
         scan.write_text(unsupported)
         loop = prove("scan", *options, source=scan, status=2)
-        for block, guard in [(8, "pattern.len() > i"), (11, "pattern.len() == 1"), (15, "i == pattern.len()")]:
+        for block, guard in [
+            (8, "pattern.len() > i"),
+            (11, "pattern.len() == 1"),
+            (16, "i < pattern.len()"),
+            (18, "i == pattern.len()"),
+        ]:
             start = unsupported.index(guard)
             span = f"-- exit 0 {block} {start} {start + len(guard)}"
             assert span in loop.stderr, loop.stderr
