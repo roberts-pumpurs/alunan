@@ -185,6 +185,9 @@ saved files even when the graph is unchanged. Refresh a missing or stale
 lockfile on successful resolution. With `--locked`, fail before building
 if the graph would change. Commit the lockfile with the project.
 
+[Vendored libraries](0217-vendored-sources.md) opt into recursive content
+pins while editable paths keep the rules above.
+
 Registry publishing, remote version selection, feature unification,
 build scripts and custom root paths need separate decisions. Reject
 unsupported manifest forms and identify the unrecognized key. The

@@ -15,7 +15,9 @@ Keep P0 green throughout. Work through these five contracts before
 the remaining P2 extensions.
 
 1. **Verified for the native profile.** [Rust std](adr/0179-native-rust-std.md)
-   runs the word counter on all three native targets. Run
+   runs the word counter and [JSON log parser](../examples/rust-json/README.md)
+   on all three native targets. The latter rebuilds offline with a
+   locked third-party crate. Run
    `sh tests/rust-std.sh` and `cargo test --locked --test packages rust::`.
    Reject a shared unit under any narrower edge and a missing root grant.
 2. **Partial.** [Automatic totality](adr/0180-automatic-totality.md)
@@ -33,8 +35,10 @@ the remaining P2 extensions.
    decrement. [Distance to a target](adr/0201-distance-to-target.md)
    proves progress on both sides of the target in `seek`. A [decreasing
    sum](adr/0208-counter-sums.md) proves termination for `reducePair`
-   even when one counter increases. Next, prove `resetPair` when a row
-   decreases and resetting the column increases the sum.
+   even when one counter increases. [Counter resets](adr/0210-lexicographic-descent.md)
+   cover `resetPair` when the sum increases. The generator tries one
+   order. Next, discharge the open fuel goal in the nested byte search
+   [matches](../tests/programs/comptime.alu).
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
@@ -65,8 +69,13 @@ the remaining P2 extensions.
    fail even when the counters balance. The [optimized
    operations](adr/0207-admission-atomics.md) must use sequential
    consistency at six sites. The proof trusts the probes and the IR
-   extractor. Next, show that capacity holds for arbitrary worker
-   interleavings, including failed reservations and slot reuse.
+   extractor. [Capacity conservation](adr/0212-capacity-conservation.md)
+   holds after every step in any finite interleaving of the modeled
+   workers. [Live storage](adr/0214-live-dispatch-storage.md) must stay
+   disjoint as peers join and leave. Run `python3 -Bu tests/dispatch_storage.py`
+   for three peers, one replacement and a reply sent to the wrong peer.
+   Next, check that each native branch returns a reservation
+   exactly once on failed setup or retirement.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).
@@ -74,7 +83,9 @@ the remaining P2 extensions.
    guards and byte range. Change arithmetic, length, logging, the Alunan
    argument and the start of the slice separately. [Storage reuse](adr/0204-checksum-reuse.md)
    checks both byte orders even when the checksum stays the same.
-   The next test needs different answers from one imported symbol.
+   [Ordered calls](adr/0211-checksum-answers.md) check different answers
+   from the same entry after a byte changes. The proof assumes a live
+   native pointer for each call.
 
 ## P0. Keep the reference programs working
 
@@ -89,12 +100,12 @@ the remaining P2 extensions.
 
 | Status | Contract and source | Acceptance test or next change |
 | --- | --- | --- |
-| Verified | [Modules](../src/adr_0067_modules.rs) and [packages](../src/adr_0068_packages.rs) support visibility, re-exports, local dependencies, workspace selection and a path lock. Edits to locked sources stay live. | `cargo test --locked --test packages` must reject private construction, cycles, ambiguous membership and stale locks. Build the [relay package](../examples/websocket-relay/alunan.toml) against the WebSocket library. |
+| Verified | [Modules](../src/adr_0067_modules.rs) and [packages](../src/adr_0068_packages.rs) support visibility, re-exports, local dependencies, workspace selection and a path lock. Edits to ordinary path dependencies stay live. | `cargo test --locked --test packages` must reject private construction, cycles, ambiguous membership and stale locks. Build the [relay package](../examples/websocket-relay/alunan.toml) against the WebSocket library. |
 | Verified | [Build](../src/adr_0058_tooling_defaults.rs) checks one target per invocation. It stages the selected binaries and protects source and proof inputs. Each rename commits separately. | Run the package suite, `python3 tests/native-imports.py` and `python3 tests/verification.py`. Fail the second binary's link check and preserve both old executables. Reject output aliases of required inputs. |
 | Verified | [Core exports](../src/adr_0070_core_by_default.rs) need no host by default. [Bindings](../src/adr_0071_host_environments/bindings.rs) select explicit services. Native code covers the [twelve initial requests](host/contracts.md#operation-list), TCP and workers. | Check missing grants before entry, partial I/O, failed sync and consuming close in [provider fixtures](../tests/library). Run `python3 tests/wasi.py` for exact imports on both WASI versions. |
 | Verified | [Standard library](../src/library) covers byte slices, UTF-8, unsigned decimal formatting, URI, codecs, bounded streams, file copy, clocks and entropy. [WriteError.Closed](../src/adr_0009_recoverable_errors.rs) distinguishes an unavailable descriptor from a broken pipe. | Distinguish a [closed stream](adr/0170-inherited-streams.md) from a broken pipe in [the inherited stream test](../tests/library/inherited.alu). Preserve confirmed counts on a short write followed by failure. Keep the catchall for unknown errors. |
 | Partial | [Ownership](ownership-correctness.md) covers selected views, cleanup and swaps. The [finite model](../src/adr_0014_explicit_cleanup/model.rs) covers two allocations and two independent shared views. | Run `cargo test --locked ownership_model` for [failed growth and swaps](../tests/programs/arena-swap.alu). The compiler and model agree on 54 single-block and 200 two-block view programs. The [loop](../tests/programs/swap-loop.alu) checks fresh views across swaps and release order on exit. [Failed growth](../tests/programs/arena-join.alu) preserves a view across a join and releases both owners to the right arenas. Native tests check physical replacement. |
-| Partial | [Rust imports](adr/0090_rust_support/README.md) cover reviewed core calls, byte visitors and selected owners. [Verification](adr/0100_formal_verification/README.md) covers checked graphs and finite traces. | Run [Rust package tests](../tests/packages/rust.rs) and [finite replay](../tests/finite.py). Require changed echo opcodes to fail. Lean checks [independent fragment sessions](../examples/websocket/model/FragmentCases.lean) across arbitrary finite interleavings. The [dispatch test](../tests/dispatch.py) checks eight frames on each of one and two workers and six across slot reuse. A proof for every native dispatch remains open. |
+| Partial | [Rust imports](adr/0090_rust_support/README.md) cover reviewed core calls, byte visitors and selected owners. [Verification](adr/0100_formal_verification/README.md) covers checked graphs and finite traces. | Run [Rust package tests](../tests/packages/rust.rs) and [finite replay](../tests/finite.py). Require changed echo opcodes to fail. Lean checks [independent fragment sessions](../examples/websocket/model/FragmentCases.lean) across arbitrary finite interleavings. The [dispatch test](../tests/dispatch.py) checks recorded frames on one and two workers. A proof for every native dispatch remains open. |
 
 ## P2. Extend the supported subset
 
@@ -105,10 +116,11 @@ the remaining P2 extensions.
 | Verified | [Supervised child](adr/0173-supervised-child.md) runs a single granted executable on the native launch thread. | Run `cargo test --locked supervised_child` and `sh tests/linux.sh`. Distinguish launch failure from exit 127, reject direct signalling and count terminal waits on cancellation. |
 | Verified | [Descriptor transfer](adr/0205-read-only-descriptor-transfer.md) passes one read-only descriptor inside a process. Both ends share the file offset. | Run `cargo test --locked descriptor_transfer` and `sh tests/linux.sh`. Reject mismatched grants and writable handles. Close every delivered descriptor on truncation. Linux supplies the flag. The macOS fixture injects it. |
 | Missing | The [host protocols](host/protocols.md) cover shared memory. Internal worker mappings grant no application access. | Map a granted range read-only, reject writes and out-of-range access, then release the mapping exactly once on success and cancellation. |
-| Partial | [WASI input](adr/0176-wasi-input.md) reads one file from a 0.2.12 preopen. No socket provider. | Run `python3 -Bu tests/wasi.py` for foreign grants, path escapes, short reads, disposal and exact imports. Next, check the 0.3.3 terminal future after an empty stream and after partial input. For sockets, enforce the destination grant before connecting. |
-| Partial | [Scoped parallelism](adr/0082-scoped-parallelism.md) and [buffer consumption](adr/0178-worker-buffer.md) allow one worker to read an owned payload. The parent retains the allocator. | Run `cargo test --locked consume_on_worker` and `sh tests/linux.sh`. Reject live aliases and count one release on cancellation and failed startup. Before allowing mutable captures, prove exclusive access across callbacks and join on every exit. |
+| Partial | [WASI input](adr/0176-wasi-input.md) reads one file on 0.2.12 and [0.3.3](adr/0209-wasi-file-stream.md). No socket provider. | Run `python3 -Bu tests/wasi.py` for foreign grants, path escapes, short reads, disposal and exact imports. On 0.3.3 require a late filesystem error to override a partial read or overflow. For sockets, enforce the destination grant before connecting. |
+| Partial | [Scoped parallelism](adr/0082-scoped-parallelism.md) and [buffer consumption](adr/0178-worker-buffer.md) allow one worker to read an owned payload. An [exclusive loan](adr/0213-mutable-worker-loan.md) allows one worker to edit initialized bytes until join. | Run `cargo test --locked on_worker` and `sh tests/linux.sh`. Reject live aliases, check parent visibility after join and count one release on cancellation and failed startup. A failed join must abort before parent access. Multiple mutable workers need disjoint ranges. |
 | Partial | [Weather](../examples/weather/verify.py) exercises WASI and virtual Chip A. The board lends fixed devices. | Run the linked board traces. Before DMA, reject reuse during cancellation until the device acknowledges completion. Physical timing and nested interrupts need hardware evidence. |
 | Partial | The [Rust proof](adr/0183-rust-checksum-proof.md) checks the safe body, generated bridge and Alunan call. The [loan model](adr/0187-checksum-loan.md) covers a range in one live allocation. | Run `python3 -Bu tests/rust-proof.py`. Reject a read after release, a range crossing two allocations and a substituted token at the correct length. Native pointer provenance and lifetime remain assumptions. |
-| Deferred | Registry resolution and reproducible remote source pinning need a package source policy beyond [local paths](adr/0068-packages.md). | Resolve two versions, then refuse changed bytes under the same lock offline. |
+| Verified | [Vendored dependencies](adr/0217-vendored-sources.md) pin local copies of Alunan libraries and their dependencies. Ordinary path dependencies stay editable. | Run `cargo test --locked --offline --test packages vendored`. Use two versions offline, relocate the project, reject changed bytes and reject redirected paths. |
+| Deferred | Registry resolution and remote downloads need a source policy. | Select two versions from an index. Require the lock to reproduce both from the cache offline and reject changed downloads. |
 | Deferred | TLS, negotiated extensions and subprotocols require decisions beyond the [plain WebSocket pair](../examples/websocket/README.md). | Before enabling TLS, require explicit trust inputs and reject a wrong peer name before sending an upgrade. Keep rejecting unsolicited extensions and protocols. |
 | Deferred | General closures, independent resource policies in one record and public foreign layouts need contracts beyond the [existing examples](../IDEAS.md). | Start with two separately granted fields. Reject swapping their grants through a helper. For a foreign owner specify who releases it on each exit before adding a new layout. |

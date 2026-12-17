@@ -2,6 +2,8 @@
 
 Status: Proposed
 
+[Live storage](../0214-live-dispatch-storage.md) tracks arbitrary finite histories in the model and checks observed native allocation, replies and retirement.
+
 [Native dispatch](../0182-native-dispatch.md) checks two live
 connections on one worker against the fragment model, including
 [slot reuse](../0186-slot-reuse.md).

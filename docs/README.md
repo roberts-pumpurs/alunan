@@ -255,6 +255,13 @@ driver and interrupt APIs to the rules they depend on.
 | [0206. Carry handler state between reads](adr/0206-handler-captures.md) | Accepted for the prototype | Let installed handlers retain counters and byte slices between reads. |
 | [0207. Check the compiler's admission counter operations](adr/0207-admission-atomics.md) | Accepted for the prototype | Compare the optimized admission operations with the recorded slot history. |
 | [0208. Prove progress with a sum of counters](adr/0208-counter-sums.md) | Accepted for the prototype | Prove loop progress when individual counters can increase. |
+| [0209. Await the WASI 0.3 file read result](adr/0209-wasi-file-stream.md) | Accepted for the prototype | Read a single preopened file and wait for the filesystem result after the byte stream closes. |
+| [0210. Prove progress when a counter resets](adr/0210-lexicographic-descent.md) | Accepted for the prototype | Prove loop progress when a lower counter resets as a higher one decreases. |
+| [0211. Check each checksum answer against its call](adr/0211-checksum-answers.md) | Accepted for the prototype | Check two different answers from one Rust entry against the ordered arguments and the extracted checksum. |
+| [0212. Prove admission capacity for every finite worker schedule](adr/0212-capacity-conservation.md) | Accepted for the prototype | Derive the free count from worker steps and the order of atomic operations. |
+| [0213. Lend a buffer to one worker until join](adr/0213-mutable-worker-loan.md) | Accepted for the prototype | Let one worker modify initialized bytes while the parent holds the allocation and waits. |
+| [0214. Check storage across WebSocket admissions and retirements](adr/0214-live-dispatch-storage.md) | Accepted for the prototype | Follow live connections through allocation, frames and retirement, including slot reuse. |
+| [0217. Pin vendored Alunan source in the package lock](adr/0217-vendored-sources.md) | Accepted for the prototype | Pin a local copy and its Alunan dependencies by content while ordinary paths stay editable. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
