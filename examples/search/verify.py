@@ -104,7 +104,7 @@ def cases(root):
         yield root, ("hit", "data"), b""
 
 
-def snapshot_groups(tree):
+def extract_snapshot(tree):
     tree.mkdir()
     archive = subprocess.check_output(
         ["git", "archive", SNAPSHOT],
@@ -114,6 +114,10 @@ def snapshot_groups(tree):
     subprocess.run(
         ["tar", "-xf", "-"], cwd=tree, input=archive, check=True, timeout=TIMEOUT
     )
+
+
+def snapshot_groups(tree):
+    extract_snapshot(tree)
     for directory, _, names in os.walk(tree):
         files = sorted(name for name in names if not name.startswith("."))
         if files:
