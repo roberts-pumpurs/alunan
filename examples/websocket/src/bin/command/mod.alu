@@ -1,7 +1,7 @@
 use core::bytes::equal;
 use std::net::{TcpStream, ConnectError, SocketCloseError};
 use std::net::{NetReceive, NetSend, ReceiveFailure, SendFailure};
-use std::io::{Stdin, Stdout, Stderr, ReadError, WriteError, writeAll};
+use std::io::{Stdin, Stdout, Stderr, ReadError, WriteError, writeAllWhenReady};
 use std::random::Entropy;
 use websocket::{FrameSendError, DeliveryError, UpgradeRequest, RequestError};
 use websocket::{Peer, Message, Role, Frame, Outcome, SessionError, upgradeRequest, receive, textMessage, binaryMessage};
@@ -10,8 +10,8 @@ handler Client implements Peer {
     fn send(stream: &TcpStream, frame: &Frame) -> Result<Unit, FrameSendError> needs NetSend, Entropy, Stall, Suspend {
         frame.sendClient(stream)
     }
-    fn deliver(stream: &TcpStream, message: &Message) -> Result<Unit, DeliveryError> needs Stdout, Stall {
-        writeAll(message.data()).mapErr(DeliveryError.Output)
+    fn deliver(stream: &TcpStream, message: &Message) -> Result<Unit, DeliveryError> needs Stdout, Stall, Suspend {
+        writeAllWhenReady(message.data()).mapErr(DeliveryError.Output)
     }
 }
 

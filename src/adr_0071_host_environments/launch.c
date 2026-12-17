@@ -1,14 +1,14 @@
 #ifdef ALU_BIND_STDIO
 // Only inherited descriptors can back standard streams. A later open,
 // socket or accept may reuse a number that was free at entry.
-static int bind_inherited(int *fd, _Bool used) {
+static int bind_inherited(int *fd, _Bool used, _Bool task_output) {
   if (used) {
     int status;
     do {
-      status = fcntl(*fd, F_GETFD);
+      status = fcntl(*fd, task_output ? F_GETFL : F_GETFD);
     } while (status < 0 && errno == EINTR);
     if (status >= 0)
-      return 1;
+      return !task_output || (status & O_NONBLOCK);
     if (errno != EBADF)
       return 0;
   }
@@ -16,9 +16,9 @@ static int bind_inherited(int *fd, _Bool used) {
   return 1;
 }
 static int bind_standard_streams(void) {
-  return bind_inherited(&input_fd, ALU_USE_STDIN) &&
-         bind_inherited(&output_fd, ALU_USE_STDOUT) &&
-         bind_inherited(&diagnostics_fd, ALU_USE_STDERR);
+  return bind_inherited(&input_fd, ALU_USE_STDIN, 0) &&
+         bind_inherited(&output_fd, ALU_USE_STDOUT, ALU_TASK_STDOUT) &&
+         bind_inherited(&diagnostics_fd, ALU_USE_STDERR, ALU_TASK_STDERR);
 }
 #else
 static int bind_standard_streams(void) { return 1; }

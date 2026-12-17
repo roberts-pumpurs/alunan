@@ -19,6 +19,7 @@ The table includes proposed helpers. Declare effects on
 | [core::fmt::formatInto](../adr/0156-unsigned-division.md#decimal-output) | decimal byte count bounded by the destination length | None |
 | [core::uri](../adr/0167-websocket-upgrades.md) functions validHttpHost, validOriginForm and validHttpTarget | whether the borrowed bytes satisfy the selected grammar | None |
 | io.writeAll and io.line on stdout | Unit | Stdout, Stall |
+| io.writeAllWhenReady on native stdout | Unit | Stdout, Stall, Suspend |
 | io.readExact on stdin | filled destination | Stdin, Stall |
 | io.visitLines on stdin | whether any visit returned true | Stdin, Stall, Alloc<A>, Free<A> and callback effects |
 | net.readExact on a TcpStream | Unit | NetReceive, Stall, Suspend |
@@ -71,6 +72,16 @@ n bytes. The last request can have written more. A successful zero
 count on nonempty input gives `WriteZero(n)`.
 [line](../../src/library/line.alu) propagates these failures and
 uses [NewlineFailure](../adr/0119-stream-failures.md) for the LF byte.
+
+On macOS and Linux, `Stdout.writeWhenReady` and `Stderr.writeWhenReady`
+wait for space when a direct write would return `WouldBlock`. Both
+need `Suspend` and can return a short count. Use `writeAllWhenReady`
+for a whole buffer on stdout. It reports the same failures as `writeAll`.
+
+If a [connection callback](../adr/0171-task-output.md) can write to
+either stream, supply that stream with `O_NONBLOCK` or leave it closed.
+This includes direct writes. Run `alunan explain --host` to see which
+streams the launcher checks.
 
 ## Lines on stdin
 

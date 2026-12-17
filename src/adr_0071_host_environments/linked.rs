@@ -122,7 +122,12 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
             }
             match request.service {
                 "Stdin" => names.extend(["read"]),
-                "Stdout" | "Stderr" => names.extend(["write", "signal"]),
+                "Stdout" | "Stderr" => {
+                    names.extend(["write", "signal"]);
+                    if request.method == Some("writeWhenReady") {
+                        names.insert("poll");
+                    }
+                }
                 "Entropy" => names.extend([if darwin { "getentropy" } else { "getrandom" }]),
                 "MonoNow" | "WallNow" => names.extend(["clock_gettime"]),
                 "FsOpenRead" | "FsOpenAppend" => {

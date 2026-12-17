@@ -345,6 +345,13 @@ static int stdio_ready(int fd, _Bool writing) {
   int flags = fcntl(fd, F_GETFL);
   if (flags < 0)
     return 0;
+#ifdef ALU_LISTEN
+  // An external change after launch must not send a task into a blocking wait.
+  if (current_task && !(flags & O_NONBLOCK)) {
+    errno = EINVAL;
+    return 0;
+  }
+#endif
   if (!(flags & O_NONBLOCK) && !wait_ready(fd, writing ? POLLOUT : POLLIN, 0))
     return 0;
   if (atomic_load(&stopping)) {

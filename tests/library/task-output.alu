@@ -1,0 +1,41 @@
+use std::io::{Stdout, Stderr, WriteError, WriteFailure, writeAllWhenReady};
+use std::net::{TcpStream, NetAccept, NetReceive, NetSend, NetClose, serve, readExact, sendAll};
+
+fn connection(s: &TcpStream) -> Unit needs NetReceive, NetSend, Stdout, Stderr, Suspend, Stall {
+    let mut tag = [0u8; 1];
+    match readExact(s, &mut tag) { Ok(_) => {}, Err(_) => { return (); }, };
+    let data = &tag[0..1];
+    if tag[0] == b'a' {
+        match Stdout.write(data) {
+            Err(WriteError.WouldBlock) => {}, Err(_) => { return (); }, Ok(_) => { return (); },
+        };
+        match Stdout.writeWhenReady(b"") {
+            Ok(n) => { if n != 0 { return (); } }, Err(_) => { return (); },
+        };
+        discard sendAll(s, b"ready");
+        match writeAllWhenReady(data) {
+            Ok(_) => {},
+            Err(WriteFailure.Uncertain(n, cause)) => {
+                match move cause {
+                    WriteError.BrokenPipe => { if n == 0 { discard sendAll(s, b"pipe"); } },
+                    _: WriteError => {},
+                };
+                return ();
+            },
+            Err(_) => { return (); },
+        };
+    }
+    if tag[0] == b'e' {
+        discard sendAll(s, b"ready");
+        match Stderr.writeWhenReady(data) {
+            Err(WriteError.Cancelled) => { discard sendAll(s, b"stop"); return (); },
+            Err(_) => { return (); },
+            Ok(_) => {},
+        };
+    }
+    discard sendAll(s, b"done");
+}
+
+fn main() -> Int needs NetAccept, NetReceive, NetSend, NetClose, Stdout, Stderr, Suspend, Stall {
+    serve(connection)
+}

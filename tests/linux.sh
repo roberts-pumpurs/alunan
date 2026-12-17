@@ -19,6 +19,8 @@ for cpu in aarch64 x86_64; do
     "$alu" dump-c --target "$target" tests/library/streams.alu > "$dir/streams.c"
     compile -I "$dir" tests/library/linux-transfers.c -o "$dir/transfers"
     "$alu" build --target "$target" tests/library/streams.alu -o "$dir/streams"
+    "$alu" build --target "$target" tests/library/task-output.alu -o "$dir/task-output"
+    cp tests/library/task-output.py "$dir/"
     "$alu" build --target "$target" tests/library/i2c.alu -o "$dir/i2c"
     "$alu" build --target "$target" tests/library/spi.alu -o "$dir/spi"
     "$alu" build --target "$target" tests/library/signed-int.alu -o "$dir/signed"
@@ -73,6 +75,7 @@ for cpu in aarch64 x86_64; do
             sh worker-launch.sh ./worker-launch
             sh file-errors.sh ./file-errors ./inherited-file ./preopened
             python nested-streams.py ./nested
+            python task-output.py ./task-output
             python inherited.py ./inherited --before-main
             python relay-scopes.py ./relay-scopes
             result=$(printf "round trip" | ./streams)

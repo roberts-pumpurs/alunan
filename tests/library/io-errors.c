@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <errno.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -49,11 +50,21 @@ static ssize_t input_step(int fd, void *p, size_t n) {
   }
 }
 
+static int waits;
+static int interrupted_poll(struct pollfd *fds, nfds_t count, int timeout) {
+  if (count != 1 || fds[0].fd != STDOUT_FILENO || fds[0].events != POLLOUT)
+    abort();
+  if (++waits == 1)
+    return failed(EINTR);
+  fds[0].revents = POLLOUT;
+  return 1;
+}
+
 static ssize_t output_step(int fd, const void *p, size_t n) {
   static int step;
   static const char *expected[] = {"first", "first", "rst", "next", "\n",
                                    "\n",    "zero",  "ero", "a", "b", "c",
-                                   "d", "bad"};
+                                   "d", "wait", "ait", "ait", "ait", "bad"};
   if (fd == STDERR_FILENO && step == sizeof expected / sizeof *expected &&
       n == 10 && !memcmp(p, "diagnostic", n))
     return n;
@@ -85,9 +96,19 @@ static ssize_t output_step(int fd, const void *p, size_t n) {
     return failed(ECONNRESET);
   case 12:
     return failed(ENOTCONN);
+  case 13:
+    return 1;
+  case 14:
+  case 15:
+    return failed(EAGAIN);
+  case 16:
+    if (waits != 2)
+      abort();
+    return failed(EPIPE);
   default:
     return n + 1;
   }
 }
 #define read input_step
 #define write output_step
+#define poll interrupted_poll

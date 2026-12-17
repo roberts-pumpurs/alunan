@@ -63,6 +63,8 @@ cp "$REPLACEMENT" "$2"
         stdout + ' { discard Stdout.line(b"hi"); }',
         b"unexpected native import",
     )
+    direct = stdout + ', Suspend { discard Stdout.write(b"hi"); }'
+    reject(direct, direct.replace(".write(", ".writeWhenReady("), b"unexpected native import poll")
     copy = Path("tests/library/copy-errors.alu").read_text()
     copy = copy.replace("FsClose,", "FsSync, FsClose,").replace(
         "FsClose<Logs>", "FsSync<Logs>, FsClose<Logs>"

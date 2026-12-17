@@ -55,6 +55,10 @@ A successful short transfer advances the caller by the confirmed
 count. The echo loop finishes one reply before reading another message.
 The kernel buffers and bounded input window apply backpressure.
 
+A callback can also wait for [stdout or stderr](0171-task-output.md).
+`writeWhenReady` parks the task when the pipe fills. The three-second
+TCP write deadline applies only to sockets.
+
 The [provider](../../src/adr_0071_host_environments/network.c) samples
 the monotonic clock before each receive attempt. It installs the new
 deadline only when the receive succeeds. An ordinary read of buffered

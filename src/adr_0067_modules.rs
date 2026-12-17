@@ -1007,7 +1007,7 @@ pub fn uses_modules(path: &Path) -> Result<bool> {
         if globs.contains("std::io")
             && words
                 .windows(3)
-                .any(|p| matches!(p, ["Stdout" | "Stderr", ".", "write"]))
+                .any(|p| matches!(p, ["Stdout" | "Stderr", ".", "write" | "writeWhenReady"]))
         {
             return Ok(true);
         }

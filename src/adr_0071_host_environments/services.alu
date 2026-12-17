@@ -62,8 +62,10 @@ effect zzAluHostMonoNow {
 effect zzAluHostStdout {
     fn line(data: Bytes) -> Result<Unit, WriteError>;
     fn write(data: Bytes) -> Result<{ n: usize | n <= data.len() }, WriteError>;
+    fn writeWhenReady(data: Bytes) -> Result<{ n: usize | n <= data.len() }, WriteError> needs Suspend;
 }
 effect zzAluHostStderr {
     fn line(data: Bytes) -> Result<Unit, WriteError>;
     fn write(data: Bytes) -> Result<{ n: usize | n <= data.len() }, WriteError>;
+    fn writeWhenReady(data: Bytes) -> Result<{ n: usize | n <= data.len() }, WriteError> needs Suspend;
 }

@@ -62,6 +62,10 @@ retains a borrow after returning. Stdin, Stdout, Stderr, WallNow, MonoNow and En
 | Monotonic.now | Mark | MonoNow | ClockError |
 | Random.fill into at most 256 bytes | Unit | Entropy | RandomError |
 
+On macOS and Linux, [writeWhenReady](../adr/0171-task-output.md) extends
+Stdout and Stderr. It has the same inputs, count and error family as
+`write` and also requires `Suspend`.
+
 File.close here denotes a method on each concrete owner. It offers no
 conversion between file kinds. The counted appendSome call backs the whole-slice append method in
 [the library](library.md). The first milestone has no seek, path
@@ -83,7 +87,8 @@ starts at the granted cursor. A newly opened read handle starts at zero.
   partial count returns the count before a later error. Never replay a
   request with unknown progress.
 * Retry a native interrupted read or write only when no bytes transferred.
-  Report WouldBlock to the caller. Never spin on it. The host may block.
+  Direct calls report WouldBlock to the caller. `writeWhenReady` waits
+  for space before retrying. Never spin on WouldBlock. The host may block.
   [Stall](../adr/0045-termination.md) concerns program termination assuming
   each service returns. A stream loop with no bound still needs Stall.
 * Append targets an existing regular file at its end on each request.

@@ -418,21 +418,25 @@ async def blocked_diagnostic():
     print("client closed the socket before a blocked stderr write and stopped on SIGTERM", flush=True)
 
 
-async def client_shutdown():
+async def client_pipe_backpressure():
     closed = asyncio.Event()
+    data = bytes(range(256)) * 4096
 
     async def reply(peer):
         assert await peer.recv() == "test"
-        await peer.send(bytes(1048576))
+        await peer.send(data)
         await peer.wait_closed()
         closed.set()
 
     async with serve(reply, HOST, 0, compression=None) as server:
         address = endpoint(server.sockets[0].getsockname()[1])
-        for reading in [True, False]:
-            # Keep both ends open. Only the signal can end the blocked transfer.
+        for mode in ["stdin", "stdout", "cancel", "resume"]:
+            closed.clear()
+            reading = mode == "stdin"
+            blocking = mode in ["stdin", "stdout"]
             r, w = os.pipe()
             with os.fdopen(r, "rb", buffering=0) as source, os.fdopen(w, "wb", buffering=0) as sink:
+                os.set_blocking(w, blocking)
                 if reading:
                     sink.write(b"x")
                 proc = await asyncio.create_subprocess_exec(
@@ -449,16 +453,27 @@ async def client_shutdown():
                         await asyncio.sleep(.01)
                     else:
                         raise TimeoutError("no pipe progress")
-                    proc.send_signal(signal.SIGINT if reading else signal.SIGTERM)
-                    assert await asyncio.wait_for(proc.wait(), 3) == 1
-                    assert os.get_blocking(r) and os.get_blocking(w)
+                    assert proc.returncode is None
+                    assert os.get_blocking(r) and os.get_blocking(w) == blocking
+                    if mode == "resume":
+                        sink.close()
+                        assert await asyncio.wait_for(asyncio.to_thread(source.read), 5) == data
+                        assert await asyncio.wait_for(proc.wait(), 3) == 0
+                    else:
+                        proc.send_signal(signal.SIGINT if reading else signal.SIGTERM)
+                        assert await asyncio.wait_for(proc.wait(), 3) == 1
+                        assert os.get_blocking(r) and os.get_blocking(w) == blocking
+                        if not reading:
+                            sink.close()
+                            prefix = source.read()
+                            assert 0 < len(prefix) < len(data) and data.startswith(prefix)
                     if not reading:
                         await asyncio.wait_for(closed.wait(), 2)
                 finally:
                     if proc.returncode is None:
                         proc.kill()
                         await proc.wait()
-    print("client cancelled blocked stdin and stdout and released the connection", flush=True)
+    print("client resumed a 1 MiB reply, cancelled blocked stdin and stdout and released the connection", flush=True)
 
 
 def upgrade(key=b"dGhlIHNhbXBsZSBub25jZQ=="):
@@ -1107,7 +1122,7 @@ async def main():
         await independent_server(failing_close)
         await client_protocol_errors(failing_close)
     await blocked_diagnostic()
-    await client_shutdown()
+    await client_pipe_backpressure()
     await asyncio.wait_for(descriptor_pressure(), 10)
     port = unused_port()
     address = endpoint(port)

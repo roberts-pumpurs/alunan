@@ -55,8 +55,9 @@ delivery after the transport fails.
 Native network commands install interruptible SIGINT and SIGTERM
 handlers. For blocking stdin and stdout the provider checks readiness
 at intervals of up to 100 ms before a transfer. It leaves inherited
-file status flags alone. Nonblocking streams retain their usual
-`WouldBlock` result. The single-threaded client can leave a pipe
+file status flags alone. Direct calls on nonblocking streams retain
+their usual `WouldBlock` result. [writeWhenReady](0171-task-output.md)
+waits for space or cancellation. The single-threaded client can leave a pipe
 transfer on a signal. This gives no deadline for a system call that
 the kernel cannot interrupt, or for arbitrary work on another thread.
 

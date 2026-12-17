@@ -15,7 +15,7 @@ rg -n 'input_fd|output_fd|diagnostics_fd' src/adr_0039_native_backend/runtime.c
 ```
 
 Follow [Client.deliver](../../examples/websocket/src/bin/command/mod.alu)
-through `writeAll` to the stdout writer. Previously the writer used
+through [writeAllWhenReady](0171-task-output.md) to the stdout writer. Previously the writer used
 descriptor 1 unconditionally. When the peer replied with `hello`,
 the client wrote those five bytes into the connection before its
 masked close frame. The peer expected a frame header.
@@ -28,7 +28,9 @@ or socket. The compiler selects the streams from the program's host
 requests. A command that opens neither resource needs no extra check.
 Core-only commands acquire no streams.
 
-Use `fcntl(F_GETFD)` once per selected stream. Retry on interruption.
+Use `fcntl(F_GETFD)` once per selected stream. For output reachable
+from a [connection callback](0171-task-output.md), use `F_GETFL` to
+check the nonblocking flag in the same call. Retry on interruption.
 If the descriptor is closed, leave the stream unavailable for this
 invocation. Any other inspection failure ends startup with status 2
 before the first grant acquisition. Keep open descriptors and their

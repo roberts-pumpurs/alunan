@@ -74,6 +74,7 @@ subset leaves the rest of a proposal open.
 | 0089, 0147, 0168 | [TCP admission](adr/0168-tcp-admission.md) counts available descriptors at launch. With four free descriptors, two [relay clients](../examples/websocket-relay/verify.py) can each open an upstream socket while a third client waits. | New file opens and system-wide pressure can still exhaust descriptors. A failed accept can lose a queued peer. |
 | 0068, 0091, 0110, 0169 | [Build outputs](adr/0169-build-inputs.md) cannot replace checked sources, Cargo library roots or required proof inputs. The server build also protects the client's source names. | The compiler does not track arbitrary assets read by Rust or concurrent filesystem changes. |
 | 0071, 0125, 0170 | [Native startup](adr/0170-inherited-streams.md) binds standard streams before opening files or sockets. A closed stdout cannot send the WebSocket reply back to the peer. | The binding reflects the descriptors at native entry. Foreign code can still replace them later. |
+| 0005, 0089, 0171 | [Task output](adr/0171-task-output.md) lets a third peer finish while stdout and stderr are both full on one worker. The WebSocket client resumes a 1 MiB reply after a short write. | On macOS and Linux, open output streams used by a connection callback must have `O_NONBLOCK`. Regular files can still block. |
 
 ### What changed after writing the WebSocket pair
 
@@ -166,7 +167,8 @@ Run `sh examples/websocket/verify-all.sh` on arm64 macOS for the
 Run `python3 tests/native-imports.py` with Zig on PATH for both Linux
 targets. On arm64 macOS it also uses Xcode's command line tools. The
 [test](../tests/native-imports.py) substitutes executables that write
-to stdout, sync a file, resolve a host name, receive socket data or send it.
+to stdout, poll for space, sync a file, resolve a host name, receive
+socket data or send it.
 It checks that the original file survives. In a two-binary package it
 also rejects an unexpected server import after the client passes.
 Both installed files must retain their original bytes.

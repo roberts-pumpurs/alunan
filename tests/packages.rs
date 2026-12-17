@@ -1333,6 +1333,59 @@ fn standard_streams_cannot_rebind_to_a_new_socket() {
 }
 
 #[test]
+fn task_output_waits_without_blocking_other_connections() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "caller.alu", include_str!("library/task-output.alu"));
+    let report = String::from_utf8(ok(dir, &["explain", "--host", "caller.alu"]).stdout).unwrap();
+    for service in ["Stdout", "Stderr"] {
+        assert!(
+            report.contains(&format!("launch {service} requires O_NONBLOCK")),
+            "{report}"
+        );
+    }
+    ok(dir, &["build", "caller.alu", "-o", "caller"]);
+    let status = Command::new("python3")
+        .arg("tests/library/task-output.py")
+        .arg(dir.join("caller"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
+}
+
+#[test]
+fn ready_output_requires_suspend_but_no_network_authority() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"use std::io::*;
+        fn main() -> Unit needs Stdout { discard Stdout.writeWhenReady(b"ready"); }"#;
+    write(dir, "caller.alu", source);
+    err(
+        dir,
+        &["check", "caller.alu"],
+        "Stdout.writeWhenReady requires Suspend",
+    );
+    write(
+        dir,
+        "caller.alu",
+        &source.replace("needs Stdout", "needs Stdout, Suspend"),
+    );
+    err(
+        dir,
+        &["check", "--target", "wasm32-wasip2", "caller.alu"],
+        "main -> Stdout.writeWhenReady",
+    );
+    let report = String::from_utf8(ok(dir, &["explain", "--host", "caller.alu"]).stdout).unwrap();
+    assert!(report.contains("binding Stdout.writeWhenReady  inherited stdout"));
+    assert!(!report.contains("binding Net") && !report.contains("requires O_NONBLOCK"));
+    ok(dir, &["build", "caller.alu", "-o", "caller"]);
+    assert_eq!(
+        Command::new(dir.join("caller")).output().unwrap().stdout,
+        b"ready"
+    );
+}
+
+#[test]
 fn nested_outbound_loans_are_separate_for_each_suspended_connection() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
@@ -3229,7 +3282,7 @@ fn report() -> Unit needs Display { Display.show(); }
         (
             "use std::io::{Stdout, writeAll};",
             "writeAll(b\"ready\")",
-            "trace -> writeAll -> Stdout.write",
+            "trace -> writeAll -> Direct.write -> Stdout.write",
         ),
     ] {
         write(

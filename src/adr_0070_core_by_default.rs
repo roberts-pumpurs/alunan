@@ -26,7 +26,7 @@ pub const SOURCES: &[Source] = &[
     library!("std::net", "sendAll", "sendAll", "sendAllBefore"; "SendFailure"),
     library!("std::io", "visitLines", "visitLines"),
     library!("std::io", "line", "line"; "NewlineFailure"),
-    library!("std::io", "writeAll", "writeAll"; "WriteFailure"),
+    library!("std::io", "writeAll", "writeAll", "writeAllWhenReady"; "WriteFailure"),
     library!("std::io", "stdin", "readExact", "readToEnd"; "InputFailure"),
     library!("std::random", "fillAll", "fillAll"),
     library!("std::fs", "append", "append"),

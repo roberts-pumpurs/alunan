@@ -501,6 +501,18 @@ pub fn emit(
                 service.to_ascii_uppercase()
             ));
         }
+        let outputs = if names.contains("NetAccept") {
+            task_outputs(program, used.iter().copied())
+        } else {
+            BTreeSet::new()
+        };
+        for service in ["Stdout", "Stderr"] {
+            c.push_str(&format!(
+                "#define ALU_TASK_{} {}\n",
+                service.to_ascii_uppercase(),
+                u8::from(outputs.contains(service))
+            ));
+        }
     }
     for (service, flag) in [
         ("NetAccept", "LISTEN"),
@@ -606,6 +618,34 @@ impl Calls {
 
 pub fn reachable(program: &Program, entry: usize) -> Vec<usize> {
     Calls::walk(program, [entry]).order
+}
+
+// Only the selected visit callback runs on the dispatcher. A worker can
+// also print before serve or after it returns, on its own thread.
+fn task_outputs(program: &Program, used: impl Iterator<Item = usize>) -> BTreeSet<&str> {
+    let mut callbacks = BTreeSet::new();
+    for i in used {
+        let body = &program.bodies[i];
+        for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+            let Op::Call(Target::Function(call), ..) = &inst.op else {
+                continue;
+            };
+            let target = &program.signatures[call.function];
+            if target.name == SERVE && program.aliases.visibility.toolchain(&target.span) {
+                let Some(Provider::Local(slot)) = call.providers.last() else {
+                    unreachable!("serve has a checked connection callback")
+                };
+                callbacks.insert(body.installations[*slot].methods[0].function);
+            }
+        }
+    }
+    Calls::walk(program, callbacks)
+        .order
+        .into_iter()
+        .flat_map(|i| requests(program, i))
+        .filter(|r| r.host && matches!(r.service, "Stdout" | "Stderr"))
+        .map(|r| r.service)
+        .collect()
 }
 
 // Check every source body, including dependencies and private helpers.
@@ -911,6 +951,15 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
         writeln!(out, "outbound TCP slots per thread {}", slots.thread).unwrap();
         if slots.task > 0 {
             writeln!(out, "outbound TCP slots per connection task {}", slots.task).unwrap();
+        }
+    }
+    if operations.contains_key("NetAccept.next") {
+        for service in task_outputs(program, calls.order.iter().copied()) {
+            writeln!(
+                out,
+                "launch {service} requires O_NONBLOCK when open for a connection task"
+            )
+            .unwrap();
         }
     }
     for (op, row) in operations {

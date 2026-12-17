@@ -36,10 +36,12 @@ substitute a memory handler without requesting a stream.
 | Operation | Success | Failure |
 | --- | --- | --- |
 | `Stderr.write(data)` | A count at most `data.len()` | WriteError |
+| [Stderr.writeWhenReady(data)](0171-task-output.md) on macOS and Linux | A count at most `data.len()` | WriteError |
 | `Stderr.line(data)` | Unit after writing the payload and one LF | WriteError |
 
 Use the [counted write rules](0119-stream-failures.md). A line failure
-can leave a partial diagnostic. Both operations can wait. A function
+can leave a partial diagnostic. All three operations can wait.
+Only `writeWhenReady` requires `Suspend`. A function
 that promises `forbids Wait` cannot call them. A promise of
 `forbids Stderr` excludes this channel even when stdout is available.
 The application chooses what to do if a diagnostic fails. Grep and the

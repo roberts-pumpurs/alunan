@@ -77,6 +77,9 @@ binding still counts. Preallocate bounded scratch or declare the effects.
 | WallNow and MonoNow | Public clocks | Public clocks | Versioned clock imports |
 | Entropy | getentropy | getrandom | Secure random import |
 
+Darwin and Linux also support [writeWhenReady](../adr/0171-task-output.md)
+on stdout and stderr. WASI supports only direct writes.
+
 A file operation on a supplied handle remains usable when opening paths
 is unavailable. A missing runtime guarantee fails grant acquisition.
 A statically excluded operation fails target checking. Keep allocator

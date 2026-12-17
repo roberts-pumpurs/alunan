@@ -199,7 +199,10 @@ The server checks all offers, including any that follow `websocket`.
 The client accepts a single `Upgrade: websocket` selection, ignoring
 case. It rejects a second selection before sending a frame.
 
-The client reserves stdout for reply bytes. It reports network errors
+The client reserves stdout for reply bytes.
+[writeAllWhenReady](../../docs/adr/0171-task-output.md) waits for
+space in a full nonblocking pipe and resumes at the first unwritten
+byte. There is no stdout deadline. The client reports network errors
 on [stderr](../../docs/adr/0125-standard-error.md) after the TCP scope
 returns. Status 1 covers input and WebSocket failures. Status 2 covers
 usage errors, an oversized input, connection setup and cleanup failures.
@@ -295,7 +298,8 @@ the process affinity mask. Darwin uses the online CPU count.
 The test starts the client with [stdout closed](../../docs/adr/0170-inherited-streams.md).
 The peer checks that the reply never comes back as raw TCP bytes.
 The test interrupts the client while it waits on input and while
-its output pipe is full. It also fills stderr, rejects the upgrade and
+its output pipe is full. A separate run drains a full nonblocking pipe
+and checks all 1 MiB of the reply. The test also fills stderr, rejects the upgrade and
 checks that the socket closes before the client waits to report the
 failure. It interrupts the server during a frame
 header, an extended length and a payload. Each of those three

@@ -5,6 +5,7 @@
 // Service declarations are included only after provider selection.
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <time.h>
@@ -71,6 +72,38 @@ static Result Stderr_line(void *ctx, Bytes src) {
 }
 static Result Stderr_write(void *ctx, Bytes src) {
   return standard_write(&diagnostics, &invalid_diagnostics, src, 0);
+}
+#ifdef ALU_NETWORK
+static int socket_ready(int fd, short events, int64_t until);
+static void fair_turn(void);
+#endif
+static Result write_when_ready(Writer *writer, _Atomic _Bool *invalid, Bytes src) {
+  if (!src.len)
+    return (Result){0};
+  int fd = *(int *)writer->context;
+  for (;;) {
+#ifdef ALU_NETWORK
+    fair_turn();
+#endif
+    Result r = standard_write(writer, invalid, src, 0);
+    if (!r.error || r.value != EAGAIN)
+      return r;
+    // Another writer may use the space before this task resumes.
+#ifdef ALU_NETWORK
+    if (!socket_ready(fd, POLLOUT, 0))
+      return (Result){.error = WRITE_ERROR, .value = errno};
+#else
+    struct pollfd p = {fd, POLLOUT, 0};
+    if (poll(&p, 1, -1) < 0 && errno != EINTR)
+      return (Result){.error = WRITE_ERROR, .value = errno};
+#endif
+  }
+}
+static Result Stdout_writeWhenReady(void *ctx, Bytes src) {
+  return write_when_ready(&output, &invalid_output, src);
+}
+static Result Stderr_writeWhenReady(void *ctx, Bytes src) {
+  return write_when_ready(&diagnostics, &invalid_diagnostics, src);
 }
 #ifdef ALU_RandomError
 #ifdef __linux__

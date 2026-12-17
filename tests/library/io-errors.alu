@@ -1,7 +1,7 @@
 use std::io::{Stdin, Stdout, Stderr, ReadError, WriteError, InputFailure, WriteFailure, NewlineFailure};
-use std::io::{readExact, readToEnd, line, writeAll};
+use std::io::{readExact, readToEnd, line, writeAll, writeAllWhenReady};
 
-fn main() -> Int needs Stdin, Stdout, Stderr, Stall {
+fn main() -> Int needs Stdin, Stdout, Stderr, Stall, Suspend {
     let mut buffer = [0u8; 4];
     match readExact(&mut buffer) {
         Err(InputFailure.Read(n, e)) => {
@@ -66,6 +66,13 @@ fn main() -> Int needs Stdin, Stdout, Stderr, Stall {
     };
     match Stdout.write(b"d") {
         Err(WriteError.NotConnected) => {}, Err(_) => {return 45;}, Ok(_) => {return 46;},
+    };
+    match writeAllWhenReady(b"wait") {
+        Err(WriteFailure.Uncertain(n, e)) => {
+            if n != 1 {return 49;}
+            match move e { WriteError.BrokenPipe => {}, _: WriteError => {return 50;}, };
+        },
+        Err(_) => {return 51;}, Ok(_) => {return 52;},
     };
     match writeAll(b"bad") {
         Err(WriteFailure.Uncertain(n, e)) => {
