@@ -201,7 +201,9 @@ needs one observable result across the service, database and live clients.
       Clear stale marks on change and discard a delayed reply.
 - [x] [Navigate to imported functions and complete public imports](adr/0702-saved-navigation.md)
       in a saved package. Reject stale replies and private names.
-- [ ] Exercise file watching, API documentation and lint extensions on the same workspace.
+- [x] [Watch selected dependencies in Vim](adr/0703-saved-dependencies.md).
+      Replace and repair a dependency while leaving the caller unchanged.
+- [ ] Exercise API documentation and lint extensions on the same workspace.
 
 ## Compiler measurements
 

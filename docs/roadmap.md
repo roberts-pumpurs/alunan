@@ -257,6 +257,8 @@ saved file, even after multibyte text, and clears marks on edits.
 [Definition lookup and import completion](adr/0702-saved-navigation.md)
 use the checked package. In Vim, `:AlunanDefinition` follows an imported
 function through a re-export. `:AlunanImport` completes public names.
+Set [`g:alunan_watch`](adr/0703-saved-dependencies.md) to the saved
+dependencies that should trigger another check. The default list is empty.
 The [tracker checklist](implementation.md#issue-tracker-and-developer-tools)
 covers the service, database, notifications and editor integration.
 
