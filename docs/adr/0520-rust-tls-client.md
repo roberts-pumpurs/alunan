@@ -29,8 +29,10 @@ with defaults off and `std` and `ring` on. The
 [metadata reader](../../src/adr_0091_cargo_integration/metadata.rs)
 rejects a package with a `custom-build` target and stops walking that
 path. Even the [empty main selected without read_buf](https://github.com/rustls/rustls/blob/f04804fa13341a9b1dc02b5d1dd8a746f2c4b7fb/rustls/build.rs)
-is a host executable. Independently, ring 0.17.14 builds native objects.
-A Rust lock or an entropy grant cannot admit either script.
+is a host executable. A separate locked request for ring 0.17.14
+fails at its own script, which builds native objects. Cargo also
+reports a build script for libc 0.2.191. Neither walk gets that far.
+A Rust lock or an entropy grant cannot admit any of these scripts.
 
 Keep [0098](0090_rust_support/0098-build-execution.md). The
 [unit check](../../src/adr_0091_cargo_integration/bridge/units.rs)

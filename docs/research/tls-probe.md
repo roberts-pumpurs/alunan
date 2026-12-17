@@ -8,7 +8,7 @@ Both commands exited 2 with empty stdout. These are the complete stderr
 lines after removing each temporary package directory prefix.
 
 ```text
-src/main.alu: ./alunan.toml: rust.dependencies.rustls -> rustls 0.23.46 [ring,std,tls12]: Rust build script is not admitted
+src/main.alu: ./alunan.toml: rust.dependencies.rustls -> rustls 0.23.46 [ring,std]: Rust build script is not admitted
 src/main.alu: ./alunan.toml: rust.dependencies.ring -> ring 0.17.14 [alloc,default,dev_urandom_fallback]: Rust build script is not admitted
 ```
 
@@ -50,8 +50,12 @@ build dependencies with `+` and empty fields with `-`.
 
 | Direct request | Registry packages in Cargo.lock | Active on arm64 macOS | Active packages with build scripts |
 | --- | ---: | ---: | --- |
-| rustls without defaults, with `ring`, `std`, `tls12` | 25 | 14 | rustls, ring, libc |
+| rustls without defaults, with `ring`, `std` | 25 | 14 | rustls, ring, libc |
 | ring with defaults | 19 | 8 | ring, libc |
+
+Adding `tls12` in a separate run changed the diagnostic to
+`[ring,std,tls12]` and left the Cargo.lock digest unchanged. This is
+why the probe checks the active features separately.
 
 Both rustls and rustls-webpki 0.103.17 select the same ring package.
 The direct ring probe matches its unified features. Cargo locks

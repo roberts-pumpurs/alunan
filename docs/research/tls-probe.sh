@@ -28,7 +28,7 @@ getrandom 0.2.17 - cfg-if,libc
 libc 0.2.191 - -
 once_cell 1.21.4 alloc,race,std -
 ring 0.17.14 alloc,default,dev_urandom_fallback +cc,cfg-if,getrandom,libc,untrusted
-rustls 0.23.46 ring,std,tls12 once_cell,ring,rustls-pki-types,rustls-webpki,subtle,zeroize
+rustls 0.23.46 ring,std once_cell,ring,rustls-pki-types,rustls-webpki,subtle,zeroize
 rustls-pki-types 1.16.0 alloc,default,std zeroize
 rustls-webpki 0.103.17 alloc,ring,std ring,rustls-pki-types,untrusted
 shlex 1.3.0 default,std -
@@ -192,7 +192,7 @@ with tempfile.TemporaryDirectory(dir=repo, prefix=".tls-probe-") as directory:
             sys.exit(f"missing offline input: registry/{path}")
         shutil.copyfile(registry / path, dest)
 
-    probe("rustls", ["ring", "std", "tls12"], "false",
+    probe("rustls", ["ring", "std"], "false",
           "6ee3e0247580a8296306bf6d945931492b09210d200ef7baea2872762b2147bd")
     probe("ring", [], "true",
           "20c589bf044ce88bca1c0424baea5c45bf41a6b2655ac55397be3cdbdc2a3046")
