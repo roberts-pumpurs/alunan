@@ -263,7 +263,9 @@ def masked(header, data):
     )
 
 
-def trace(binary, source, reuse=False, parallel=False, admission=None, storage=None):
+def trace(
+    binary, source, reuse=False, parallel=False, admission=None, storage=None, split=False
+):
     if admission is not None:
         source = observe_admission(source, fail_first=reuse)
     subprocess.run(
@@ -332,20 +334,29 @@ def trace(binary, source, reuse=False, parallel=False, admission=None, storage=N
             assert peer.recv(1) == b""
             peer.close()
 
-        def dispatch(actor, frame, header, data):
+        def dispatch(actor, frame, header, data, *, reject=False):
             wire = masked(header, data)
             peers[actor].sendall(wire)
             row = sample(bindings[actor])
-            if not (parallel and len(records) < 2):
+            if reject:
+                assert read() == ["done", *bindings[actor]]
+                assert read() == ["free", *bindings[actor][:3]]
+            elif not (parallel and len(records) < 2):
                 assert read() == ["park", *bindings[actor]]
             size = row[-1]
             assert size <= 125
             recipient = actor
-            if storage is not None and size:
+            if storage is not None and (size or reject):
                 live = [peer for peer in peers if peer.fileno() >= 0]
                 (reader,) = select.select(live, [], [], 3)[0]
                 recipient = peers.index(reader)
-            output = peers[recipient].recv(size, socket.MSG_WAITALL) if size else b""
+            if reject:
+                # receive sends the close after readFrame returns. Read to EOF.
+                with peers[recipient].makefile("rb") as response:
+                    output = response.read()
+                peers[actor].close()
+            else:
+                output = peers[recipient].recv(size, socket.MSG_WAITALL) if size else b""
             record = (
                 actor,
                 row[:9],
@@ -357,7 +368,7 @@ def trace(binary, source, reuse=False, parallel=False, admission=None, storage=N
                 list(data),
             )
             if storage is not None:
-                record += (recipient if size else None,)
+                record += (recipient if output else None,)
             records.append(record)
 
         try:
@@ -371,7 +382,18 @@ def trace(binary, source, reuse=False, parallel=False, admission=None, storage=N
                 assert bindings[0][2] == bindings[1][2]
                 assert server.stdin.write(b"xx") == 2
                 assert sorted([read(), read()]) == [["park", *b] for b in bindings]
-            if storage is not None:
+            if split:
+                dispatch(0, "Continue", 0, b"\xf0\x9f")
+                dispatch(1, "Continue", 0, b"!")
+                dispatch(0, "Ping", 137, b"?")
+                dispatch(0, "Continue", 0, b"\x8c\x8d\xe2")
+                dispatch(1, "Finish", 128, b"b")
+                dispatch(0, "Finish", 128, b"\x82\xac")
+                dispatch(0, "StartText", 1, b"a\xf0")
+                dispatch(1, "StartText", 1, b"b\xe2")
+                dispatch(0, "Continue", 0, b"\x80", reject=True)
+                dispatch(1, "Finish", 128, b"\x82", reject=True)
+            elif storage is not None:
                 admit()
                 dispatch(2, "StartText", 1, b"a")
                 retire(1)
