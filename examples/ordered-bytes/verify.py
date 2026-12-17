@@ -45,10 +45,15 @@ def main(compiler):
         subprocess.run(check, cwd=library, check=True)
         subprocess.run(check, cwd=caller, check=True)
         subprocess.run([compiler, "run", "--locked"], cwd=caller, check=True)
-        native(compiler, caller, Path(work) / "native")
+        binary = Path(work) / "native"
+        subprocess.run([compiler, "build", "--locked", "-o", binary], cwd=caller, check=True)
+        subprocess.run([binary], cwd=caller, check=True)
+        native(compiler, caller, Path(work) / "count-releases")
 
         source = caller / "src/main.alu"
         original = source.read_text()
+        source.write_text(original.replace("), alloc) else", ")) else", 1))
+        rejected(check, caller, "put expects 5 arguments, got 4")
         source.write_text(original.replace("needs Alloc<A>, Free<A>", "needs Free<A>", 1))
         rejected(check, caller, "put requires Alloc<A>")
         source.write_text(original)
@@ -63,7 +68,7 @@ def main(compiler):
 
     print("Both engines preserved earlier entries after refused growth.")
     print("Native releases matched on success and all three allocation failures.")
-    print("Locked checks rejected missing allocator authority, lock and dependency separately.")
+    print("Locked checks rejected a missing allocator, effect, lock and dependency separately.")
 
 
 if __name__ == "__main__":
