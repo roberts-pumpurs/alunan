@@ -1,0 +1,25 @@
+use std::io::{Stdout, WriteError, WriteFailure, writeAllWhenReady};
+use std::net::{TcpStream, NetAccept, NetSend, NetClose, serve, sendAll};
+
+fn send(data: Bytes) -> Result<Unit, WriteFailure> needs Stdout, Stall, Suspend {
+    writeAllWhenReady(data)
+}
+
+fn connection(s: &TcpStream) -> Unit needs NetSend, Stdout, Stall, Suspend {
+    match send(b"abcdef") {
+        Ok(_) => { discard sendAll(s, b"ok"); },
+        Err(WriteFailure.Uncertain(n, e)) => {
+            if n != 3 { return (); }
+            match move e {
+                WriteError.Cancelled => { discard sendAll(s, b"cancelled 3"); },
+                WriteError.BrokenPipe => { discard sendAll(s, b"broken 3"); },
+                _: WriteError => {},
+            };
+        },
+        Err(_) => {},
+    }
+}
+
+fn main() -> Int needs NetAccept, NetSend, NetClose, Stdout, Stall, Suspend {
+    serve(connection)
+}

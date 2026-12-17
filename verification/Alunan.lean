@@ -1,4 +1,4 @@
--- Semantics v3. Each step executes one instruction or exit.
+-- Semantics v3. A blocked write stays at its instruction until the provider wakes it.
 namespace Alunan.V3
 
 inductive Family where
@@ -69,13 +69,14 @@ inductive Value where
   | scalar (ty : Ty) (n : Nat)
   | bytes (data : List Nat)
   | view (owner first past : Nat)
+  | waitingWrite
   | ok (payload : Value)
   | error (cause : Fault)
   deriving DecidableEq
 
 def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
   | .allocator => expected == .allocator
-  | .buffer .. | .view .. => false
+  | .buffer .. | .view .. | .waitingWrite => false
   | .scalar t n => expected == t && n < t.limit bits
   | .bytes xs => (expected == .bytes || expected == .array) && xs.length < 2^bits && xs.all (· < 256)
   | .ok v => match expected with
@@ -137,6 +138,7 @@ inductive Op where
   | stdin (into : Nat)
   | stdout (bytes : Nat)
   | writePrefix (bytes : Nat)
+  | writeWhenReady (bytes : Nat)
   | writeCause (result : Nat)
   | uncertain (confirmed cause : Nat)
   | writeZero (confirmed : Nat)
@@ -237,7 +239,7 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
     | .bytes xs => t == .bytes && (Value.bytes xs).valid p.bits t
     | .stdin x => t == .result .usize .read && has x .array
     | .stdout x => t == .result .unit .write && has x .bytes
-    | .writePrefix x => t == .result .usize .write && has x .bytes
+    | .writePrefix x | .writeWhenReady x => t == .result .usize .write && has x .bytes
     | .writeCause x => match d.locals[x]? with
       | some (.result _ .write) => t == .writeError
       | _ => false
@@ -349,10 +351,15 @@ inductive WriteReply where
   | error (cause : WriteError)
   deriving DecidableEq
 
+inductive WriteWake where
+  | ready | cancelled
+  deriving DecidableEq
+
 inductive HostReply where
   | read (reply : InputReply)
   | write (failure : Option WriteError)
   | writePrefix (reply : WriteReply)
+  | wakeWrite (wake : WriteWake)
   | allocate (success : Bool)
   deriving DecidableEq
 
@@ -360,6 +367,8 @@ inductive Event where
   | input (limit : Nat) (reply : InputReply)
   | output (bytes : List Nat) (failure : Option WriteError)
   | writePrefix (bytes : List Nat) (reply : WriteReply)
+  | parkWrite (bytes : List Nat)
+  | wakeWrite (wake : WriteWake)
   | growth (capacity : Nat) (success : Bool) (released : Option Buffer)
   | cleanup (released : Option Buffer)
   | assumed (boundary : Boundary) (args : List Value) (answer : Value)
@@ -530,7 +539,7 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
   | .writeZero n => do
     let .scalar .usize confirmed ← f.read n | none
     return .error (.writeZero confirmed)
-  | .stdin .. | .stdout .. | .writePrefix .. | .free .. | .clear .. | .grow ..
+  | .stdin .. | .stdout .. | .writePrefix .. | .writeWhenReady .. | .free .. | .clear .. | .grow ..
   | .call .. | .storeByte .. => none  -- These also update the frame in advance.
 
 inductive State where
@@ -550,6 +559,7 @@ inductive Transition where
 private def consume : List Answer → Event → List Answer
   | .once _ :: rest, .assumed .. => rest
   | .host _ :: rest, .input .. | .host _ :: rest, .output ..
+  | .host _ :: rest, .parkWrite .. | .host _ :: rest, .wakeWrite ..
   | .host _ :: rest, .writePrefix .. | .host _ :: rest, .growth .. => rest
   | answers, _ => answers
 
@@ -652,6 +662,24 @@ private def growBuffer (bits : Nat) (m : Machine) (next : Frame) (dest x y a : N
   let request := 1 + m.trace.countP (fun e => match e with | .growth .. => true | _ => false)
   return .resume (appended ⟨request, capacity, []⟩) m.callers (some (.growth capacity true b.live))
 
+private def writeBytes (m : Machine) (next : Frame) (dest x : Nat) (wait : Bool) :
+    Option Transition := do
+  let f := m.active
+  let .bytes xs ← f.read x | none
+  if let some .waitingWrite := f.read dest then
+    let .host (.wakeWrite wake) :: _ := m.answers | none
+    let out := match wake with
+      | .ready => {f with slots := f.slots.set dest none}
+      | .cancelled => next.store dest (.error (.write .Cancelled))
+    return .resume out m.callers (some (.wakeWrite wake))
+  let .host (.writePrefix reply) :: _ := m.answers | none
+  if wait && reply == .error .WouldBlock then
+    return .resume (f.store dest .waitingWrite) m.callers (some (.parkWrite xs))
+  let result : Value := match reply with
+    | .count n => if n ≤ xs.length then .ok (.scalar .usize n) else .error (.write .BindingError)
+    | .error e => .error (.write e)
+  return .resume (next.store dest result) m.callers (some (.writePrefix xs reply))
+
 private def advance (p : Program) (m : Machine) : Option Transition := do
   let f := m.active
   let d ← p.lookup f.function
@@ -682,12 +710,9 @@ private def advance (p : Program) (m : Machine) : Option Transition := do
         let updated := next.store region.owner (.bytes bytes)
         return .resume (updated.store i.dest (.ok (.scalar .usize data.length))) m.callers event
     if let .writePrefix x := i.op then
-      let .bytes xs ← f.read x | none
-      let .host (.writePrefix reply) :: _ := m.answers | none
-      let result : Value := match reply with
-        | .count n => if n ≤ xs.length then .ok (.scalar .usize n) else .error (.write .BindingError)
-        | .error e => .error (.write e)
-      return .resume (next.store i.dest result) m.callers (some (.writePrefix xs reply))
+      return ← writeBytes m next i.dest x false
+    if let .writeWhenReady x := i.op then
+      return ← writeBytes m next i.dest x true
     if let .stdout x := i.op then
       let .bytes xs ← f.read x | none
       let .host (.write failure) :: _ := m.answers | none

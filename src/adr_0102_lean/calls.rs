@@ -68,6 +68,7 @@ pub(super) fn check_contract(sig: &Signature, installed: bool) -> Result<&'stati
                 | Effect::Stdin
                 | Effect::Stdout
                 | Effect::Stall
+                | Effect::Suspend
                 | Effect::Alloc(_)
                 | Effect::Free(_)
         )
@@ -282,10 +283,12 @@ impl Graph<'_, '_> {
                 let method = &installation.methods[*slot];
                 let sig = &program.signatures[method.function];
                 // Only the bounded byte writer can forward to native stdout.
-                let direct_write = sig.result_bound.is_some()
+                let stdout_write = sig.result_bound.is_some()
                     && sig.result == Ty::Result(ResultShape::USIZE, Errors::WRITE)
-                    && matches!(sig.needs.as_slice(), [Effect::User(i)] if host_stdout(program, *i));
-                if !method.providers.is_empty() && !direct_write {
+                    && matches!(sig.needs.as_slice(),
+                        [Effect::User(i)] | [Effect::User(i), Effect::Suspend]
+                        | [Effect::Suspend, Effect::User(i)] if host_stdout(program, *i));
+                if !method.providers.is_empty() && !stdout_write {
                     return Err(Error::new(
                         span.clone(),
                         "Lean export requires a handler without nested providers",
