@@ -40,24 +40,34 @@ pub enum Payload {
 pub enum Output {
     Value(Payload),
     Result(Payload),
+    OptionU8,
 }
 
 impl Output {
-    pub fn payload(self) -> Payload {
+    pub fn owner(self) -> Option<OwnerId> {
         match self {
-            Self::Value(value) | Self::Result(value) => value,
+            Self::Value(Payload::Owner(id)) | Self::Result(Payload::Owner(id)) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub fn array_len(self) -> Option<usize> {
+        match self {
+            Self::Value(Payload::Array(n)) | Self::Result(Payload::Array(n)) => Some(n),
+            _ => None,
         }
     }
 
     pub fn rust_type(self, index: usize) -> String {
-        let value = match self.payload() {
+        let value = |payload| match payload {
             Payload::Owner(_) => format!("Owned{index}"),
             Payload::U32 => "u32".into(),
             Payload::Array(n) => format!("[u8; {n}]"),
         };
         match self {
-            Self::Value(_) => value,
-            Self::Result(_) => format!("core::result::Result<{value}, u32>"),
+            Self::Value(p) => value(p),
+            Self::Result(p) => format!("core::result::Result<{}, u32>", value(p)),
+            Self::OptionU8 => "core::option::Option<u8>".into(),
         }
     }
 }
@@ -135,10 +145,7 @@ pub struct Signature {
 
 impl Signature {
     pub fn owner_type(self) -> Option<OwnerId> {
-        match self.output.payload() {
-            Payload::Owner(id) => Some(id),
-            _ => self.owner.map(|(id, _)| id),
-        }
+        self.output.owner().or_else(|| self.owner.map(|(id, _)| id))
     }
 
     pub fn consumes(self) -> bool {
@@ -164,18 +171,19 @@ impl Signature {
             };
             args.push(format!("fn(u32) -> {result} needs E forbids Suspend"));
         }
-        let value = match self.output.payload() {
+        if let Some(n) = self.output.array_len() {
+            args.push(format!("{{ out: &mut [u8] | out.len() == {n} }}"));
+        }
+        let value = |payload| match payload {
             Payload::Owner(id) => owners[id.0].name.as_str(),
             Payload::U32 => "u32",
-            Payload::Array(n) => {
-                args.push(format!("{{ out: &mut [u8] | out.len() == {n} }}"));
-                "Unit"
-            }
+            Payload::Array(_) => "Unit",
         };
         let args = args.join(", ");
         match self.output {
-            Output::Value(_) => format!("fn({args}) -> {value}"),
-            Output::Result(_) => format!("fn({args}) -> Result<{value}, RustError>"),
+            Output::Value(p) => format!("fn({args}) -> {}", value(p)),
+            Output::Result(p) => format!("fn({args}) -> Result<{}, RustError>", value(p)),
+            Output::OptionU8 => format!("fn({args}) -> Option<u8>"),
         }
     }
 }
