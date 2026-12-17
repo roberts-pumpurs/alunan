@@ -21,9 +21,16 @@ pub struct Manifest {
     #[serde(default, rename = "native-std")]
     pub native_std: bool,
     #[serde(rename = "native-entropy")]
-    pub native_entropy: Option<String>,
+    pub native_entropy: Option<NativeEntropy>,
     #[serde(default)]
     pub dependencies: Map<String, Dependency>,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum NativeEntropy {
+    Direct(String),
+    Graph { graph: String, blake3: String },
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -183,6 +190,19 @@ pub fn resolve(
     locked: bool,
 ) -> Result<Option<Resolution>, String> {
     let requests = requests(graph, root)?;
+    let entropy = graph.nodes[&root.package].rust.native_entropy.as_ref();
+    if let Some(NativeEntropy::Graph { graph: alias, .. }) = entropy {
+        let owner = relative(&graph.root, &root.package);
+        if requests.len() != 1
+            || !requests
+                .get(&owner)
+                .is_some_and(|edges| edges.len() == 1 && edges.contains_key(alias))
+        {
+            return Err(format!(
+                "rust.native-entropy graph {alias:?} must name the single Rust dependency in the root package"
+            ));
+        }
+    }
     if requests.is_empty() {
         return Ok(None);
     }
@@ -217,6 +237,17 @@ pub fn resolve(
         resolved: libraries.selected,
         cargo_lock,
     };
+    if let Some(NativeEntropy::Graph { blake3, .. }) = entropy {
+        if old != Some(&selection) {
+            return Err(
+                "rust.native-entropy graph requires a matching Rust selection in alunan.lock"
+                    .into(),
+            );
+        }
+        metadata
+            .check_entropy_graph(&graph.root, &selection, &libraries.roots, blake3)
+            .map_err(|reason| format!("{report}{reason}"))?;
+    }
     let path = workspace.publish(&root.file, &selection)?;
     report.push_str(&format!(
         "Rust root {} generated workspace {}\n",

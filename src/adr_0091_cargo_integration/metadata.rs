@@ -1,5 +1,5 @@
 //! Cargo package IDs are opaque and live only for this metadata response.
-use super::{Edges, Library, Request, Runtime, Source, relative};
+use super::{Edges, Library, Request, Runtime, Selection, Source, relative};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap as Map, BTreeSet as Set, VecDeque},
@@ -48,6 +48,16 @@ struct Edge {
 #[derive(Deserialize)]
 struct Kind {
     kind: Option<String>,
+}
+
+impl Edge {
+    fn active(&self) -> bool {
+        self.dep_kinds.is_empty()
+            || self
+                .dep_kinds
+                .iter()
+                .any(|kind| kind.kind.as_deref() != Some("dev"))
+    }
 }
 
 impl Node {
@@ -257,12 +267,7 @@ impl Metadata {
                         );
                     }
                     for edge in &resolved.deps {
-                        if edge.dep_kinds.is_empty()
-                            || edge
-                                .dep_kinds
-                                .iter()
-                                .any(|kind| kind.kind.as_deref() != Some("dev"))
-                        {
+                        if edge.active() {
                             pending.push_back((&edge.pkg, chain.clone()));
                         }
                     }
@@ -282,6 +287,66 @@ impl Metadata {
 }
 
 impl Metadata {
+    pub(super) fn check_entropy_graph(
+        &self,
+        base: &Path,
+        selection: &Selection,
+        roots: &Map<PathBuf, PathBuf>,
+        expected: &str,
+    ) -> Result<(), String> {
+        if roots.len() < 2 {
+            return Err(
+                "rust.native-entropy graph requires a Rust crate with Cargo dependencies".into(),
+            );
+        }
+        // Cargo.lock omits features and includes edges disabled on this target.
+        // Replace response-local package IDs with portable source identities.
+        let mut packages = Map::new();
+        for pkg in &self.packages {
+            let Some(root) = roots.get(&pkg.manifest_path) else {
+                continue;
+            };
+            let dir = pkg
+                .manifest_path
+                .parent()
+                .ok_or("missing Cargo manifest directory")?;
+            let local = pkg.source.is_none().then(|| relative(base, dir));
+            packages.insert(
+                &pkg.id,
+                (
+                    &pkg.name,
+                    &pkg.version,
+                    &pkg.source,
+                    local,
+                    &pkg.library()?.name,
+                    relative(dir, root),
+                ),
+            );
+        }
+        let mut graph = Vec::new();
+        for node in &self.resolve.nodes {
+            let Some(package) = packages.get(&node.id) else {
+                continue;
+            };
+            let mut edges = Vec::new();
+            for edge in node.deps.iter().filter(|edge| edge.active()) {
+                edges.push((&edge.name, &packages[&edge.pkg]));
+            }
+            edges.sort();
+            graph.push((package, &node.features, edges));
+        }
+        graph.sort();
+        let bytes = serde_json::to_vec(&("native-entropy-v1", selection, graph))
+            .map_err(|e| e.to_string())?;
+        let actual = blake3::hash(&bytes).to_hex();
+        if actual.as_str() != expected {
+            return Err(format!(
+                "rust.native-entropy graph changed. Review the selected libraries and alunan.lock before granting blake3 = {actual:?}"
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn check_unit(
         &self,
         id: &str,

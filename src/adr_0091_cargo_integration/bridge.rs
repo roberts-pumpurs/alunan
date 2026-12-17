@@ -3,7 +3,7 @@ mod admission;
 mod units;
 
 use super::{
-    Allocator, Graph, Root, Selection,
+    Allocator, Graph, NativeEntropy, Root, Selection,
     metadata::{Libraries, Metadata},
     workspace::{Tools, Workspace},
 };
@@ -68,6 +68,10 @@ impl Bridge {
         {
             return Err("Rust bridge graph changed after resolution".into());
         }
+        let entropy = g.nodes[&root.package].rust.native_entropy.as_ref();
+        if let Some(NativeEntropy::Graph { blake3, .. }) = entropy {
+            metadata.check_entropy_graph(&g.root, selection, &libraries.roots, blake3)?;
+        }
         // rustc includes source paths in crate hashes. Keep the private
         // directory out of symbol identities across identical invocations.
         let path = workspace.path().canonicalize().map_err(|e| e.to_string())?;
@@ -102,20 +106,33 @@ impl Bridge {
                 .join("\n");
             format!("{sites}\n{e}")
         })?;
-        let entropy = g.nodes[&root.package].rust.native_entropy.as_deref();
-        if let Some(alias) = entropy {
+        if let Some(grant) = entropy {
             let [dep] = bindings.dependencies.as_slice() else {
                 return Err("rust.native-entropy requires a single Rust dependency".into());
             };
-            if dep.owner != super::relative(&g.root, &root.package)
-                || dep.alias != alias
-                || build.libraries.roots.len() != 1
-                || !archive.native_std
-            {
-                return Err(format!(
-                    "rust.native-entropy = {alias:?} requires a direct Rust std crate with no Cargo dependencies in the root package"
-                ));
-            }
+            let (alias, scope) = match grant {
+                NativeEntropy::Direct(alias) => {
+                    if dep.owner != super::relative(&g.root, &root.package)
+                        || dep.alias != *alias
+                        || build.libraries.roots.len() != 1
+                        || !archive.native_std
+                    {
+                        return Err(format!(
+                            "rust.native-entropy = {alias:?} requires a direct Rust std crate with no Cargo dependencies in the root package"
+                        ));
+                    }
+                    (alias, format!("{alias:?}"))
+                }
+                NativeEntropy::Graph { graph, blake3 } => {
+                    if !archive.native_std {
+                        return Err("rust.native-entropy graph requires Rust std".into());
+                    }
+                    (
+                        graph,
+                        format!("{{ graph = {graph:?}, blake3 = {blake3:?} }}"),
+                    )
+                }
+            };
             let imports = if target.backend == Backend::Darwin {
                 "CCRandomGenerateBytes"
             } else {
@@ -123,7 +140,7 @@ impl Bridge {
             };
             writeln!(
                 report,
-                "Rust native entropy for rust::{alias} via rust.native-entropy = {alias:?} permits {imports}"
+                "Rust native entropy for rust::{alias} via rust.native-entropy = {scope} permits {imports}"
             )
             .unwrap();
         }
