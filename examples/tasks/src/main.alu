@@ -1,0 +1,63 @@
+mod bin { pub mod compare; }
+use crate::bin::compare::{PlanFailure, plan};
+use core::fmt::formatInto;
+use std::io::{InputFailure, Stdin, Stdout, Stderr};
+use task_config::{ConfigError, Problem};
+use task_graph::{GraphError, Problem as GraphProblem};
+use tasks::Capacity;
+
+fn emit(_index: usize, name: Bytes) -> Bool needs Stdout {
+    match Stdout.line(name) { Ok(_) => true, Err(_) => false, }
+}
+
+fn fail(message: Bytes) -> Int needs Stderr {
+    discard Stderr.line(message);
+    2
+}
+
+fn invalid(message: Bytes, offset: usize) -> Int needs Stderr {
+    let mut digits = [0u8; 20];
+    let Ok(size) = formatInto(offset, &mut digits) else { return fail(message); };
+    discard Stderr.write(message);
+    discard Stderr.write(b" at byte ");
+    discard Stderr.line(&digits[0..size]);
+    1
+}
+
+fn main() -> Int needs Stdin, Stdout, Stderr, Stall {
+    match plan(emit) {
+        Ok(_) => 0,
+        Err(ConfigError.At(offset, problem)) => {
+            let message = match move problem {
+                Problem.Syntax => b"invalid syntax",
+                Problem.Unsupported => b"unsupported TOML",
+                Problem.ExpectedString => b"expected a string",
+                Problem.ExpectedArray => b"expected a string array",
+                Problem.InvalidUtf8 => b"invalid UTF-8",
+                Problem.MissingTask => b"missing task",
+                Problem.MissingTool => b"missing tool",
+                Problem.UnknownField => b"unknown field",
+                Problem.DuplicateField => b"duplicate field",
+                Problem.DuplicateTask => b"duplicate task",
+                Problem.InvalidEnv => b"expected KEY=value",
+                Problem.InvalidDependency => b"invalid dependency name",
+                Problem.InvalidTool => b"invalid tool name",
+            };
+            invalid(message, offset)
+        },
+        Err(GraphError.At(offset, problem)) => {
+            let message = match move problem {
+                GraphProblem.Missing => b"unknown dependency",
+                GraphProblem.Duplicate => b"duplicate dependency",
+                GraphProblem.Cycle => b"dependency cycle",
+                GraphProblem.InvalidSpan => b"invalid task reference",
+            };
+            invalid(message, offset)
+        },
+        Err(_: InputFailure) => fail(b"cannot read manifest within 16384 bytes"),
+        Err(_: Capacity) => fail(b"manifest exceeds 256 tasks"),
+        Err(PlanFailure.Incomplete) => fail(b"no task ready before plan completed"),
+        Err(PlanFailure.Completion) => fail(b"task completion rejected"),
+        Err(PlanFailure.Output) => fail(b"cannot write task name"),
+    }
+}
