@@ -326,10 +326,10 @@ theorem disjoint {p : State} (inv : Invariant p) {a b : Binding}
 
 theorem admission {p q : State} {b : Binding} (inv : Invariant p)
     (ok : step p (.admit b) = some q) :
-    b.admission ∉ p.seen ∧ p.pool b.admission = emptyMessage ∧ q.pool = p.pool := by
+    b.admission ∉ p.seen ∧ p.pool b.admission = emptyMessage ∧ q.pool = p.pool ∧ b ∈ q.live := by
   simp [step] at ok
   obtain ⟨⟨fresh, _⟩, rfl⟩ := ok
-  exact ⟨fresh, inv.fresh _ fresh, rfl⟩
+  exact ⟨fresh, inv.fresh _ fresh, rfl, .head _⟩
 
 theorem textProgress {p q : State} {s : Sample} {recipient}
     (ok : step p (.frame s recipient) = some q)

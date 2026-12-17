@@ -431,10 +431,11 @@ def trace(
                     else:
                         assert bindings[2][1] == bindings[1][1]
                         assert bindings[2][2] != bindings[1][2]
+                    dispatch(1, "Continue", 0, b"\x82\xac")
                     dispatch(2, "StartText", 1, b"new\xf0")
                     dispatch(1, "Ping", 137, b"?")
                     dispatch(2, "Continue", 0, b"\x9f\x8c")
-                    dispatch(1, "Finish", 128, b"\x82\xac")
+                    dispatch(1, "Finish", 128, b"!")
                     dispatch(2, "Finish", 128, b"\x8d!")
                     retire(2)
                     dispatch(1, "StartText", 1, b"b\xe2")
