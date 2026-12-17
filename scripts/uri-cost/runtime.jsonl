@@ -1,0 +1,10 @@
+{"round": 1, "side": "baseline", "wall_ns": 677077709, "cpu_ns": 196688000}
+{"round": 1, "side": "candidate", "wall_ns": 503243875, "cpu_ns": 193138000}
+{"round": 2, "side": "candidate", "wall_ns": 566438625, "cpu_ns": 193216000}
+{"round": 2, "side": "baseline", "wall_ns": 487068292, "cpu_ns": 192219000}
+{"round": 3, "side": "baseline", "wall_ns": 315811959, "cpu_ns": 191287000}
+{"round": 3, "side": "candidate", "wall_ns": 411351166, "cpu_ns": 192711000}
+{"round": 4, "side": "candidate", "wall_ns": 352232500, "cpu_ns": 195917000}
+{"round": 4, "side": "baseline", "wall_ns": 412623208, "cpu_ns": 196616000}
+{"round": 5, "side": "baseline", "wall_ns": 478302458, "cpu_ns": 195189000}
+{"round": 5, "side": "candidate", "wall_ns": 568002792, "cpu_ns": 205553000}

@@ -1,0 +1,11 @@
+use core::uri::validHttpHost;
+
+fn main(args: &[Bytes]) -> Int {
+    if args.len() != 9 { return 2; }
+    let mut i = 0;
+    while i < 8000000 {
+        if validHttpHost(args[1 + i % 8]) != (i % 2 == 0) { return 1; }
+        i += 1;
+    }
+    0
+}
