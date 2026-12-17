@@ -59,8 +59,8 @@ The [independent model](../../verification/MatchModel.lean) finds the
 match at offset zero. The [proof for the original search](../../verification/Matcher.lean)
 establishes agreement for every valid input.
 
-The generator still stops at a cycle within the update or a decision
-it would have to expand twice.
+The generator stops at a cycle within the update. A [shared decision](0264-shared-search-decisions.md)
+uses a single proof for both incoming paths.
 
 ## Check
 
@@ -69,6 +69,7 @@ At native and wasm32 widths, redirect the break to the inner header,
 read at the pattern length or stall either increment. Each changed
 graph must pass the graph check and fail the Lean proof.
 
-Make both arms reach another decision before the break. Check that
-the open obligation shows the three comparison spans, both inputs'
-length and byte bounds and the goal for the execution fuel.
+Make both arms reach another decision before the break. Check both
+paths use the same proof. Add a loop before the break and check that
+the open obligation shows four comparison spans, both inputs’ length
+and byte bounds and the goal for the execution fuel.

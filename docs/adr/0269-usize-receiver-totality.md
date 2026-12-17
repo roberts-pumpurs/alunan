@@ -42,10 +42,10 @@ reduces the test to the comparison. Lean can then use the failed zero
 test to rule out underflow.
 
 The theorem allows either result variant. It says nothing about the
-final count because `Program.run` discards the root frame. A proof of
-`scan` still needs to show that each repeated read returning `Some`
-decreases the count. The last command exits with status 2 and prints
-the input bound, both call sites and the open fuel goal.
+final count because `Program.run` discards the root frame. The last command uses
+[a separate proof](0271-finite-cursor-scan.md) that each pull returning
+`Some` restores a smaller count. Without the upper guard the test
+retains the input bound, both call sites and the open fuel goal.
 
 ## Check
 

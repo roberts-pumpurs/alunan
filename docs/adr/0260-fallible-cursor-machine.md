@@ -68,8 +68,8 @@ three engines then observe a final count of 2.
 
 These checks cover four inputs. The failure occurs on the first read.
 [ADR 0269](0269-usize-receiver-totality.md) proves that a single
-`Counter.next` call terminates for every valid count. The loop in
-`scan` still needs a progress proof. The exporter rejects receivers
-with multiple fields. [ADR 0265](0265-reader-eof.md)
+`Counter.next` call terminates for every valid count. [ADR 0271](0271-finite-cursor-scan.md)
+checks progress in `scan`. [ADR 0272](0272-lending-cursor.md) supports
+a two-field receiver with bytes and an offset. [ADR 0265](0265-reader-eof.md)
 checks `Reader.ended` in the [I/O cursor](../../tests/programs/fallible-cursor.alu).
 [ADR 0270](0270-scan-cleanup.md) checks its `scan` result and cleanup.

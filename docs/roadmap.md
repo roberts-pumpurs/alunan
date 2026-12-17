@@ -71,15 +71,20 @@ the remaining P2 extensions.
    loop without advancing and require Lean to reject the proof.
    Check the [occurrence specification](../verification/Occurrence.lean)
    separately. The `break` variant terminates but misses a one-byte
-   exact match. If two arms reach another decision, the open fuel
-   goal shows three comparison spans and both inputs' bounds. Next,
-   share the proof after that join.
+   exact match. In a [shared decision](adr/0264-shared-search-decisions.md)
+   both incoming arms must prove the index bounds. Three consecutive
+   joins each reuse one lemma. Add a loop before the break and check
+   that the open goal shows four guard spans and both inputs’ bounds.
    [Mutable word receivers](adr/0269-usize-receiver-totality.md) include
    the finite cursor's `Counter.next`. Run `python3 -Bu tests/cursor-obligations.py`.
    Reverse the zero guard and require failure at zero. Check the
    32-bit proof against the 64-bit graph and require a width error.
-   The open goal for `scan` includes the initial count bound and both
-   calls. To close it, prove that each `Some` lowers the remaining count.
+   The [finite scan](adr/0271-finite-cursor-scan.md) returns within
+   190 steps for every valid initial count. Each `Some` restores a
+   smaller count. Reject a stale count, a repeated byte without
+   progress and a double move. Next, remove the upper guard. Prove
+   termination by induction on the count. Keep the bound and both
+   call sites visible when the proof cannot close.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
@@ -125,9 +130,12 @@ the remaining P2 extensions.
    and a broken pipe. Check the signed status and the order of reads,
    releases and line requests. Moving a release or changing `body` to
    `BODY` must fail the trace check even when the status agrees.
-   Next, export the [lending scan](../tests/programs/lending-cursor.alu)
-   through the two-field `Pairs` constructor. Check both overlapping
-   views of `abc`, the final offset and exhaustion on short inputs.
+   The [lending scan](adr/0272-lending-cursor.md) yields `ab` and `bc`
+   from `abc` and stops at offset two. Returning `ab` instead of `bd`
+   on `abd` must fail the view check despite unchanged offsets and
+   answers. Next, export [`nextOrReset`](../tests/programs/lending-cursor.alu).
+   Check restoration after a nested loan, a kept view and both resets.
+   Reject a second pull while the view remains live.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run
