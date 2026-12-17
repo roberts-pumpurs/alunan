@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import tomllib
@@ -364,6 +365,128 @@ def tools(work):
     return charon / "charon/target/release/charon", translator, env
 
 
+def function_name(decl):
+    path = decl["item_meta"]["name"]
+    parts = []
+    while path:
+        node = path["Untagged"]
+        elem = node["elem"]
+        if "Ident" in elem:
+            name, disambiguator = elem["Ident"]
+            if disambiguator:
+                name += f"#{disambiguator}"
+            parts.append(name)
+        elif "Impl" in elem:
+            parts.append("<impl>")
+        else:
+            return None
+        path = node["parent"]
+    return "::".join(reversed(parts))
+
+
+def objects(value):
+    if isinstance(value, dict):
+        yield value
+        value = value.values()
+    elif not isinstance(value, list):
+        return
+    for child in value:
+        yield from objects(child)
+
+
+class LoanError(Exception):
+    pass
+
+
+def loan_paths(decl, names):
+    body = decl["body"]["Structured"]
+    locals_ = body["locals"]["locals"]
+    block = body["body"]
+    # Every mention must be a local destination, a fake read or part of a
+    # recognized edge. Count nested projections and unwind blocks too.
+    remaining = Counter(node["Local"] for node in objects(block) if "Local" in node)
+    uses = defaultdict(list)
+
+    def edge(src, op, dst):
+        remaining[src] -= 1
+        uses[src].append((op, dst))
+
+    for node in objects(block):
+        match node:
+            case {"Assign": [{"kind": {"Local": dst}}, rhs]}:
+                remaining[dst] -= 1
+                match rhs:
+                    case {"Use": [{"Copy": [place, _]}, "Yes"]}:
+                        match place["kind"]:
+                            case {"Local": src}:
+                                edge(src, "copy", dst)
+                            case {"Projection": [base, "Deref"]}:
+                                edge(base["kind"]["Local"], "read", dst)
+                    case {
+                        "Ref": {
+                            "kind": "Shared",
+                            "place": place,
+                            "ptr_metadata": {"Read": meta},
+                        }
+                    }:
+                        base, projection = place["kind"]["Projection"]
+                        if projection == "Deref" and meta["kind"] == {
+                            "Projection": [base, "PtrMetadata"]
+                        }:
+                            src = base["kind"]["Local"]
+                            remaining[src] -= 1
+                            edge(src, "borrow", dst)
+            case {"Borrowck": {"FakeRead": {"kind": {"Local": src}}}}:
+                remaining[src] -= 1
+            case {"Call": {"call": call, "dest": {"kind": {"Local": dst}}}}:
+                remaining[dst] -= 1
+                callee = names[call["func"]["Regular"]["kind"]["Fun"]]
+                for i, arg in enumerate(call["args"]):
+                    match arg:
+                        case {"Move": {"kind": {"Local": src}}}:
+                            edge(src, (callee, i), dst)
+
+    def paths(local):
+        ty = locals_[local]["ty"]["Untagged"]
+        if "Scalar" in ty:
+            yield (ty["Scalar"]["Integer"]["Unsigned"],)
+            return
+        outgoing = uses.pop(local, None)
+        if remaining[local] or not outgoing:
+            raise LoanError(function_name(decl), f"unreviewed use of local {local}")
+        for op, dst in outgoing:
+            for path in paths(dst):
+                yield (op, *path)
+
+    return list(paths(1))
+
+
+def check_loans(translated, symbol):
+    functions = [d["Ok"] for d in translated["fun_decls"] if "Ok" in d]
+    names = {f["def_id"]: function_name(f) for f in functions}
+    entry = f"alunan_bridge::{symbol}"
+    adapter = "alunan_adapter_0::invoke_0"
+    checksum = "byte_sum::sum::hash"
+    raw = "core::slice::raw::from_raw_parts"
+    length = "core::slice::<impl>::len"
+    index = "core::slice::index::<impl>::index"
+    for name, expected in [
+        (entry, [("copy", (raw, 0), "borrow", (adapter, 0), "U32")]),
+        (adapter, [("borrow", (checksum, 0), "U32")]),
+        (
+            checksum,
+            [
+                ("borrow", (length, 0), "Usize"),
+                ("borrow", (index, 1), "read", "U8"),
+            ],
+        ),
+    ]:
+        (decl,) = [f for f in functions if names[f["def_id"]] == name]
+        actual = loan_paths(decl, names)
+        if actual != expected:
+            raise LoanError(name, f"unreviewed loan flow {actual}")
+
+
 def extract(work, charon, translator, source, symbol, env, mutation):
     assert CHARON_REV in run(work, charon, "version")
     assert run(work, charon, "toolchain-version").strip() == NIGHTLY
@@ -374,6 +497,7 @@ def extract(work, charon, translator, source, symbol, env, mutation):
         charon,
         "cargo",
         "--preset=aeneas",
+        "--no-dedup-serialized-ast",
         "--sysroot",
         "default",
         "--start-from",
@@ -395,8 +519,9 @@ def extract(work, charon, translator, source, symbol, env, mutation):
         env=env,
     )
     print("LLBC", hashlib.sha256(llbc.read_bytes()).hexdigest())
+    translated = json.loads(llbc.read_bytes())["translated"]
     nonconstants = []
-    for decl in json.loads(llbc.read_bytes())["translated"]["global_decls"]:
+    for decl in translated["global_decls"]:
         if "Err" in decl:
             assert decl["Err"]["reason"] == "NotUsed", decl
             continue
@@ -409,6 +534,8 @@ def extract(work, charon, translator, source, symbol, env, mutation):
         print("Rejected pointer retained in a static by the generated bridge")
         return
     assert not nonconstants, nonconstants
+    check_loans(translated, symbol)
+    print("Checked the extracted loan through the bridge, adapter and byte reads")
     run(
         work,
         translator,
@@ -541,6 +668,12 @@ def main(root):
     print(
         "Interior slice before and after overwrite, empty, maximum and wrapping sums passed"
     )
+    rejected = {
+        "forward": f"alunan_bridge::{symbol}",
+        "expose": f"alunan_bridge::{symbol}",
+        "redirect": "alunan_adapter_0::invoke_0",
+        "address": "byte_sum::sum::hash",
+    }
     for name, file, before, after in [
         ("original", None, "", ""),
         (
@@ -556,6 +689,35 @@ def main(root):
             """static mut SAVED: *const u8 = core::ptr::null();
     unsafe { SAVED = data; }
     assert!(len <= isize::MAX as usize);""",
+        ),
+        (
+            "forward",
+            source / "lib.rs",
+            "assert!(len <= isize::MAX as usize);",
+            """fn forward(_: *const u8) {}
+    forward(data);
+    assert!(len <= isize::MAX as usize);""",
+        ),
+        (
+            "expose",
+            source / "lib.rs",
+            "assert!(len <= isize::MAX as usize);",
+            """let _address = data as usize;
+    assert!(len <= isize::MAX as usize);""",
+        ),
+        (
+            "redirect",
+            source / "alunan_adapter_0/lib.rs",
+            "alu_checksums::r#digest(bytes)",
+            """fn hash(bytes: &[u8]) -> u32 { alu_checksums::r#digest(bytes) }
+    hash(bytes)""",
+        ),
+        (
+            "address",
+            implementation,
+            "let mut sum = 0u32;",
+            """let _address = bytes.as_ptr();
+        let mut sum = 0u32;""",
         ),
         ("arithmetic", implementation, "sum.wrapping_add", "sum.wrapping_sub"),
         (
@@ -573,9 +735,16 @@ def main(root):
             original = file.read_text()
             assert original.count(before) == 1
             file.write_text(original.replace(before, after))
-        extract(work, charon, translator, source, symbol, env, name)
-        if name != "retained":
-            check(work, symbol, env, name)
+        try:
+            extract(work, charon, translator, source, symbol, env, name)
+        except LoanError as err:
+            if rejected.get(name) != err.args[0]:
+                raise
+            print(f"{name} rejected: {err}")
+        else:
+            assert name not in rejected, f"accepted {name}"
+            if name != "retained":
+                check(work, symbol, env, name)
         if file:
             file.write_text(original)
 
