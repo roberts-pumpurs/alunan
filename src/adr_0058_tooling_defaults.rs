@@ -168,10 +168,10 @@ impl Checked {
         match targets::current().backend {
             targets::Backend::Wasi(version) => crate::host::wasi::verify(program, exe, version),
             targets::Backend::Darwin | targets::Backend::Linux(_) => crate::host::linked::verify(
-                program,
+                Some(program),
                 exe,
                 targets::current(),
-                self.bridge.as_ref().is_some_and(|b| b.archive.native_std),
+                self.bridge.as_ref(),
             ),
             targets::Backend::Thumb => Ok(()), // The firmware linker already checks the load map.
         }

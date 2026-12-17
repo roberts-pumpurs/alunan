@@ -20,6 +20,8 @@ pub struct Manifest {
     pub allocator: Option<Allocator>,
     #[serde(default, rename = "native-std")]
     pub native_std: bool,
+    #[serde(rename = "native-entropy")]
+    pub native_entropy: Option<String>,
     #[serde(default)]
     pub dependencies: Map<String, Dependency>,
 }

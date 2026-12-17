@@ -1,0 +1,8 @@
+use foreign rust::counts::peak_frequency;
+
+fn main() -> Int needs Foreign<rust::counts>, Abort, Stall {
+    if peak_frequency(b"red blue  red\tred\nblue") != 3u32 { return 1; }
+    if peak_frequency(b" \t\n") != 0u32 { return 2; }
+    if peak_frequency(b"one two three") != 1u32 { return 3; }
+    0
+}

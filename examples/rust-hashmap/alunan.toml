@@ -1,0 +1,11 @@
+[package]
+name = "rust-hashmap"
+version = "0.1.0"
+
+[rust]
+allocator = "system"
+native-std = true
+native-entropy = "counts"
+
+[rust.dependencies]
+counts = { path = "counts", runtime = "std" }

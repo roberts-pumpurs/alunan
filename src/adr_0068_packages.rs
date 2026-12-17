@@ -238,6 +238,9 @@ fn workspace_members(dir: &Path) -> Result<Option<Set<PathBuf>>, String> {
         if manifest.rust.native_std {
             return Err(missing("rust.native-std"));
         }
+        if manifest.rust.native_entropy.is_some() {
+            return Err(missing("rust.native-entropy"));
+        }
         if manifest.rust.allocator.is_some() {
             return Err(missing("rust.allocator"));
         }
