@@ -1,0 +1,114 @@
+pub enum Problem {
+    Syntax, InvalidUtf8, InvalidEscape, ControlByte, TitleTooLong,
+    UnknownField, DuplicateField, MissingField, InvalidId, IdOverflow, InvalidOpen
+}
+
+pub enum DecodeError { At(usize, Problem) }
+
+pub struct Cursor { pub data: Bytes, pub at: usize }
+
+fn put(out: &mut [u8], n: usize, c: u8, at: usize) -> Result<{ end: usize | end <= out.len() }, DecodeError> {
+    if n >= out.len() { return Err(DecodeError.At(at, Problem.TitleTooLong)); }
+    out[n] = c;
+    Ok(n + 1)
+}
+
+fn continuation(value: usize) -> u8 {
+    bitOr(0x80u8, lowByte(bitAnd(value, 63)))
+}
+
+fn encode(out: &mut [u8], n: usize, value: usize, at: usize) -> Result<{ end: usize | end <= out.len() }, DecodeError> {
+    if value < 128 { return put(&mut out, n, lowByte(value), at); }
+    let mut i = n;
+    if value < 2048 {
+        i = put(&mut out, i, bitOr(0xc0u8, lowByte(shiftRight(value, 6))), at)?;
+    } else {
+        if value < 65536 {
+            i = put(&mut out, i, bitOr(0xe0u8, lowByte(shiftRight(value, 12))), at)?;
+        } else {
+            i = put(&mut out, i, bitOr(0xf0u8, lowByte(shiftRight(value, 18))), at)?;
+            i = put(&mut out, i, continuation(shiftRight(value, 12)), at)?;
+        }
+        i = put(&mut out, i, continuation(shiftRight(value, 6)), at)?;
+    }
+    put(&mut out, i, continuation(value), at)
+}
+
+impl Cursor {
+    pub fn take(&mut self, token: u8) -> Bool {
+        let data = self.data;
+        let i = self.at;
+        if i >= data.len() || data[i] != token { return false; }
+        self.at = i + 1;
+        true
+    }
+
+    fn hexUnit(&mut self) -> Result<usize, DecodeError> {
+        let data = self.data;
+        let mut i = self.at;
+        let mut value = 0;
+        let mut count = 0;
+        while count < 4 {
+            if i >= data.len() { return Err(DecodeError.At(i, Problem.InvalidEscape)); }
+            let c = data[i];
+            let digit = if c >= b'0' && c <= b'9' { widenUsize(c) - 48 }
+            else if c >= b'a' && c <= b'f' { widenUsize(c) - 87 }
+            else if c >= b'A' && c <= b'F' { widenUsize(c) - 55 }
+            else { return Err(DecodeError.At(i, Problem.InvalidEscape)); };
+            value = bitOr(shiftLeft(value, 4), digit);
+            i += 1;
+            count += 1;
+        }
+        self.at = i;
+        Ok(value)
+    }
+
+    fn escape(&mut self, start: usize) -> Result<usize, DecodeError> {
+        let data = self.data;
+        let i = self.at;
+        if i >= data.len() { return Err(DecodeError.At(i, Problem.InvalidEscape)); }
+        let c = data[i];
+        self.at = i + 1;
+        if c == b'"' || c == b'\\' || c == b'/' { return Ok(widenUsize(c)); }
+        if c == b'b' { return Ok(8); }
+        if c == b'f' { return Ok(12); }
+        if c == b'n' { return Ok(10); }
+        if c == b'r' { return Ok(13); }
+        if c == b't' { return Ok(9); }
+        if c != b'u' { return Err(DecodeError.At(i, Problem.InvalidEscape)); }
+        let high = self.hexUnit()?;
+        if high < 0xd800 || high > 0xdfff { return Ok(high); }
+        if high > 0xdbff { return Err(DecodeError.At(start, Problem.InvalidEscape)); }
+        let second = self.at;
+        if !self.take(b'\\') || !self.take(b'u') {
+            return Err(DecodeError.At(self.at, Problem.InvalidEscape));
+        }
+        let low = self.hexUnit()?;
+        if low < 0xdc00 || low > 0xdfff { return Err(DecodeError.At(second, Problem.InvalidEscape)); }
+        Ok(0x10000 + (high - 0xd800) * 1024 + (low - 0xdc00))
+    }
+
+    pub fn quoted(&mut self, out: &mut [u8]) -> Result<{ n: usize | n <= out.len() }, DecodeError> {
+        if !self.take(b'"') { return Err(DecodeError.At(self.at, Problem.Syntax)); }
+        let data = self.data;
+        let mut used = 0;
+        let mut i = self.at;
+        while i < data.len() {
+            let at = i;
+            let c = data[at];
+            self.at = at + 1;
+            if c == b'"' { return Ok(used); }
+            if c < 32u8 { return Err(DecodeError.At(at, Problem.ControlByte)); }
+            if c == b'\\' {
+                let value = self.escape(at)?;
+                if self.at <= i { return Err(DecodeError.At(i, Problem.InvalidEscape)); }
+                i = self.at;
+                used = encode(&mut out, used, value, at)?;
+            } else {
+                i += 1;
+                used = put(&mut out, used, c, at)?;
+            }
+        }
+        Err(DecodeError.At(self.at, Problem.Syntax))
+    }
+}
