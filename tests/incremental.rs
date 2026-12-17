@@ -2552,6 +2552,51 @@ fn finish_record_edits_recheck_the_cleanup_owner_and_allocator() {
 }
 
 #[test]
+fn to_int_rechecks_the_guard_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let guarded = "fn code(status: usize) -> Int { if status <= 255 { toInt(status) } else { 2 } }";
+    fs::write(&file, guarded).unwrap();
+    assert!(trace(home, &file).contains("rerun arithmetic(code)"));
+    let diagnostic = rejected_edits(
+        home,
+        &file,
+        "fn code(status: usize) -> Int { toInt(status) }",
+    );
+    assert!(diagnostic.contains("fits Int"), "{diagnostic}");
+    fs::write(&file, guarded).unwrap();
+    assert!(trace(home, &file).contains("reuse arithmetic(code)"));
+}
+
+#[test]
+fn to_int_rechecks_the_int_limit_when_switching_targets() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let native: &[&str] = &[];
+    let wasm = &["--target", "wasm32-wasip2"];
+    for (value, args, fits) in [
+        ("9223372036854775807", native, true),
+        ("9223372036854775808", native, false),
+        ("2147483647", wasm, true),
+        ("2147483648", native, true),
+        ("2147483648", wasm, false),
+        ("2147483648", native, true),
+    ] {
+        fs::write(&file, format!("fn code() -> Int {{ toInt({value}) }}")).unwrap();
+        let out = invoke(home, &file, "check", args);
+        assert_eq!(out.status.success(), fits, "{value} {args:?} {out:?}");
+        if !fits {
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("fits Int"),
+                "{out:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn fixed_width_rechecks_arithmetic_when_only_the_width_changes() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("source.alu");

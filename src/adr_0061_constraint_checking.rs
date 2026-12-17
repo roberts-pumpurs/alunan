@@ -288,6 +288,7 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
             Int::from_u64(*n as u64)
         }
         Op::Convert(Conversion::WidenU32 | Conversion::WidenU64 | Conversion::WidenUsize, x)
+        | Op::Convert(Conversion::ToInt, x)
         | Op::SnapshotLimit(x)
         | Op::Take(x)
         | Op::SetInfoExit(x, _)
@@ -771,6 +772,9 @@ fn check_with_budget(
                         }
                     }
                     Op::Binary(Binary::Div | Binary::Rem, _, divisor) => state[*divisor].gt(0),
+                    Op::Convert(Conversion::ToInt, x) => {
+                        state[*x].lt(Ty::Int.sign_bit().unwrap() as u64)
+                    }
                     Op::Bits(Bits::Left | Bits::Right, x, count) => {
                         state[*count].lt(body.locals[*x].0.unsigned_bits().unwrap() as i64)
                     }

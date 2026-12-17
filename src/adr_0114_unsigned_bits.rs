@@ -21,6 +21,7 @@ pub enum Conversion {
     WidenU32,
     WidenU64,
     LowByte,
+    ToInt,
 }
 impl Conversion {
     pub fn parse(name: &str) -> Option<Self> {
@@ -29,6 +30,7 @@ impl Conversion {
             "widenU32" => Self::WidenU32,
             "widenU64" => Self::WidenU64,
             "lowByte" => Self::LowByte,
+            "toInt" => Self::ToInt,
             _ => return None,
         })
     }
@@ -39,6 +41,7 @@ impl Conversion {
             Self::WidenU32 => "widenU32",
             Self::WidenU64 => "widenU64",
             Self::LowByte => "lowByte",
+            Self::ToInt => "toInt",
         }
     }
 
@@ -48,6 +51,7 @@ impl Conversion {
             (Self::WidenU32, Ty::U8) => Ty::U32,
             (Self::WidenU64, Ty::U8 | Ty::U32 | Ty::Usize) => Ty::U64,
             (Self::LowByte, Ty::U32 | Ty::U64 | Ty::Usize) => Ty::U8,
+            (Self::ToInt, Ty::Usize) => Ty::Int,
             _ => return None,
         })
     }
@@ -115,6 +119,35 @@ impl Bits {
 #[cfg(test)]
 mod tests {
     use crate::compiler::compile;
+
+    #[test]
+    fn to_int_preserves_the_guarded_value_until_reassignment() {
+        compile(
+            "fn shift(n: usize) -> u8 {
+                if n <= 255 && toInt(n) < 8 { return shiftLeft(1u8, n); }
+                0u8
+            }",
+        )
+        .unwrap();
+        let source = "fn code(status: usize, next: usize) -> Int {
+            let mut n = status;
+            if n <= 255 { n = next; return toInt(n); }
+            2
+        }";
+        let error = compile(source).err().unwrap();
+        assert!(error.message.contains("fits Int"), "{error:?}");
+        assert_eq!(&source[error.span], "toInt(n)");
+    }
+
+    #[test]
+    fn to_int_requires_an_explicit_conversion_from_usize() {
+        for ty in ["u8", "u32", "u64", "Int", "i64", "Bool"] {
+            let source = format!("fn code(n: {ty}) -> Int {{ toInt(n) }}");
+            let error = compile(&source).err().unwrap();
+            assert!(error.message.contains("toInt cannot convert"), "{error:?}");
+        }
+        assert!(compile("fn code(n: usize) -> Int { if n <= 255 { n } else { 2 } }").is_err());
+    }
 
     #[test]
     fn shift_count_must_fit_the_operand_on_every_path() {
