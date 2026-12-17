@@ -154,20 +154,60 @@ async def check(compiler, root, doc, related):
         status, stdout, detail = await run(compiler, root, "check", "--json", "--locked")
         doc.require_unchanged(root, path, source)
         if status not in (0, 1):
-            doc.publish([], f"Alunan check failed (exit {status}): {detail}")
-            return
+            return [], f"Alunan check failed (exit {status}): {detail}"
         report = json.loads(stdout)
         errors = report["diagnostics"]
         if report["version"] != 1 or not isinstance(errors, list) or (status == 0 and errors):
             raise ValueError("Invalid Alunan check report")
         if status == 1 and not errors:
-            doc.publish([], f"Alunan proof failed: {detail}")
-        else:
-            doc.publish(*translate(root, path, source, errors, related))
+            return [], f"Alunan proof failed: {detail}"
+        return translate(root, path, source, errors, related)
     except ContentChanged as error:
-        doc.publish([], str(error))
+        return [], str(error)
     except (OSError, ValueError, TypeError, KeyError) as error:
-        doc.publish([], f"Alunan check failed: {error}")
+        return [], f"Alunan check failed: {error}"
+
+
+def file_stamp(path):
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+async def cancel(tasks):
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def diagnostics(compiler, root, doc, related, watch):
+    def snapshot():
+        return tuple(map(file_stamp, watch))
+
+    if not watch:
+        doc.publish(*await check(compiler, root, doc, related))
+        return
+
+    while True:
+        before = snapshot()
+        task = asyncio.create_task(check(compiler, root, doc, related))
+        try:
+            while not task.done():
+                await asyncio.wait([task], timeout=0.2)
+                if snapshot() != before:
+                    break
+            else:
+                errors, message = task.result()
+                doc.publish(errors, message)
+                while snapshot() == before:
+                    await asyncio.sleep(0.2)
+                if errors:
+                    doc.publish([])
+        finally:
+            await cancel([task])
 
 
 def definition(label):
@@ -217,7 +257,7 @@ async def query(compiler, root, doc, request, method, params):
         send(id=request, error={"code": -32602, "message": str(error)})
 
 
-async def serve(compiler, root):
+async def serve(compiler, root, watch):
     phase = "starting"
     doc = None
     pending = set()
@@ -254,8 +294,7 @@ async def serve(compiler, root):
                 }})
             elif phase == "running" and method == "shutdown":
                 phase = "shutdown"
-                for task in pending:
-                    task.cancel()
+                await cancel(pending)
                 send(id=request, result=None)
             elif phase == "starting":
                 send(id=request, error={"code": -32002, "message": "Server not initialized"})
@@ -280,10 +319,7 @@ async def serve(compiler, root):
             doc = Document(uri, item["version"], item["text"])
         elif not doc or doc.uri != uri:
             continue
-        for task in pending:
-            task.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
+        await cancel(pending)
         if method == "textDocument/didClose":
             doc.publish([])
             doc = None
@@ -295,12 +331,15 @@ async def serve(compiler, root):
         ):
             doc.publish([], "Saved text differs from the current buffer.")
         else:
-            start(check(compiler, root, doc, related))
+            start(diagnostics(compiler, root, doc, related, watch))
+    await cancel(pending)
     return 0 if phase == "shutdown" else 1
 
 
 if __name__ == "__main__":
-    compiler, root = map(Path, sys.argv[1:])
+    compiler, root, *watch = map(Path, sys.argv[1:])
     if not compiler.is_absolute() or not root.is_absolute() or not root.is_dir():
         sys.exit("Expected absolute paths to alunan and a trusted package root")
-    sys.exit(asyncio.run(serve(compiler, root.resolve())))
+    if any(not p.is_absolute() or p.suffix != ".alu" or not p.is_file() for p in watch):
+        sys.exit("Expected absolute paths to .alu files to watch")
+    sys.exit(asyncio.run(serve(compiler, root.resolve(), watch)))

@@ -123,8 +123,17 @@ function! s:Start() abort
   if &modified || path !~# '\.alu$' || !filereadable(path) || stridx(path, root . '/') != 0
     throw 'Open a saved .alu file in the trusted package'
   endif
+  let watch = get(g:, 'alunan_watch', [])
+  if type(watch) != v:t_list
+    throw 'Set g:alunan_watch to a list of absolute .alu file paths'
+  endif
+  for file in watch
+    if type(file) != v:t_string || file !~# '^/.*\.alu$' || !filereadable(file)
+      throw 'Expected an absolute path to a readable .alu file in g:alunan_watch'
+    endif
+  endfor
   call s:Stop()
-  let job = job_start(['python3', '-I', s:bridge, compiler, root],
+  let job = job_start(['python3', '-I', s:bridge, compiler, root] + watch,
         \ {'in_mode': 'lsp', 'out_mode': 'lsp', 'out_cb': function('s:Receive'),
         \ 'exit_cb': function('s:Exited')})
   let caps = {'general': {'positionEncodings': ['utf-16']}, 'textDocument': {
