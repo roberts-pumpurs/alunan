@@ -1,0 +1,62 @@
+struct Pairs { data: Bytes, at: usize }
+
+impl Pairs {
+    fn next(&mut self) -> Option<Bytes> from self {
+        let i = self.at;
+        let data = self.data;
+        if i >= data.len() { return None; }
+        if data.len() - i < 2 { return None; }
+        self.at = i + 1;
+        Some(&data[i..i + 2])
+    }
+}
+
+fn scan(data: Bytes, expected: usize) -> Bool {
+    let mut pairs = Pairs { data, at: 0 };
+    let mut count = 0;
+    for view from pairs.next() {
+        if view.len() != 2 { return false; }
+        if count == 0 {
+            if view[0] != b'a' || view[1] != b'b' { return false; }
+        } else {
+            if count != 1 || view[0] != b'b' || view[1] != b'c' { return false; }
+        }
+        count += 1;
+    }
+    count == expected && pairs.at == expected
+}
+
+fn nextOrReset(pairs: &mut Pairs, keep: Bool) -> Option<Bytes> from pairs {
+    let saved = pairs.next();
+    match &saved {
+        Some(_) => {
+            if !keep {
+                pairs.at = 0;
+                return None;
+            }
+        },
+        None => { pairs.at = 0; },
+    };
+    move saved
+}
+
+fn pause() -> Unit needs Suspend {}
+
+fn main(argv: &[Bytes]) -> Int needs Suspend {
+    if !scan(b"", 0) { return 1; }
+    if !scan(b"a", 0) { return 2; }
+    if !scan(b"abc", 2) { return 3; }
+    let mut pairs = Pairs { data: b"abc", at: 0 };
+    let Some(first) = nextOrReset(&mut pairs, true) else { return 4; };
+    if first.len() != 2 { return 5; }
+    let tail = &first[1..2];
+    pause();
+    if tail[0] != b'b' { return 6; }
+    let Some(second) = pairs.next() else { return 7; };
+    if second.len() != 2 || second[1] != b'c' { return 8; }
+    match nextOrReset(&mut pairs, true) { Some(_) => { return 9; }, None => {} };
+    if pairs.at != 0 { return 10; }
+    match nextOrReset(&mut pairs, false) { Some(_) => { return 11; }, None => {} };
+    if pairs.at != 0 { return 12; }
+    0
+}

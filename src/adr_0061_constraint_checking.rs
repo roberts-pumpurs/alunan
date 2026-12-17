@@ -950,16 +950,19 @@ fn check_with_budget(
         valid.push(path);
         let path = Bool::and(&valid);
         // A single field must move in one direction on every Some return.
-        // Errors are -1 and an absent byte is 256, including inside Ok.
+        // An absent view and an error are -1. Only a byte uses 256 for None.
         if let Exit::Return(Some(value)) = block.exit {
             for (&index, field) in &mut steps {
                 let before = &prior[field.entry];
                 let after = &state.fields[field.receiver][index];
+                let some = match body.locals[value].0 {
+                    Ty::Optional(OptionItem::View(_)) => state[value].ge(0),
+                    _ => fits(&state[value], &max8),
+                };
                 let stalled = [after.le(before), after.ge(before)].map(|wrong| {
                     let goal = Bool::fresh_const("stalled");
                     fp.register_relation(&goal.decl());
-                    let bad =
-                        Bool::and(&[&path, &target_bounds, &fits(&state[value], &max8), &wrong]);
+                    let bad = Bool::and(&[&path, &target_bounds, &some, &wrong]);
                     rule(&fp, &vars, &bad, &goal);
                     goal
                 });
@@ -1061,7 +1064,7 @@ fn check_with_budget(
             body.sites[site].clone(),
             format!("cannot prove cursor progress for `{field}` on every Some return"),
         )
-        .related(cursor.header.clone(), "this loop can request another byte"));
+        .related(cursor.header.clone(), "this loop can request another item"));
     }
     for (head, event) in body.event_loops.iter() {
         let Some((id, owner)) = &event.owner else {

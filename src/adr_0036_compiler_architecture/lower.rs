@@ -43,12 +43,8 @@ enum CursorStep {
 }
 
 impl Signature {
-    fn is_byte_step(&self) -> bool {
+    fn has_only_mut_self(&self) -> bool {
         matches!(self.params.as_slice(), [(_, Ty::SelfRef(_, Some(_)))])
-            && matches!(
-                self.result,
-                Ty::Optional(OptionItem::U8) | Ty::Result(ResultShape::OptionalByte, _)
-            )
     }
 
     // Only ordinary arguments occupy value slots. Keep source positions
@@ -601,7 +597,7 @@ impl Builder<'_> {
         let (step, result) =
             if let Some((function, Some(_))) = self.inherent_method(base, method)? {
                 let sig = &self.signatures[function];
-                if !sig.is_byte_step() {
+                if !sig.has_only_mut_self() {
                     return Ok(None);
                 }
                 (CursorStep::Concrete(function, receiver), sig.result)
@@ -624,8 +620,10 @@ impl Builder<'_> {
             };
         Ok(matches!(
             (propagate, result),
-            (false, Ty::Optional(OptionItem::U8))
-                | (true, Ty::Result(ResultShape::OptionalByte, _))
+            (
+                false,
+                Ty::Optional(OptionItem::U8 | OptionItem::View(View::Bytes))
+            ) | (true, Ty::Result(ResultShape::OptionalByte, _))
         )
         .then_some(step))
     }
@@ -958,7 +956,7 @@ impl Builder<'_> {
                     if matches!(s.kind, Statement::For(_)) && cursor.is_none() {
                         return Err(Error::new(
                             body[0].span.clone(),
-                            "expected a named cursor with next(&mut self) -> Option<u8> or next()? for Result<Option<u8>, E>",
+                            "expected a named cursor with next(&mut self) -> Option<u8> or Option<Bytes>, or next()? for Result<Option<u8>, E>",
                         ));
                     }
                     let after = self.new_block(&s.span);

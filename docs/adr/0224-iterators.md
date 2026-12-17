@@ -24,9 +24,10 @@ read can overwrite `chunk`.
 ## Decision
 
 An iterator is an ordinary value that stores a position. Call this
-value a cursor. Its `next(&mut self)` method returns `Option<u8>` or
-`Result<Option<u8>, E>`. A concrete adapter can own its input cursor.
-Lending remains a proposal.
+value a cursor. A step by value returns `Option<u8>` or
+`Result<Option<u8>, E>`. A concrete cursor can lend a shared view with
+`next(&mut self) -> Option<Bytes> from self`. A concrete adapter can own
+its input cursor.
 
 ```alunan
 struct ByteCursor { data: Bytes, at: usize }
@@ -355,8 +356,8 @@ The [diagnostic tests](../../tests/incremental.rs) change the method
 and the loop body after a successful check. They cover a stalled
 step, a change of direction, direct and aliased resets, use after
 move and a missing effect. A single pull needs no progress proof.
-The header requires a named receiver. It rejects temporary receivers,
-borrowed items and `?` on a step that returns `Option<u8>` directly.
+The header requires a named receiver. It rejects temporary receivers
+and `?` on a step that returns `Option<u8>` directly.
 
 ### Stage 2. Composition
 
@@ -469,14 +470,43 @@ can precede a `break` because that path never repeats. The same invalid
 edits fail on a clean check, a cached check, build, run and both
 compiler dumps.
 
-### Stage 4. Lending remains open
+### Stage 4. Lending byte pairs
 
-Check `Pairs` on zero, one and three bytes. Reject reuse before the last
-read through a derived slice, including across suspension. Accept reuse
-after that read and on the `None` arm. Check the branch that returns a
-view against a sibling branch that mutates the source and returns no view.
-Keep [trait results](../../src/adr_0036_compiler_architecture/resolve/traits.rs)
-free of borrowed views and owners.
+When can the caller advance `pairs` again? In
+[the pair scan](../../tests/programs/lending-cursor.alu), follow
+`from self` through `nextOrReset` to the last read of `tail`.
+
+```sh
+rg -n 'from self|nextOrReset|pairs\.next|move saved|tail|pause' tests/programs/lending-cursor.alu
+cargo test lending_cursor
+```
+
+The [interpreter and native test](../../tests/native_grep.rs) checks
+that empty input and `b"a"` yield no pairs and leave `at` at 0.
+On `b"abc"`, the loop yields `b"ab"` and `b"bc"` and stops at 2.
+The [progress proof](../../src/adr_0061_constraint_checking.rs)
+represents `None` as `-1` and `Some` as the view length. It rejects a
+step that returns a view longer than 255 bytes without advancing `at`.
+
+The [loan checker](../../src/adr_0060_loan_analysis.rs) keeps the
+whole receiver borrowed through the last use of a view returned
+`from self`. A stored lifetime can still select a field's input.
+In `nextOrReset`, the `None` arm resets the cursor before `move saved`.
+The empty option carries no loan. The `Some` arm can reset the cursor
+only on the path that discards the view and returns `None`.
+
+The [edit tests](../../tests/incremental.rs) insert a second pull
+before or after `pause()`. Both edits fail because `tail[0]` still
+needs the view. The signature of `pause` permits suspension even
+though the body returns immediately.
+The tests also reject a view that escapes a local cursor, an implicit
+option move and a counter reset on a repeating path. They compare cached
+and clean diagnostics with run, build and both compiler dumps.
+
+Lending loops accept an inherent method on a named cursor. The
+[trait checker](../../src/adr_0036_compiler_architecture/resolve/traits.rs)
+still rejects borrowed views and owners. Fallible loops and direct
+calls on cursor fields still yield bytes by value.
 
 Keep the byte scan in [core](0070-core-by-default.md) without a host,
 allocator or runtime iterator interface. Defer a universal item type

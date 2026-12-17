@@ -4083,6 +4083,11 @@ fn fallible_finite_cursor_distinguishes_zero_and_255_from_exhaustion() {
 }
 
 #[test]
+fn lending_cursor_yields_overlapping_pairs_and_releases_the_cursor_at_last_use() {
+    compare_statuses("lending-cursor", &[0]);
+}
+
+#[test]
 fn value_cursor_stops_at_zero_and_resumes_without_read_ahead() {
     compare_statuses("value-cursor", &[0]);
 }
