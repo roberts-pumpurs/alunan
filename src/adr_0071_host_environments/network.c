@@ -23,13 +23,6 @@ typedef struct {
 } Context;
 #endif
 
-// Accepted connections occupy the first slots. Nested outbound calls use
-// disjoint slots above those, up to the maximum depth of the call graph.
-#ifdef ALU_LISTEN
-enum { MAX_STREAMS = 32 };
-#else
-enum { MAX_STREAMS = 0 };
-#endif
 typedef struct {
   TcpStream token;
   int fd;
@@ -37,25 +30,61 @@ typedef struct {
   _Bool invalid;
   uint8_t bytes[16384];
   int64_t deadline;
+} Stream;
+
+#define ALU_NESTED_STREAMS (ALU_OUTBOUND_STREAMS > 1 || ALU_TASK_STREAMS > 1)
+
 #ifdef ALU_LISTEN
+enum { MAX_STREAMS = 32 };
+typedef struct {
+  Stream incoming;
   Context task;
   uint8_t *mapping;
   size_t length;
+  int wait_fd;
   short wait;
   int64_t until;
   unsigned budget;
   _Bool done;
+#if ALU_NESTED_STREAMS
+  size_t depth;
 #endif
-} Stream;
-enum { STREAM_COUNT = MAX_STREAMS + ALU_OUTBOUND_STREAMS };
-static _Thread_local Stream slots[STREAM_COUNT ? STREAM_COUNT : 1];
+} Task;
+static _Thread_local Task tasks[MAX_STREAMS];
+static _Thread_local Task *current_task;
+static void park(int fd, short events, int64_t until);
+#endif
 static int listener = -1;
 static struct sockaddr_in remote;
-static Stream *resolve_stream(const TcpStream *token) {
-  size_t i = token->f0;
-  if (i >= STREAM_COUNT || token != &slots[i].token)
+
+// The accepted stream has index zero. Each outbound scope borrows the
+// next slot from its own task mapping or from the calling thread.
+#if ALU_OUTBOUND_STREAMS
+static _Thread_local Stream outgoing[ALU_OUTBOUND_STREAMS];
+#endif
+static Stream *stream_at(size_t index) {
+#ifdef ALU_LISTEN
+  if (current_task) {
+    if (!index)
+      return &current_task->incoming;
+#if ALU_TASK_STREAMS
+    if (index <= ALU_TASK_STREAMS)
+      return &((Stream *)current_task->mapping)[index - 1];
+#endif
     abort();
-  return &slots[i];
+  }
+#endif
+#if ALU_OUTBOUND_STREAMS
+  if (index && index <= ALU_OUTBOUND_STREAMS)
+    return &outgoing[index - 1];
+#endif
+  abort();
+}
+static Stream *resolve_stream(const TcpStream *token) {
+  Stream *slot = stream_at(token->f0);
+  if (token != &slot->token)
+    abort();
+  return slot;
 }
 static int64_t milliseconds_after(int64_t delay) {
   struct timespec now;
@@ -154,14 +183,32 @@ static int stdio_ready(int fd, _Bool writing) {
   return 1;
 }
 
-static int adopt(int fd, Stream *slot) {
+static int socket_ready(int fd, short events, int64_t until) {
+#ifdef ALU_LISTEN
+  if (current_task) {
+    if (!atomic_load(&stopping))
+      park(fd, events, until);
+    return can_retry(until);
+  }
+#endif
+  return wait_ready(fd, events, until);
+}
+
+static void fair_turn(void) {
+#ifdef ALU_LISTEN
+  if (current_task && !atomic_load(&stopping) && !--current_task->budget)
+    park(-1, 0, 0);
+#endif
+}
+
+static int adopt(int fd, Stream *slot, size_t index) {
   int one = 1;
   if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one))
     return 0;
   int64_t deadline = milliseconds_after(10000);
   if (deadline < 0)
     return 0;
-  slot->token.f0 = slot - slots;
+  slot->token.f0 = index;
   slot->fd = fd;
   slot->invalid = 0;
   slot->buffered = slot->received = 0;
@@ -195,7 +242,7 @@ static int connect_remote(int fd) {
   if (errno != EINPROGRESS)
     return errno;
   int64_t until = milliseconds_after(5000);
-  if (until < 0 || !wait_ready(fd, POLLOUT, until))
+  if (until < 0 || !socket_ready(fd, POLLOUT, until))
     return errno;
   int error = 0;
   socklen_t len = sizeof error;
@@ -207,30 +254,41 @@ static int connect_remote(int fd) {
 static ResultPair with_connection(void *ctx,
                                   Result (*visit)(void *, const TcpStream *)) {
   ResultPair outcome = {0};
+  fair_turn();
+  if (atomic_load(&stopping)) {
+    outcome.p0 = ConnectError_Cancelled;
+    return outcome;
+  }
   int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
   if (fd < 0) {
     outcome.p0 = connect_error(errno);
     return outcome;
   }
-#if ALU_OUTBOUND_STREAMS > 1
-  static _Thread_local size_t depth;
-  Stream *slot = &slots[MAX_STREAMS + depth];
-#else
-  Stream *slot = &slots[MAX_STREAMS];
+#if ALU_NESTED_STREAMS
+  static _Thread_local size_t thread_depth;
+  size_t *depth = &thread_depth;
+#ifdef ALU_LISTEN
+  if (current_task)
+    depth = &current_task->depth;
 #endif
+  size_t index = *depth + 1;
+#else
+  size_t index = 1;
+#endif
+  Stream *slot = stream_at(index);
   int error = connect_remote(fd);
-  if (error || !adopt(fd, slot)) {
+  if (error || !adopt(fd, slot, index)) {
     outcome.p0 = connect_error(error ? error : errno);
     if (close(fd))
       outcome.p1 = socket_close_error(errno);
     return outcome;
   }
-#if ALU_OUTBOUND_STREAMS > 1
-  depth++;
+#if ALU_NESTED_STREAMS
+  ++*depth;
 #endif
   outcome.p0 = visit(ctx, &slot->token);
-#if ALU_OUTBOUND_STREAMS > 1
-  depth--;
+#if ALU_NESTED_STREAMS
+  --*depth;
 #endif
   if (close_stream(slot))
     outcome.p1 = socket_close_error(errno);
@@ -264,17 +322,18 @@ static void switch_task(Context *from, Context *to, _Bool finished) {
   arrived(from, to);
 }
 static void start_connection(int index) {
-  Stream *s = &slots[index];
+  Task *s = &tasks[index];
   arrived(&s->task, &reactor.dispatcher);
-  reactor.visit(reactor.context, &s->token);
+  reactor.visit(reactor.context, &s->incoming.token);
   s->done = 1;
   switch_task(&s->task, &reactor.dispatcher, 1);
   abort();
 }
-static int prepare_task(Stream *s, size_t page) {
+static int prepare_task(Task *s, size_t page) {
   // A guard below the stack separates it from the task's array region.
   size_t stack = 1024 * 1024;
-  size_t frames = (ALU_FRAME_BYTES + page - 1) / page * page;
+  size_t sockets = ALU_TASK_STREAMS * sizeof(Stream);
+  size_t frames = (sockets + ALU_FRAME_BYTES + page - 1) / page * page;
   s->length = frames + page + stack;
   s->mapping = mmap(NULL, s->length, PROT_READ | PROT_WRITE,
                     MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -293,14 +352,16 @@ static int prepare_task(Stream *s, size_t page) {
   c->base = c->machine.uc_stack.ss_sp;
   c->size = stack;
   c->fake = NULL;
-  c->frame = s->mapping;
+  c->frame = s->mapping + sockets;
   s->done = 0;
   s->wait = 0;
   makecontext(&c->machine, (void (*)(void))start_connection, 1,
-              (int)(s - slots));
+              (int)(s - tasks));
   return 1;
 }
-static void park(Stream *s, short events, int64_t until) {
+static void park(int fd, short events, int64_t until) {
+  Task *s = current_task;
+  s->wait_fd = fd;
   s->wait = events;
   s->until = until;
   switch_task(&s->task, &reactor.dispatcher, 0);
@@ -312,21 +373,22 @@ static intptr_t serve_connections(void *ctx, Visit visit) {
   reactor.visit = visit;
   reactor.context = ctx;
   for (unsigned i = 0; i < MAX_STREAMS; i++)
-    slots[i].fd = -1;
+    tasks[i].incoming.fd = -1;
   intptr_t status = 0;
   size_t count = 0;
   unsigned turn = 0;
   while (!atomic_load(&stopping) || count) {
     struct pollfd fds[MAX_STREAMS + 1];
-    Stream *free_slot = NULL;
+    Task *free_slot = NULL;
     int timeout = 100;
     for (unsigned i = 0; i < MAX_STREAMS; i++) {
-      Stream *s = &slots[i];
-      if (s->fd < 0)
+      Task *s = &tasks[i];
+      if (s->incoming.fd < 0)
         free_slot = s;
       else if (!s->wait)
         timeout = 0;
-      fds[i] = (struct pollfd){s->fd, s->wait, 0};
+      int fd = s->incoming.fd >= 0 && s->wait ? s->wait_fd : -1;
+      fds[i] = (struct pollfd){fd, s->wait, 0};
     }
     fds[MAX_STREAMS] = (struct pollfd){free_slot ? listener : -1, POLLIN, 0};
     // EINTR gives no readiness information. Still run tasks that yielded
@@ -341,13 +403,13 @@ static intptr_t serve_connections(void *ctx, Visit visit) {
       if (fd < 0) {
         if (errno != EAGAIN && errno != EINTR && errno != ECONNABORTED)
           status = 2;
-      } else if (!nonblocking(fd) || !adopt(fd, free_slot)) {
+      } else if (!nonblocking(fd) || !adopt(fd, &free_slot->incoming, 0)) {
         if (close(fd))
           status = 2;
       } else if (prepare_task(free_slot, (size_t)page)) {
         count++;
       } else {
-        close_stream(free_slot);
+        close_stream(&free_slot->incoming);
         status = 2;
       }
     }
@@ -358,16 +420,18 @@ static intptr_t serve_connections(void *ctx, Visit visit) {
     }
     for (unsigned step = 0; step < MAX_STREAMS; step++) {
       unsigned i = (turn + step) % MAX_STREAMS;
-      Stream *s = &slots[i];
-      if (s->fd < 0)
+      Task *s = &tasks[i];
+      if (s->incoming.fd < 0)
         continue;
       if (s->wait && !(ready > 0 && fds[i].revents) && (!s->until || now < s->until) &&
           !atomic_load(&stopping))
         continue;
       s->budget = 64;
+      current_task = s;
       switch_task(&reactor.dispatcher, &s->task, 0);
+      current_task = NULL;
       if (s->done) {
-        if (close_stream(s))
+        if (close_stream(&s->incoming))
           status = 2;
         if (munmap(s->mapping, s->length))
           status = 2;
@@ -385,22 +449,6 @@ static intptr_t serve_connections(void *ctx, Visit visit) {
 }
 #endif
 
-static int stream_ready(Stream *s, short events, int64_t until) {
-#ifdef ALU_LISTEN
-  if (s->mapping) {
-    if (!atomic_load(&stopping))
-      park(s, events, until);
-    return can_retry(until);
-  }
-#endif
-  return wait_ready(s->fd, events, until);
-}
-static void fair_turn(Stream *s) {
-#ifdef ALU_LISTEN
-  if (s->mapping && !atomic_load(&stopping) && !--s->budget)
-    park(s, 0, 0);
-#endif
-}
 static Result NetReceive_wait(void *ctx, const TcpStream *stream) {
   Stream *s = resolve_stream(stream);
   if (s->invalid)
@@ -408,7 +456,7 @@ static Result NetReceive_wait(void *ctx, const TcpStream *stream) {
   if (atomic_load(&stopping))
     return (Result){.error = READ_ERROR, .value = ECANCELED};
   if (s->received == s->buffered) {
-    if (!stream_ready(s, POLLIN, 0))
+    if (!socket_ready(s->fd, POLLIN, 0))
       return (Result){.error = READ_ERROR, .value = errno};
     int64_t deadline = milliseconds_after(30000);
     if (deadline < 0)
@@ -427,7 +475,7 @@ static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
     return (Result){.error = READ_ERROR, .value = EBADF};
   if (s->received == s->buffered) {
     for (;;) {
-      fair_turn(s);
+      fair_turn();
       if (atomic_load(&stopping))
         return (Result){.error = READ_ERROR, .value = ECANCELED};
       // Establish the next deadline before recv can consume any input.
@@ -446,7 +494,7 @@ static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
         break;
       }
       if (errno == EINTR ? can_retry(s->deadline)
-                         : errno == EAGAIN && stream_ready(s, POLLIN, s->deadline))
+                         : errno == EAGAIN && socket_ready(s->fd, POLLIN, s->deadline))
         continue;
       return (Result){.error = READ_ERROR, .value = errno};
     }
@@ -472,7 +520,7 @@ static Result NetSend_write(void *ctx, const TcpStream *stream, Bytes bytes) {
   if (until < 0)
     return (Result){.error = WRITE_ERROR, .value = errno};
   for (;;) {
-    fair_turn(s);
+    fair_turn();
     ssize_t n = send(s->fd, bytes.data, request, 0);
     if (n >= 0) {
       if ((size_t)n > request) {
@@ -482,7 +530,7 @@ static Result NetSend_write(void *ctx, const TcpStream *stream, Bytes bytes) {
       return (Result){.value = (size_t)n};
     }
     if (errno == EINTR ? can_retry(until)
-                       : errno == EAGAIN && stream_ready(s, POLLOUT, until))
+                       : errno == EAGAIN && socket_ready(s->fd, POLLOUT, until))
       continue;
     return (Result){.error = WRITE_ERROR, .value = errno};
   }

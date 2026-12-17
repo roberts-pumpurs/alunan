@@ -204,8 +204,8 @@ pub fn check_exports(items: &[D], visibility: &Visibility, exports: &Set<String>
                 ..
             } => {
                 refs.ty(effect);
-                for (_, ty) in captures {
-                    refs.ty(ty);
+                for param in captures {
+                    refs.ty(&param.ty);
                 }
                 for f in methods {
                     refs.header(&f.header);

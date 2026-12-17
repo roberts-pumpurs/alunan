@@ -315,12 +315,9 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                     continue;
                 }
                 let callee = &program.signatures[i];
-                if serving
-                    && visibility.toolchain(&callee.span)
-                    && matches!(callee.name.as_str(), SERVE | CONNECT)
-                {
+                if serving && visibility.toolchain(&callee.span) && callee.name == SERVE {
                     return Err(fail(
-                        "a connection callback cannot start another socket scope",
+                        "a connection callback cannot start another listener loop",
                     ));
                 }
                 if trusted(callee, visibility) {
@@ -475,9 +472,12 @@ pub fn emit(
         let outbound = if names.contains("NetConnect") {
             crate::adr_0039_native_backend::outbound_slots(program, entry)
         } else {
-            0
+            Default::default()
         };
-        c.push_str(&format!("\n#define ALU_OUTBOUND_STREAMS {outbound}\n"));
+        c.push_str(&format!(
+            "\n#define ALU_OUTBOUND_STREAMS {}\n#define ALU_TASK_STREAMS {}\n",
+            outbound.thread, outbound.task
+        ));
         c.push_str(include_str!("network.c"));
     }
     c.push_str(include_str!("launch.c"));
@@ -842,7 +842,10 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
     }
     if operations.contains_key("NetConnect.open") {
         let slots = crate::adr_0039_native_backend::outbound_slots(program, main);
-        writeln!(out, "outbound TCP slots per thread {slots}").unwrap();
+        writeln!(out, "outbound TCP slots per thread {}", slots.thread).unwrap();
+        if slots.task > 0 {
+            writeln!(out, "outbound TCP slots per connection task {}", slots.task).unwrap();
+        }
     }
     for (op, row) in operations {
         writeln!(out, "declaration {op} at {}", row.declaration()).unwrap();

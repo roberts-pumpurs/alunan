@@ -100,7 +100,7 @@ pub enum Declaration {
     Handler {
         name: String,
         brands: Vec<String>,
-        captures: Vec<(String, TypeName)>,
+        captures: Vec<StateParam>,
         effect: TypeName,
         methods: Vec<Function>,
         span: Span,
@@ -202,7 +202,14 @@ pub struct Expr {
     pub span: Span,
 }
 
+pub struct StateParam {
+    pub name: String,
+    pub access: crate::ownership::Access,
+    pub ty: TypeName,
+}
+
 pub struct StateArg {
+    pub access: crate::ownership::Access,
     pub name: String,
     pub span: Span,
 }

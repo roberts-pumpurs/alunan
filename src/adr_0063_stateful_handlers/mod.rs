@@ -2,6 +2,7 @@ use crate::{
     data::{Body, LocalId, Span, Ty},
     diagnostic::{Error, Result},
     effects::{Effect, Handler},
+    ownership::Access,
     syntax::StateArg,
 };
 
@@ -49,7 +50,7 @@ pub fn bind(
     args: &[StateArg],
     site: &Span,
     body: &Body,
-    lookup: impl Fn(&str, &Span) -> Result<(LocalId, bool)>,
+    lookup: impl Fn(&str, &Span, Access) -> Result<(LocalId, bool)>,
 ) -> Result<Vec<LocalId>> {
     if handler.captures.len() != args.len() {
         return Err(Error::new(
@@ -63,10 +64,21 @@ pub fn bind(
         ));
     }
     let mut ids = Vec::new();
-    for (StateArg { name, span }, (_, expected)) in args.iter().zip(&handler.captures) {
-        let (id, mutable) = lookup(name, span)?;
+    for (StateArg { name, access, span }, (required, expected)) in
+        args.iter().zip(&handler.captures)
+    {
+        if access != required {
+            return Err(Error::new(
+                span.clone(),
+                match required {
+                    Access::Shared => "handler requires a shared borrow with &",
+                    Access::Exclusive => "handler requires a mutable borrow with &mut",
+                },
+            ));
+        }
+        let (id, mutable) = lookup(name, span, *access)?;
         let actual = body.locals[id].0;
-        if !mutable && !matches!(actual, Ty::SelfRef(_, Some(_))) {
+        if *access == Access::Exclusive && !mutable && !matches!(actual, Ty::SelfRef(_, Some(_))) {
             return Err(Error::new(
                 span.clone(),
                 format!("cannot borrow immutable `{name}` as mutable"),
@@ -74,6 +86,7 @@ pub fn bind(
         }
         let compatible = match (*expected, actual) {
             (Ty::SelfRef(want, _), Ty::Record(got)) => want == got,
+            (Ty::SelfRef(want, None), Ty::SelfRef(got, _)) => want == got,
             (Ty::AppendFile(want), Ty::AppendFile(got) | Ty::OwnedFile(got)) => {
                 want.accepts_policy(got)
             }
@@ -81,22 +94,27 @@ pub fn bind(
             _ => *expected == actual,
         };
         if !compatible {
+            let borrow = if *access == Access::Shared {
+                "&"
+            } else {
+                "&mut "
+            };
             return Err(Error::new(
                 span.clone(),
                 format!(
-                    "expected &mut {}, found &mut {}",
+                    "expected {borrow}{}, found {borrow}{}",
                     expected.name(aliases),
                     actual.name(aliases)
                 ),
             ));
         }
-        if let Some(first) = ids
-            .iter()
-            .position(|&other| contains(body, id, other) || contains(body, other, id))
-        {
+        if let Some(first) = ids.iter().zip(args).position(|(&other, prior)| {
+            (*access == Access::Exclusive || prior.access == Access::Exclusive)
+                && (contains(body, id, other) || contains(body, other, id))
+        }) {
             return Err(
                 Error::new(span.clone(), format!("cannot borrow `{name}` twice"))
-                    .related(args[first].span.clone(), "first mutable borrow"),
+                    .related(args[first].span.clone(), "first borrow"),
             );
         }
         ids.push(id);

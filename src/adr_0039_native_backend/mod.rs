@@ -1117,14 +1117,30 @@ fn installations(c: &mut String, body: &Body, captures: usize, program: &Program
     }
 }
 
-pub fn outbound_slots(program: &Program, entry: usize) -> usize {
-    frames::peak(program, entry, |p, i| {
+#[derive(Default)]
+pub struct OutboundSlots {
+    pub thread: usize,
+    pub task: usize,
+}
+
+pub fn outbound_slots(program: &Program, entry: usize) -> OutboundSlots {
+    let mut task = 0;
+    let thread = frames::peak(program, entry, |p, i, called| {
         let sig = &p.signatures[i];
-        usize::from(
-            sig.name == crate::host::CONNECTION_RESULTS
-                && p.aliases.visibility.toolchain(&sig.span),
-        )
-    })
+        if !p.aliases.visibility.toolchain(&sig.span) {
+            return called;
+        }
+        match sig.name.as_str() {
+            crate::host::CONNECTION_RESULTS => called + 1,
+            // The visitor runs on a separate stack with its own socket loans.
+            crate::host::SERVE => {
+                task = task.max(called);
+                0
+            }
+            _ => called,
+        }
+    });
+    OutboundSlots { thread, task }
 }
 
 pub fn emit(program: &Program, source: &str) -> Result<String, String> {
@@ -1496,7 +1512,9 @@ static {result} alu_rust_{index}({view}) {{
     if operations().any(|op| matches!(op, Op::SliceText(..) | Op::FindText(..))) {
         c.push_str(include_str!("text.c"));
     }
-    let peak = frames::peak(program, entry, |p, i| frames::frame(&p.bodies[i]));
+    let peak = frames::peak(program, entry, |p, i, called| {
+        frames::frame(&p.bodies[i]).saturating_add(called)
+    });
     if serving {
         writeln!(
             c,

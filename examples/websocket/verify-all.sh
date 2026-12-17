@@ -11,6 +11,9 @@ cargo build --locked
 echo "macOS, native"
 "$alu" build --locked
 uv run verify.py
+(cd ../websocket-relay && "$alu" build --locked)
+uv run ../websocket-relay/verify.py ../websocket-relay/target/aarch64-apple-darwin/relay/relay \
+    target/aarch64-apple-darwin/websocket
 
 echo "macOS, AddressSanitizer and UndefinedBehaviorSanitizer"
 sanitize() {
@@ -24,6 +27,9 @@ done
 sanitize -include shutdown.c "$work/server.c" -o "$work/stop"
 sanitize -include client-close.c "$work/client.c" -o "$work/close"
 uv run verify.py "$work" "$work/stop" "$work/close"
+(cd ../websocket-relay && "$alu" dump-c --locked) >"$work/relay.c"
+sanitize "$work/relay.c" -o "$work/relay"
+uv run ../websocket-relay/verify.py "$work/relay" "$work"
 
 image=python:3.12-slim
 verify_linux() {
@@ -55,6 +61,11 @@ for cpu in x86_64 aarch64; do
             "$out/$name.c" -o "$out/$binary"
     done
     verify_linux
+    (cd ../websocket-relay && "$alu" build --locked --target "$target" -o "$out/relay")
+    docker run --rm --platform "linux/$arch" --network none \
+        -v "$PWD/../websocket-relay/verify.py:/verify.py:ro" -v "$out:/fixtures:ro" \
+        -v "$PWD/target/$target/websocket:/programs:ro" \
+        -e PYTHONPATH=/fixtures/deps "$image" python -u /verify.py /fixtures/relay /programs
     if [ "$arch" = arm64 ]; then
         # Select real CPU IDs. Prefer a sparse pair when the VM has three.
         pair=$(docker run --rm --platform linux/arm64 --network none "$image" python -c '

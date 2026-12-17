@@ -2,7 +2,7 @@
 fn zzAluHostConnectionResults<T, E: NoRaise>(
     visit: fn(&zzAluHostTcpStream) -> T needs E
 ) -> (Result<T, zzAluHostConnectError>, Result<Unit, zzAluHostSocketCloseError>)
-    needs zzAluHostNetConnect, zzAluHostNetClose, Stall, E {
+    needs zzAluHostNetConnect, zzAluHostNetClose, Stall, Suspend, E {
     let stream = zzAluHostTcpStream { slot: 0 };
     (Ok(visit(&stream)), Ok(()))
 }
@@ -11,7 +11,7 @@ fn zzAluHostConnectionResults<T, E: NoRaise>(
 fn zzAluHostWithConnection<T, E: NoRaise>(
     visit: fn(&zzAluHostTcpStream) -> T needs E
 ) -> Result<T, FinishError<T, zzAluHostConnectError, zzAluHostSocketCloseError>>
-    needs zzAluHostNetConnect, zzAluHostNetClose, Stall, E {
+    needs zzAluHostNetConnect, zzAluHostNetClose, Stall, Suspend, E {
     let (work, closed) = zzAluHostConnectionResults(visit);
     finish(move work, move closed)
 }

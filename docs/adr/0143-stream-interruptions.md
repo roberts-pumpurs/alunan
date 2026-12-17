@@ -9,8 +9,8 @@ If the server has sent a text frame header and the first byte of
 
 ```sh
 rg -n 'Finish|cancelWrite|goingAway' examples/websocket/model/FragmentCases.lean
-rg -n 'deliver|sendServer|Cancelled' examples/websocket/src/bin/server.alu
-rg -n 'onMessage|SessionError.Delivery|Peer.deliver' examples/websocket/src/frames.alu
+rg -n 'deliver|sendServer' examples/websocket/src/bin/server.alu
+rg -n 'onMessage|SessionError.Delivery|Peer.deliver|Cancelled' examples/websocket/src/frames.alu
 rg -n 'sendAll|SendFailure' src/library/sendAll.alu
 ```
 

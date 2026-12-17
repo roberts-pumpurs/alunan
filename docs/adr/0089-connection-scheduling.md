@@ -29,8 +29,9 @@ bound rounded up to a page. Map the stack and arrays at admission.
 Unmap them after the callback returns to the dispatcher. The memory
 cost scales with active peers. A full worker stops accepting.
 [Outbound calls](0083-scoped-streams.md#nested-outbound-calls) use a
-separate set of slots. A callback running on the server scheduler
-cannot open another socket scope.
+separate set of slots. A [callback on the server scheduler](0147-outbound-task-streams.md)
+can connect to the granted upstream. A blocked connect, write or read
+parks the task on the corresponding descriptor.
 
 A blocked receive or send yields to poll. Resume on readiness, error,
 deadline or shutdown. Give a busy connection a turn of at most 64

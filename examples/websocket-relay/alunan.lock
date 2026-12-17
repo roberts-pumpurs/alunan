@@ -1,0 +1,16 @@
+version = 1
+
+[[package]]
+name = "relay"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+websocket = "../websocket"
+
+[[package]]
+name = "websocket"
+version = "0.1.0"
+source = "../websocket"
+
+[package.dependencies]

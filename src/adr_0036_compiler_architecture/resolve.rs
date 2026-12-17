@@ -9,7 +9,8 @@ use crate::{
     diagnostic::{Error, Result},
     effects::{Definitions, Effect, Handler, Service},
     identity,
-    syntax::{Declaration, Expr, Function, Header, Kind, Stmt, TypeName},
+    ownership::Access,
+    syntax::{Declaration, Expr, Function, Header, Kind, StateParam, Stmt, TypeName},
 };
 
 pub(super) fn callback_input(arg: &Expr) -> Result<(&String, &[Expr])> {
@@ -491,7 +492,7 @@ impl Resolved {
         &mut self,
         name: String,
         brands: Vec<String>,
-        raw_captures: Vec<(String, TypeName)>,
+        raw_captures: Vec<StateParam>,
         effect: TypeName,
         methods: Vec<Function>,
         span: Span,
@@ -516,10 +517,16 @@ impl Resolved {
         let (file_parameters, brands) = crate::adr_0031_grant_identity::partition(
             &self.defs.aliases,
             brands,
-            raw_captures.iter().map(|(_, ty)| ty),
+            raw_captures.iter().map(|param| &param.ty),
         );
         let mut captures = Vec::new();
-        for (binding_name, t) in raw_captures {
+        let mut permissions = Vec::new();
+        for StateParam {
+            name: binding_name,
+            access,
+            ty: t,
+        } in raw_captures
+        {
             binding(&self.defs, &binding_name, &t.span)?;
             if captures.iter().any(|(n, _)| *n == binding_name) {
                 return Err(Error::new(
@@ -546,11 +553,23 @@ impl Resolved {
                             "handler state requires a struct without views or owned resources",
                         ));
                     }
-                    let writes = self.defs.aliases.writes.intern((0..record.width).collect());
+                    let writes = match access {
+                        Access::Shared => None,
+                        Access::Exclusive => {
+                            self.defs.aliases.writes.intern((0..record.width).collect())
+                        }
+                    };
                     Ty::SelfRef(record, writes)
                 }
                 _ => return Err(Error::new(t.span, "unsupported handler capture type")),
             };
+            if access == Access::Shared && !matches!(ty, Ty::SelfRef(..)) {
+                return Err(Error::new(
+                    t.span,
+                    "shared handler captures require a struct",
+                ));
+            }
+            permissions.push((access, ty));
             captures.push((binding_name, ty));
         }
         let mut slots = vec![None; self.defs.services[id].operations.len()];
@@ -627,7 +646,7 @@ impl Resolved {
             })
             .collect::<Result<_>>()?;
         self.defs.handlers.push(Handler {
-            captures,
+            captures: permissions,
             name,
             effect: Effect::User(id),
             methods,

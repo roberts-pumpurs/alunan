@@ -7,7 +7,7 @@ fn visit(status: Int, stream: &TcpStream) -> Int needs Stdout {
 }
 
 fn run(status: Int) -> Result<Int, FinishError<Int, ConnectError, SocketCloseError>>
-    needs NetConnect, NetClose, Stall, Stdout {
+    needs NetConnect, NetClose, Stall, Suspend, Stdout {
     withConnection(bind(visit, status))
 }
 
@@ -21,11 +21,11 @@ fn number(stream: &TcpStream) -> Float | u64 { 18446744073709551615u64 }
 
 fn forward<E: NoRaise>(action: fn(&TcpStream) -> Stage needs E)
     -> Result<Stage, FinishError<Stage, ConnectError, SocketCloseError>>
-    needs NetConnect, NetClose, Stall, E {
+    needs NetConnect, NetClose, Stall, Suspend, E {
     withConnection(action)
 }
 
-fn main() -> Int needs NetConnect, NetClose, Stall, Stdout {
+fn main() -> Int needs NetConnect, NetClose, Stall, Suspend, Stdout {
     match run(2) {
         Ok(n) => { if n != 2 { return 1; } },
         Err(_) => { return 2; },

@@ -41,6 +41,12 @@ earlier writes. The collector checks capacity for a complete line plus
 one newline before changing either local. It returns `WriteError.Full`
 if the line will not fit. Other handlers can choose a different policy.
 
+## Shared captures
+
+[ADR 0147](0147-outbound-task-streams.md) adds shared captures of plain
+records. The declaration and installation both use `&`. A shared
+handler and its caller can read the same fields during the expression.
+
 ## Borrowing a record
 
 Can the simulated lamp retry a failed write without the caller noticing?

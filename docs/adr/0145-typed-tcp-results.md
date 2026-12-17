@@ -24,7 +24,8 @@ The caller writes diagnostics after the provider consumes the socket.
 
 Infer T from the visitor in the [library declaration](../../src/adr_0071_host_environments/connect.alu).
 The [scope rules](0126-tcp-scope-results.md) still require NetConnect,
-NetClose, Stall and the visitor's effects. The visitor must exclude
+NetClose, Stall and the visitor's effects. [ADR 0147](0147-outbound-task-streams.md)
+adds Suspend for connection setup. The visitor must exclude
 escaping raises. The result is
 
 ```alu

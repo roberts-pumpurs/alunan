@@ -108,8 +108,8 @@ impl Names {
                 for n in brands {
                     parameter(n);
                 }
-                for (n, _) in captures {
-                    self.bind(n, Space::Value, range.clone());
+                for param in captures {
+                    self.bind(&param.name, Space::Value, range.clone());
                 }
             }
             _ => {}

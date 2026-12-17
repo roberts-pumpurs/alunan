@@ -109,8 +109,9 @@ request. The live stream command exercises the system calls with
 small buffers. The large transfers and error cases use test doubles.
 
 Both targets passed with Zig 0.14.1, Linux 7.0.14-linuxkit and
-glibc 2.41. Docker ran x86_64 under Rosetta. The script also checks
-[nested outbound calls](../adr/0083-scoped-streams.md#nested-outbound-calls)
-and [reverse launch cleanup](../adr/0121-directory-inputs.md#cleanup).
+glibc 2.41. Docker ran x86_64 under Rosetta. The script keeps assertions
+enabled in optimized fault tests. It checks [nested outbound calls](../adr/0083-scoped-streams.md#nested-outbound-calls)
+on the calling thread and [in suspended tasks](../adr/0147-outbound-task-streams.md).
+It also checks [reverse launch cleanup](../adr/0121-directory-inputs.md#cleanup).
 Opening a file inside a grant requires a separate test with working
 openat2.

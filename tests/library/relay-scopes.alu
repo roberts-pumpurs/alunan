@@ -1,0 +1,45 @@
+use std::net::{TcpStream, NetAccept, NetConnect, NetClose, NetReceive, NetSend};
+use std::net::{withConnection, serve, readExact, sendAll};
+
+fn inner(tag: u8, stream: &TcpStream) -> Bool needs NetSend, NetReceive, Suspend, Stall {
+    let mut buffer = [0u8; 1];
+    buffer[0] = tag;
+    match sendAll(stream, &buffer[0..1]) { Ok(_) => {}, Err(_) => { return false; }, };
+    match readExact(stream, &mut buffer) { Ok(_) => buffer[0] == tag, Err(_) => false, }
+}
+
+fn outer(tag: u8, stream: &TcpStream) -> Bool
+    needs NetConnect, NetClose, NetReceive, NetSend, Suspend, Stall {
+    let mut buffer = [0u8; 1];
+    buffer[0] = tag;
+    match sendAll(stream, &buffer[0..1]) { Ok(_) => {}, Err(_) => { return false; }, };
+    match readExact(stream, &mut buffer) { Ok(_) => {}, Err(_) => { return false; }, };
+    if buffer[0] != tag { return false; }
+    match withConnection(bind(inner, tag)) {
+        Ok(done) => { if !done { return false; } },
+        Err(_) => { return false; },
+    };
+    match readExact(stream, &mut buffer) { Ok(_) => {}, Err(_) => { return false; }, };
+    match sendAll(stream, &buffer[0..1]) { Ok(_) => true, Err(_) => false, }
+}
+
+fn connection(incoming: &TcpStream) -> Unit
+    needs NetConnect, NetClose, NetReceive, NetSend, Suspend, Stall {
+    let mut buffer = [0u8; 1];
+    match readExact(incoming, &mut buffer) { Ok(_) => {}, Err(_) => { return (); }, };
+    let tag = buffer[0];
+    match withConnection(bind(outer, tag)) {
+        Ok(done) => { if done { discard sendAll(incoming, &buffer[0..1]); } },
+        Err(_) => {},
+    }
+}
+
+fn listen(control: &TcpStream) -> Int
+    needs NetAccept, NetConnect, NetClose, NetReceive, NetSend, Suspend, Stall {
+    let result = serve(connection);
+    match sendAll(control, b"done") { Ok(_) => result, Err(_) => 1, }
+}
+
+fn main() -> Int needs NetAccept, NetConnect, NetClose, NetReceive, NetSend, Suspend, Stall {
+    match withConnection(listen) { Ok(status) => status, Err(_) => 2, }
+}

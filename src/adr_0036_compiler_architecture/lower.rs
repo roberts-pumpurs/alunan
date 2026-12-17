@@ -140,7 +140,8 @@ pub fn lower(
     };
     for (name, ty) in &function.captures {
         let local = b.local(*ty);
-        b.names.insert(name.clone(), (local, true));
+        b.names
+            .insert(name.clone(), (local, !matches!(ty, Ty::SelfRef(_, None))));
     }
     for (i, (name, ty)) in function.params.iter().enumerate() {
         let local = b.local(*ty);
@@ -1341,13 +1342,18 @@ impl Builder<'_> {
                     args,
                     site,
                     &self.body,
-                    |name, span| self.access(name, span, Access::Exclusive),
+                    |name, span, access| self.access(name, span, access),
                 )?;
                 let depth = self.loans.len();
                 for ((slot, arg), (_, ty)) in captures.iter_mut().zip(args).zip(&h.captures) {
                     let id = *slot;
                     if matches!(ty, Ty::SelfRef(..)) {
-                        *slot = self.lend_receiver(id, true, *ty, &arg.span)?;
+                        *slot = self.lend_receiver(
+                            id,
+                            arg.access == Access::Exclusive,
+                            *ty,
+                            &arg.span,
+                        )?;
                         continue;
                     }
                     if matches!(

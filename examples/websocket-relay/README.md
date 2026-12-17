@@ -1,0 +1,38 @@
+# WebSocket request relay
+
+The [relay](src/main.alu) accepts a text or binary message, opens a
+WebSocket connection to the configured upstream and returns one reply.
+The downstream client can send another request after that exchange.
+Each request gets a fresh upstream connection. Both sides use the
+[WebSocket library](../websocket/README.md) with its 1 MiB message limit,
+plain IPv4 TCP and no authentication.
+
+Build the compiler from the repository root with `cargo build --locked`.
+Then run these commands from this directory on arm64 macOS.
+
+```sh
+../../target/debug/alunan build --locked
+../../target/debug/alunan explain --host --locked
+uv run verify.py
+```
+
+The [full suite](../websocket/verify-all.sh) also runs twelve Alunan
+clients through the relay to the parallel Alunan echo server. Each
+client checks its own 1 MiB binary reply. The suite runs this exchange
+on macOS, with and without sanitizers, and on both Linux architectures.
+
+For a manual exchange, start the [echo server](../websocket/src/bin/server.alu)
+on 127.0.0.1:9001. Start the relay in a second terminal.
+
+```sh
+ALUNAN_LISTEN=127.0.0.1:9002 ALUNAN_CONNECT=127.0.0.1:9001 \
+  target/aarch64-apple-darwin/relay/relay
+```
+
+Point the [client](../websocket/src/bin/client.alu) at 127.0.0.1:9002.
+The relay sends the upstream upgrade to path `/relay` with Host
+`upstream`. The launch grant fixes the destination.
+
+This example uses one worker to exercise [concurrent socket scopes](../../docs/adr/0147-outbound-task-streams.md).
+An upstream wait suspends that client's task. Other clients can proceed.
+The [echo server](../websocket/README.md) uses all available CPUs.

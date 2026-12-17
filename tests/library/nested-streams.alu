@@ -5,7 +5,7 @@ use std::net::{withConnection, readExact, sendAll};
 enum Reply { Failed, First, Second }
 
 fn visit<E: NoRaise>(action: fn(&TcpStream) -> Reply needs E) -> Reply
-    needs NetConnect, NetClose, Stall, E {
+    needs NetConnect, NetClose, Stall, Suspend, E {
     match withConnection(action) { Ok(reply) => reply, Err(_) => Reply.Failed, }
 }
 

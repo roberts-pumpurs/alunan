@@ -1,5 +1,6 @@
 use core::bytes::{copyBytes, xorCycle, readBig, writeBig, validUtf8};
 use std::net::TcpStream;
+use std::io::ReadError;
 use std::net::{NetReceive, NetSend, readExact, sendAll};
 use std::net::{SendFailure, ReceiveFailure};
 use std::random::{Entropy, RandomError};
@@ -7,7 +8,7 @@ use std::random::{Entropy, RandomError};
 pub enum Role { Client, Server }
 pub enum Outcome { CloseConfirmed, PeerClosed, Disconnected }
 pub enum Opcode { Continuation, Text, Binary, Close, Ping, Pong }
-pub enum CloseCode { Normal, GoingAway, ProtocolError, InvalidText, TooLarge }
+pub enum CloseCode { Normal, GoingAway, ProtocolError, InvalidText, TooLarge, InternalError }
 
 impl CloseCode {
     pub fn payload(self) -> Bytes {
@@ -17,6 +18,7 @@ impl CloseCode {
             CloseCode.ProtocolError => b"\x03\xea",
             CloseCode.InvalidText => b"\x03\xef",
             CloseCode.TooLarge => b"\x03\xf1",
+            CloseCode.InternalError => b"\x03\xf3",
         }
     }
 }
@@ -291,6 +293,13 @@ pub fn receive(stream: &TcpStream, role: Role)
     let mut session = Session { role: role, close: CloseState.Open };
     match session.run(stream) {
         Ok(outcome) => Ok(outcome),
+        Err(ReceiveFailure.Read(count, cause)) => match move cause {
+            ReadError.Cancelled => {
+                session.fail(stream, CloseCode.GoingAway);
+                Err(ReceiveFailure.Read(count, ReadError.Cancelled))
+            },
+            other: ReadError => Err(ReceiveFailure.Read(count, move other)),
+        },
         Err(SessionError.Protocol) => {
             session.fail(stream, CloseCode.ProtocolError);
             Err(SessionError.Protocol)

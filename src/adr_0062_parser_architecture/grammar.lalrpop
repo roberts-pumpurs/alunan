@@ -1,4 +1,4 @@
-use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, Statement, Stmt, StructField, Token, TypeName};
+use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, StateParam, Statement, Stmt, StructField, Token, TypeName};
 use crate::data::{Binary, Ty};
 use super::names::{Names, Space};
 
@@ -113,14 +113,17 @@ MutableSlice: TypeName = {
 MutableBytes: String = "&" "mut" "[" <item:TypeRef> "]" => format!("&mut [{item}]");
 Source: String = { Name, <param:Name> "." <field:Name> => format!("{param}.{field}") };
 Sources: Vec<String> = { <name:Source> => vec![name], "{" <List<Source>> "}" };
-Capture: (String, TypeName) = <Name> ":" "&" "mut" <CaptureType>;
+CaptureAccess: crate::ownership::Access = "&" <m:"mut"?> =>
+    if m.is_some() { crate::ownership::Access::Exclusive } else { crate::ownership::Access::Shared };
+Capture: StateParam = <name:Name> ":" <access:CaptureAccess> <ty:CaptureType> =>
+    StateParam { name, access, ty };
 CaptureType: TypeName = {
     Type,
     <l:@L> "[" <item:Name> "]" <r:@R> =>
         TypeName { bound: None, name: format!("[{item}]"), args: vec![], span: l..r },
 };
 Borrow: StateArg =
-    <l:@L> "&" "mut" <name:Name> <r:@R> => StateArg { name, span: l..r };
+    <l:@L> <access:CaptureAccess> <name:Name> <r:@R> => StateArg { name, access, span: l..r };
 BorrowedFields: Vec<crate::adr_0023_mixed_field_borrows::Field> = "{" <first:BorrowedField> <rest:("," <BorrowedField>)*> ","? "}" =>
     std::iter::once(first).chain(rest).collect();
 BorrowedField: crate::adr_0023_mixed_field_borrows::Field = "&" <lifetime:Lifetime?> <m:"mut"?> <name:BoundName> =>

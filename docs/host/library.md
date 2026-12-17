@@ -102,6 +102,9 @@ any uncertain progress on the last write.
 
 [withConnection](../../src/adr_0071_host_environments/connect.alu)
 combines the callback status or setup error with the result of close.
+It requires NetConnect, NetClose, Stall, Suspend and the callback's
+effects. [Inside serve](../adr/0147-outbound-task-streams.md), a pending
+connect yields to the worker's other tasks.
 Match [FinishError](../adr/0126-tcp-scope-results.md) to distinguish
 a refused connection, a failure after a reply and two failures in
 the same scope. The [visitor result](../adr/0145-typed-tcp-results.md)

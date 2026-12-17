@@ -28,6 +28,12 @@ binary messages reach `Peer.deliver`. The server echoes the bytes
 directly from the receive buffer. The client writes them to stdout.
 The client succeeds only on `Outcome.CloseConfirmed`.
 
+The [relay](../websocket-relay/README.md) uses both roles in one task.
+It forwards complete messages to the configured upstream and routes
+each reply through a shared loan of the downstream stream. On a
+cancelled read, `receive` attempts a close with code 1001 if the
+session has yet to send one.
+
 In the upgrade, `UpgradeHeaders.record` handles headers shared by
 both roles. Follow `requestField` to see how the server validates a
 key and `responseField` to see how the client checks the reply.

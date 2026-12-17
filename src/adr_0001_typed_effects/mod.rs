@@ -31,7 +31,7 @@ pub struct Service {
 }
 
 pub struct Handler {
-    pub captures: Vec<(String, Ty)>,
+    pub captures: Vec<(crate::ownership::Access, Ty)>,
     pub name: String,
     pub effect: Effect,
     // Function indices in the order of the effect's operations.

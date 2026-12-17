@@ -290,7 +290,8 @@ def shutdown(work):
     original = server.read_text()
     before, deliver = original.split("fn deliver", 1)
     server.write_text(
-        before
+        "use websocket::CloseCode;\n"
+        + before
         + "fn deliver"
         + deliver.replace(
             "Err(_) => false",
@@ -312,8 +313,14 @@ def shutdown(work):
         assert "write after terminal write failure" in failure.stderr
         assert binary.stat() == old
     print("A close after a partial echo blocked check, client launch and installation")
-    server.write_text(
-        original.replace("CloseCode.GoingAway.payload()", "CloseCode.Normal.payload()")
+    server.write_text(original)
+    frames = work / "src/frames.alu"
+    original = frames.read_text()
+    frames.write_text(
+        original.replace(
+            "session.fail(stream, CloseCode.GoingAway);",
+            "session.fail(stream, CloseCode.Normal);",
+        )
     )
     result = json.loads(pkg.run("verify", "--locked", "--json", status=1).stdout)
     assert result["outcome"] == "established"
@@ -323,11 +330,8 @@ def shutdown(work):
         assert run["interruption"]["stop"] in ("cancelRead", "cancelWait")
         assert "expected 0xe9, got 0xe8" in run["diagnostic"]
     print("Caught a wrong shutdown code after cancelled reads and waits")
-    server.write_text(
-        original.replace(
-            "discard sendServer(stream, Opcode.Close, CloseCode.GoingAway.payload());",
-            "return ();",
-        )
+    frames.write_text(
+        original.replace("session.fail(stream, CloseCode.GoingAway);", "")
     )
     explained = pkg.run("verify", "explain", pkg.claim, "--locked", status=1)
     assert "returned before finishing the exchange" in explained.stderr
@@ -352,7 +356,8 @@ def stream_limits(work):
     pkg.manifest.write_text(pkg.header + "\n" + pkg.declaration)
     header, connection = original.split("fn connection", 1)
     server.write_text(
-        header.replace("std::io::ReadError", "std::io::{Stdout, ReadError}")
+        "use std::io::Stdout;\n"
+        + header
         + "fn connection"
         + connection.replace("needs ", "needs Stdout, ")
     )

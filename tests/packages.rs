@@ -806,6 +806,129 @@ fn tcp_failures_preserve_the_prefix_and_the_cause() {
 }
 
 #[test]
+fn shared_handler_loans_allow_other_readers_and_exclude_writers_until_return() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let source = r#"
+struct Config { enabled: Bool }
+effect Flags { fn enabled() -> Bool; }
+handler Read(first: &Config, second: &Config) implements Flags {
+    fn enabled() -> Bool { first.enabled && second.enabled }
+}
+fn check(c: &Config) -> Bool needs Flags {
+    c.enabled && Flags.enabled()
+}
+fn replace(c: &mut Config) -> Bool needs Flags {
+    c.enabled = false;
+    Flags.enabled()
+}
+fn main() -> Int {
+    let mut c = Config { enabled: true };
+    let value = handle check(&c) with Read(&c, &c);
+    c.enabled = false;
+    if value && !c.enabled { 0 } else { 1 }
+}
+"#;
+    write(path, "main.alu", source);
+    ok(path, &["run", "main.alu"]);
+    ok(path, &["build", "main.alu", "-o", "read"]);
+    assert!(Command::new(path.join("read")).status().unwrap().success());
+    for (before, after, reason) in [
+        ("check(&c)", "replace(&mut c)", "already borrowed"),
+        (
+            "first.enabled &&",
+            "first.enabled = false;",
+            "requires a mutable binding",
+        ),
+        (
+            "first.enabled &&",
+            "let bad = move first;",
+            "cannot move a shared receiver",
+        ),
+        (
+            "Read(&c, &c)",
+            "Read(&mut c, &c)",
+            "requires a shared borrow",
+        ),
+        (
+            "first: &Config",
+            "first: &mut Config",
+            "requires a mutable borrow",
+        ),
+        (
+            "first: &Config",
+            "first: &usize",
+            "shared handler captures require a struct",
+        ),
+    ] {
+        write(path, "main.alu", &source.replace(before, after));
+        err(path, &["check", "main.alu"], reason);
+    }
+    write(
+        path,
+        "main.alu",
+        &source
+            .replace("first: &Config", "first: &mut Config")
+            .replace("Read(&c, &c)", "Read(&mut c, &c)"),
+    );
+    err(path, &["check", "main.alu"], "cannot borrow `c` twice");
+}
+
+#[test]
+fn nested_outbound_loans_are_separate_for_each_suspended_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let program = with_faults(
+        path,
+        include_str!("library/relay-scopes.alu"),
+        include_str!("library/relay-scopes.c"),
+    );
+    let report = String::from_utf8(ok(path, &["explain", "--host", "caller.alu"]).stdout).unwrap();
+    assert!(
+        report.contains("outbound TCP slots per thread 1"),
+        "{report}"
+    );
+    assert!(
+        report.contains("outbound TCP slots per connection task 2"),
+        "{report}"
+    );
+    let status = Command::new("python3")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/library/relay-scopes.py"
+        ))
+        .arg(program.get_program())
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
+}
+
+#[test]
+fn connect_can_suspend_and_serve_cannot_reenter_the_dispatcher() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let listener = r#"
+use std::net::{TcpStream, NetAccept, NetClose, serve};
+fn visitor(stream: &TcpStream) -> Unit {}
+fn helper() -> Int needs NetAccept, NetClose, Stall, Suspend { serve(visitor) }
+fn nested(stream: &TcpStream) -> Unit needs NetAccept, NetClose, Stall, Suspend { discard helper(); }
+fn main() -> Int needs NetAccept, NetClose, Stall, Suspend { serve(nested) }
+"#;
+    let client = "use std::net::{TcpStream, NetConnect, NetClose, withConnection};
+        fn visit(stream: &TcpStream) -> Int { 1 }
+        fn main() -> Unit needs NetConnect, NetClose, Stall { discard withConnection(visit); }";
+    for (source, reason) in [
+        (client, "withConnection requires Suspend"),
+        (listener, "another listener loop"),
+    ] {
+        write(path, "main.alu", source);
+        for action in ["check", "build", "run"] {
+            err(path, &[action, "main.alu"], reason);
+        }
+    }
+}
+
+#[test]
 fn outbound_slots_follow_handler_reentry_and_reuse_sequential_storage() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
@@ -816,17 +939,17 @@ handler Stop implements Next {
     fn enter() -> Int { 0 }
 }
 handler Again implements Next {
-    fn enter() -> Int needs NetConnect, NetClose, Stall {
+    fn enter() -> Int needs NetConnect, NetClose, Stall, Suspend {
         handle attemptVisit() with Stop
     }
 }
-fn attemptVisit() -> Int needs NetConnect, NetClose, Stall, Next {
+fn attemptVisit() -> Int needs NetConnect, NetClose, Stall, Suspend, Next {
     match withConnection(visit) { Ok(status) => status, Err(_) => 2, }
 }
 fn visit(stream: &TcpStream) -> Int needs Next {
     Next.enter()
 }
-fn main() -> Int needs NetConnect, NetClose, Stall {
+fn main() -> Int needs NetConnect, NetClose, Stall, Suspend {
     let first = handle attemptVisit() with Stop;
     if first != 0 {return first;}
     handle attemptVisit() with Again

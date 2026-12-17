@@ -94,6 +94,7 @@ The peer checks the reply and end of stream on all three sockets.
 
 The WebSocket client needs one slot. Its generated code has no depth
 counter. The WebSocket server reserves 32 incoming slots per worker
-and no outbound slots. A callback under `serve` still cannot open
-another socket scope. An outbound connect can block the worker while
-other server tasks need it.
+and no outbound slots. A callback under `serve` can now
+[open outbound sockets](0147-outbound-task-streams.md). The compiler
+reports the per-task count separately. All calls to `withConnection`
+require Suspend because a pending connect can yield.
