@@ -169,6 +169,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0205. Transfer one read-only file over a private socket pair](0205-read-only-descriptor-transfer.md)
 * [0213. Lend a buffer to one worker until join](0213-mutable-worker-loan.md)
 * [0237. Split one buffer loan between two joined workers](0237-split-worker-loan.md)
+* [0279. Divide one buffer loan among a chosen number of workers](0279-partition-worker-loan.md)
 * [0219. Read a byte from a granted shared segment](0219-read-only-shared-memory.md)
 * [0223. Keep the event byte borrowed through DMA cancellation](0223-scoped-event-dma.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)

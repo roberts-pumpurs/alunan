@@ -167,6 +167,7 @@ subset leaves the rest of a proposal open.
 | 0274 | [Extended WebSocket lengths](adr/0274-extended-dispatch-lengths.md) check a 125-byte ping, a 126-byte fragment and a 127-byte echo. Corrupting the pending byte at index 124 fails replay with unchanged admission counts. | Replay caps data at 1 MiB and pings at 125 bytes. The 65,535 and 65,536 checks cover length encoding alone. |
 | 0275 | [Linked checksum calls](adr/0275-linked-checksum-loans.md) match the observed caller range and event order across 512 calls. Redirecting the second call to a copy preserves all sums and fails every address comparison for that call. | The probe instruments a separate build. It observes entry and return. Native provenance, lifetime and nonretention remain assumptions. |
 | 0276 | [Nested cursor loans](adr/0276-lending-cursor-reborrow.md) clear both caller slots during the inner pull. Lean checks the restored bytes and offset on each return. | Three inputs within 96 steps. Reborrows require an exclusive parameter. Pointer identity and view lifetimes remain outside the graph. |
+| 0279 | [Balanced worker partitions](adr/0279-partition-worker-loan.md) divide one buffer without copying. For five bytes and three workers the lengths are 2, 2 and 1. A failed third start skips all callbacks. | The count must fit the CPU grant. Cancellation keeps completed writes. A failed join aborts before the parent can reclaim storage. |
 
 ### What changed after writing the WebSocket pair
 
