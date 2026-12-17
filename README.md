@@ -39,6 +39,21 @@ between a core-only simulator and ARM firmware for a virtual device.
 See [implementation status](docs/language-completeness.md#current-implementation)
 for the supported library and target subsets.
 
+## Check for likely mistakes
+
+Run `alunan lint examples/grep.alu` on a file or `alunan lint --workspace --locked`
+in a workspace. The command runs the same checks and required proofs
+as `alunan check`. It then checks for four [common mistakes](docs/adr/0231-default-lints.md#prototype)
+and prints warnings to stderr. Warnings leave the exit status at 0.
+The linter never rewrites source.
+
+For example, `end = end;` leaves the cursor unchanged and
+`end != end` hides the failed update. The [header example](docs/research/clippy-and-dylint.md#a-passing-program-can-hide-two-mistakes)
+exits successfully with both mistakes. The linter points to both
+operands of each mistake. It also checks for adjacent literal writes to
+one byte and redundant `discard` on a `Unit` expression.
+Project policies, exceptions and extensions remain proposals.
+
 ## Package the compiler for arm64 macOS
 
 Contributors can build a local archive with the [recorded tool versions](scripts/macos-toolchain.txt),

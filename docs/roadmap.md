@@ -157,10 +157,10 @@ the remaining P2 extensions.
 
 ## Language and tooling proposals
 
-These seven proposals await design review. The examples describe future
-syntax and commands. The order below lets each change use checks that
-already exist or that an earlier step introduces. The lint work can run
-independently. Keep mandatory checks in `check`, `build` and `run`.
+The syntax changes and project lint rules below remain proposals.
+The compiler ships a prototype of the four default warnings. Run
+`cargo test --locked --test lint` for their boundaries. Mandatory
+checks stay in `check`, `build` and `run`.
 
 | Proposed change | First acceptance test | Next boundary |
 | --- | --- | --- |
@@ -169,5 +169,5 @@ independently. Keep mandatory checks in `check`, `build` and `run`.
 | [Integer matches](adr/0225-numeric-match.md) | Compare the close-code intervals with [validClose](../examples/websocket/src/frames.alu) for all 65,536 values. Report both spans for an overlap. | Check missing cases at 32 and 64 bits. Use the selected arm's bounds to prove a shift safe. |
 | [Let-else](adr/0227-let-else.md) | Bind `Ok(name)` or `Some(name)` once. Reject failure paths that reach the next statement or abandon a resource. | Compare cleanup order with the equivalent consuming match, including an early return and loop exit. |
 | [Iterators](adr/0224-iterators.md) | Stop a byte cursor at zero, then resume at the next byte. Reject a cursor that returns an item forever without progress. | Test bounded adapters, then fallible reads. Lending a view must prevent a new step until the last use. |
-| [Extensible lints](adr/0229-extensible-lints.md) | Run advisory built-ins only on checked code. An exception must identify one finding and give a reason. | Execute the pinned WebAssembly example over compiler facts. Reject a stale pin, forbidden import or exhausted budget without reporting a clean run. |
-| [Default lints](adr/0231-default-lints.md) | In the [header example](research/clippy-and-dylint.md#a-passing-program-can-hide-two-mistakes), require separate warnings for `end = end` and `end != end` even when the program exits 0. Repair one and require the other to remain. | Warn on adjacent literal stores to one byte. Keep separate branches quiet. A bad index must fail the compiler check before linting. |
+| [Extensible lints](adr/0229-extensible-lints.md) | The prototype checks the selected roots and runs required proofs before reporting warnings. Next, support one exception with an exact ID and a reason. | Execute the pinned WebAssembly example over compiler facts. Reject a stale pin, forbidden import or exhausted budget without reporting a clean run. |
+| [Default lints](adr/0231-default-lints.md) | The [header example](research/clippy-and-dylint.md#a-passing-program-can-hide-two-mistakes) reports both `end = end` and `end != end` even though the program exits 0. Separate branches stay quiet. A bad index fails before linting. | Add per-rule levels. Promote one warning to `deny` and require exit 1 only for the lint command. |

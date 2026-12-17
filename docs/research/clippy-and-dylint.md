@@ -35,9 +35,12 @@ fn main(argv: &[Bytes]) -> Int {
 Run `alunan check header.alu` and, on success, `alunan run header.alu -- example`.
 Three debug builds agreed on all seven cases, including the combined
 compiler at `f1e7893`. Each row starts with the original program.
-The last column predicts the proposed warnings. No lint command ran.
+Run `alunan lint header.alu` on each version. The last column shows
+the IDs the [prototype](../adr/0231-default-lints.md#prototype) reported.
+The bad index failed before any warning appeared. The [CLI tests](../../tests/lint.rs)
+check the labels and verify that the source stays unchanged.
 
-| Change | Check | Program exit | Expected `alunan/` IDs |
+| Change | Check | Program exit | Reported `alunan/` IDs |
 | --- | --- | --- | --- |
 | None | Pass | 0 | None |
 | Assign `end = end;` | Pass | 1 | `self_assignment` |
@@ -59,6 +62,19 @@ different cause, so the warning needs both write sites. Adding
 `end = end;` after the invalid index still produced the bounds error.
 A line comment between `discard` and `log();` compiled and exited 0.
 Removing everything before the call would lose that comment.
+
+## What the prototype found in the repository
+
+At `976c32d`, `alunan check` and `alunan lint` agreed on all 551 files
+in `tests/programs/*.alu` and `examples/*.alu`. Both accepted 312 files
+and rejected 239 with identical diagnostics. The linter warned about
+three redundant discards. Two wrapped a borrowed match in
+[acquire](../../tests/programs/acquire.alu) and
+[pending-close](../../tests/programs/pending-close.alu). The third
+preceded `(move checked)??` in
+[handler-cleanup](../../tests/programs/handler-cleanup.alu).
+Removing just the keyword in copies cleared each warning. For each
+pair, `alunan dump-c` produced identical bytes.
 
 ## How Clippy decides what to report
 

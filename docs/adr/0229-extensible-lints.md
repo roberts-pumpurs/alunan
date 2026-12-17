@@ -30,7 +30,9 @@ here warrants review.
 Ship `alunan lint` with the compiler. With no policy file, run the
 default built-ins. Let a workspace add rules written in WebAssembly
 text, or WAT. Keep rule source, levels and exceptions in the checkout.
-The lint commands and formats below are proposals.
+The [prototype](0231-default-lints.md#prototype) runs four built-ins.
+The policy, exception syntax, inspection command and extension interface
+below remain proposals.
 
 ### What can fail
 
