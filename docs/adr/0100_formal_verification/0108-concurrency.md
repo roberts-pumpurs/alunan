@@ -2,6 +2,9 @@
 
 Status: Proposed
 
+[Native dispatch](../0182-native-dispatch.md) checks two live
+connections on one worker against the fragment model.
+
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
 [The finite retry check](../0138-retry-model.md) records the model,

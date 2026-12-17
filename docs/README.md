@@ -228,6 +228,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0179. Native Rust std](adr/0179-native-rust-std.md) | Accepted for macOS and Linux | Require a std ceiling on each path and explicit root permission for the native runtime. |
 | [0180. Prove totality for a checked function](adr/0180-automatic-totality.md) | Accepted for the prototype | Generate a Lean proof and report unresolved obligations. |
 | [0181. Extract every step of a checked function](adr/0181-machine-paths.md) | Accepted for the prototype | Keep intermediate machines and ordered events with a checked path to the same endpoint. |
+| [0182. Check two suspended WebSocket connections against the fragment model](adr/0182-native-dispatch.md) | Accepted for the prototype | Compare the selected task, storage and echo bytes with the interleaving proof. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
