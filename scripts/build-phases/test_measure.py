@@ -10,12 +10,14 @@ COMPILER = r"""#!/bin/sh
 set -eu
 case "$ALUNAN_PHASE_FILE" in /*) ;; *) exit 1 ;; esac
 test ! -e "$ALUNAN_PHASE_FILE"
+dir="$HOME/Library/Caches/alunan/proofs-v1/root"
+mkdir -p "$dir"
 warm=0
-if test -e "$HOME/cache"; then warm=1; fi
-touch "$HOME/cache"
+if test -e "$dir/cache"; then warm=1; fi
+touch "$dir/cache"
 printf 'parse\t2\ncheck\t%s\nparse\t3\n' "$warm" >> "$ALUNAN_PHASE_FILE"
 if grep -q 'fn broken' src/main.alu; then
-    echo "type error" >&2
+    echo "expected Int, found Bool" >&2
     exit 2
 fi
 printf '#!/bin/sh\n' > "$6"
@@ -51,7 +53,7 @@ class MeasureTests(unittest.TestCase):
 
     def test_bad_edit_diagnostics_must_survive_cache_deletion(self):
         with self.assertRaisesRegex(AssertionError, "clean-bad"):
-            self.run_tasks(COMPILER.replace("type error", "type error $warm"))
+            self.run_tasks(COMPILER.replace("expected Int, found Bool", "expected Int, found Bool $warm"))
 
 
 if __name__ == "__main__":

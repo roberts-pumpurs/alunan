@@ -144,12 +144,11 @@ TARGETS = (
 
 def phases(path):
     totals = {}
-    if path.exists():
-        for line in path.read_text().splitlines():
-            name, ns = line.split("\t")
-            if not name or not ns.isdecimal():
-                raise ValueError(f"invalid probe in {path}: {line!r}")
-            totals[name] = totals.get(name, 0) + int(ns)
+    for line in path.read_text().splitlines():
+        name, ns = line.split("\t")
+        if not name or not ns.isdecimal():
+            raise ValueError(f"invalid probe in {path}: {line!r}")
+        totals[name] = totals.get(name, 0) + int(ns)
     return totals
 
 
@@ -197,7 +196,7 @@ def measure(compiler, target, work):
         wall = time.monotonic_ns() - start
         diagnostics = Output(result.returncode, result.stdout, result.stderr)
         if expected is None:
-            if diagnostics.status != 2 or not diagnostics.stderr:
+            if diagnostics.status != 2 or b"expected Int, found Bool" not in diagnostics.stderr:
                 raise AssertionError(
                     f"{target.binary} {state}: expected rejection, got {diagnostics}"
                 )
@@ -226,6 +225,8 @@ def measure(compiler, target, work):
             raise AssertionError(f"{target.binary} {state}: {actual} differs from {reference}")
 
     clean = build("clean", target.original)
+    if not any((home / "Library/Caches/alunan/proofs-v1").glob("*/*")):
+        raise AssertionError(f"{target.binary}: empty proof cache after clean build")
     compare("unchanged", target.original, clean)
     source.write_text(edited)
     edit = build("edit", target.edited)
@@ -250,7 +251,15 @@ def measure(compiler, target, work):
 if __name__ == "__main__":
     if len(sys.argv) != 2 or not Path(sys.argv[1]).is_absolute():
         sys.exit(__doc__)
+    required = {
+        "package_discovery", "package_resolution", "module_resolution", "parse",
+        "resolution", "specialization", "lowering", "checking", "verification_plan",
+        "verification", "emit_c", "native_driver", "native_compile_cpu", "link_cpu",
+        "linked_verify",
+    }
     for target in TARGETS:
         with TemporaryDirectory() as work:
             for row in measure(sys.argv[1], target, Path(work).resolve()):
+                if missing := required - row["phases_ns"].keys():
+                    sys.exit(f"{target.binary} {row['state']}: missing phases {sorted(missing)}")
                 print(json.dumps(row), flush=True)
