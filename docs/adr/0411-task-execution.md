@@ -54,9 +54,9 @@ task count. To trace the arguments of a launch, follow its index through
 the saved offset to the original declaration.
 
 The host returns a `usize` status. The command must return an `Int`.
-Alunan has no conversion between them, so `exitStatus` lists all 256
-normal exit codes. A child that exits 127 keeps that status. A failed
-launch reaches `ChildError.Start` instead and the runner exits 2.
+[`exitStatus`](0414-checked-int-conversion.md) checks the range 0 through
+255 and calls `toInt`. A child that exits 127 keeps that status.
+A failed launch reaches `ChildError.Start` and the runner exits 2.
 
 Bounded capture keeps the first 16,384 bytes of each stream per task.
 The host drains the rest so a full pipe cannot stall the child. The

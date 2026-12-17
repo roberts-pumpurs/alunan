@@ -101,6 +101,8 @@ The preview assumes each command succeeds. The [serial runner](adr/0411-task-exe
 [prepares every request](adr/0407-task-command.md) before launching
 [granted tools](adr/0402-granted-tools.md). When the format check fails,
 lint still runs and the runner skips the dependent tests.
+The [exit status conversion](adr/0414-checked-int-conversion.md) preserves
+all 256 child codes with one explicit range check.
 [Paired launches](adr/0406-tool-pair.md) require `ALUNAN_PARALLEL_TOOLS=1`
 and check both requests before starting either job. The supervisor drains
 four pipes and returns both results in request order.

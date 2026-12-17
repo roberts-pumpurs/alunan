@@ -1,10 +1,11 @@
-use crate::data::{Binary, ByteIndex, Op, Ty};
+use crate::data::{Binary, ByteIndex, Conversion, Op, Ty};
 
 pub const DECREASE: &str =
     "cannot prove recursive calls decrease the unsigned counters in declaration order";
 
 pub fn requirement(op: &Op, dest: Ty) -> Option<&'static str> {
     match op {
+        Op::Convert(Conversion::ToInt, _) => Some("cannot prove the `toInt` argument fits Int"),
         Op::Bits(crate::data::Bits::Left | crate::data::Bits::Right, ..) => {
             Some("cannot prove the shift count is less than the operand width")
         }

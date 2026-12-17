@@ -1,0 +1,17 @@
+fn exitStatus(status: usize) -> Int {
+    if status <= 255 { toInt(status) } else { 2 }
+}
+
+fn signedOrNegativeOne(n: usize) -> Int {
+    if n <= 9223372036854775807 { toInt(n) } else { -1 }
+}
+
+fn main() -> Int {
+    if exitStatus(0) != 0 { return 1; }
+    if exitStatus(137) != 137 { return 2; }
+    if exitStatus(255) != 255 { return 3; }
+    if exitStatus(256) != 2 { return 4; }
+    if signedOrNegativeOne(9223372036854775807) != 9223372036854775807 { return 5; }
+    if signedOrNegativeOne(9223372036854775808) != -1 { return 6; }
+    0
+}

@@ -91,6 +91,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0114. Unsigned bits](0114-unsigned-bits.md)
 * [0156. Prove a divisor is nonzero before dividing](0156-unsigned-division.md)
 * [0166. Prove each unsigned product fits](0166-unsigned-products.md)
+* [0414. Convert a bounded usize to Int](0414-checked-int-conversion.md)
 * [0115. Mutable slice lengths](0115-mutable-slice-lengths.md)
 
 ### Effects and handlers
