@@ -1,0 +1,13 @@
+use std::io::*;
+
+fn mark(label: Bytes) -> usize needs Stdout {
+    discard Stdout.line(label);
+    1
+}
+
+fn add(a: usize, b: usize) -> usize { wrappingAdd(a, b) }
+
+fn main() -> Int needs Stdout {
+    if add(mark(b"A"), mark(b"B")) == mark(b"C") { return 1; }
+    0
+}
