@@ -200,8 +200,14 @@ impl Checked {
         let target = targets::current().name;
         let program = &self.program;
         let c = native::emit(program, &self.sources.text)?;
-        distribution::build(&c, exe, trace, self.bridge.as_ref().map(|b| &b.archive))
-            .map_err(|e| format!("target {target}: {e}"))?;
+        let pending = distribution::build_program(
+            &c,
+            exe,
+            trace,
+            self.bridge.as_ref().map(|b| &b.archive),
+            Some(&self.root.file),
+        )
+        .map_err(|e| format!("target {target}: {e}"))?;
         match targets::current().backend {
             targets::Backend::Wasi(version) => crate::host::wasi::verify(program, exe, version),
             targets::Backend::Darwin | targets::Backend::Linux(_) => crate::host::linked::verify(
@@ -212,7 +218,11 @@ impl Checked {
             ),
             targets::Backend::Thumb => Ok(()), // The firmware linker already checks the load map.
         }
-        .map_err(|e| format!("target {target}: {e}"))
+        .map_err(|e| format!("target {target}: {e}"))?;
+        if let Some(pending) = pending {
+            pending.publish(exe);
+        }
+        Ok(())
     }
 }
 
