@@ -751,9 +751,13 @@ fn abort_skips_native_release_and_exit_hooks_while_a_read_error_returns() {
 
 fn compare_statuses(name: &str, statuses: &[i32]) {
     let source = format!("tests/programs/{name}.alu");
+    compare_file_statuses(name, &source, statuses);
+}
+
+fn compare_file_statuses(name: &str, source: &str, statuses: &[i32]) {
     let exe = executable(name);
     let dump = Command::new(ALUNAN)
-        .args(["dump-c", &source])
+        .args(["dump-c", source])
         .output()
         .unwrap();
     assert!(dump.status.success(), "{dump:?}");
@@ -761,7 +765,7 @@ fn compare_statuses(name: &str, statuses: &[i32]) {
     for (count, &status) in statuses.iter().enumerate() {
         let args = vec!["x"; count];
         let interpreted = Command::new(ALUNAN)
-            .args(["run", &source])
+            .args(["run", source])
             .args(&args)
             .output()
             .unwrap();
@@ -4076,6 +4080,44 @@ fn selected_storage_preserves_both_owners_through_read_and_failure() {
 #[test]
 fn value_cursor_stops_at_zero_and_resumes_without_read_ahead() {
     compare_statuses("value-cursor", &[0]);
+}
+
+#[test]
+fn prefix_cursor_limits_pulls_and_resumes_after_break() {
+    compare_statuses("prefix-cursor", &[0]);
+}
+
+#[test]
+fn prefix_cursor_stops_polling_a_source_that_resumes_after_none() {
+    let (adapter, _) = include_str!("programs/prefix-cursor.alu")
+        .split_once("fn main")
+        .unwrap();
+    let mut source = adapter.replace(
+        "Some(self.data[i])",
+        "if i == 1 { return None; } Some(self.data[i])",
+    );
+    source.push_str(
+        r#"
+        fn main(argv: &[Bytes]) -> Int {
+            let mut first = prefix(b"abc", 4);
+            match first.next() {
+                Some(byte) => { if byte != b'a' { return 1; } },
+                None => { return 2; },
+            };
+            match first.next() { Some(_) => { return 3; }, None => {} };
+            match first.next() { Some(_) => { return 4; }, None => {} };
+            for byte from first.next() { return 5; }
+            let { inner, left } = move first;
+            if inner.at != 2 { return 6; }
+            let mut source = move inner;
+            match source.next() { Some(byte) => { if byte == b'c' { return 0; } 7 }, None => 8 }
+        }
+    "#,
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("resume.alu");
+    fs::write(&file, source).unwrap();
+    compare_file_statuses("prefix-resume", file.to_str().unwrap(), &[0]);
 }
 
 #[test]

@@ -375,10 +375,24 @@ fn field_slot(stack: &[Value<'_>], mut slot: usize, mut field: usize) -> (usize,
                 field = indices[field];
                 slot = *parent;
             }
-            Value::Record(_) | Value::RecordFailure(..) => return (slot, field),
+            Value::Record(_) | Value::RecordFailure(..) | Value::FieldAddress(..) => {
+                return (slot, field);
+            }
             _ => unreachable!("checked struct"),
         }
     }
+}
+
+fn field_at<'a, 'v>(stack: &'a mut [Value<'v>], slot: usize, field: usize) -> &'a mut Value<'v> {
+    let (slot, field) = field_slot(stack, slot, field);
+    let record = match stack[slot] {
+        Value::FieldAddress(parent, index) => field_at(stack, parent, index),
+        _ => &mut stack[slot],
+    };
+    let (Value::Record(fields) | Value::RecordFailure(fields, _)) = record else {
+        unreachable!("checked struct")
+    };
+    &mut fields[field]
 }
 
 fn field_view<'a>(stack: &[Value<'a>], slot: usize, field: usize) -> Value<'a> {
@@ -789,24 +803,10 @@ impl Program {
                     }
                     Op::LendFields(src, indices) => Value::Fields(scope.slot(*src), indices),
                     Op::FieldView(src, index) => field_view(stack, scope.slot(*src), *index),
-                    Op::Field(src, index) => {
-                        let (slot, field) = field_slot(stack, scope.slot(*src), *index);
-                        let (Value::Record(fields) | Value::RecordFailure(fields, _)) =
-                            &stack[slot]
-                        else {
-                            unreachable!()
-                        };
-                        fields[field].copy()
-                    }
+                    Op::Field(src, index) => field_at(stack, scope.slot(*src), *index).copy(),
                     Op::StoreField(src, index, rhs) => {
                         let value = get(*rhs).copy();
-                        let (slot, field) = field_slot(stack, scope.slot(*src), *index);
-                        let (Value::Record(fields) | Value::RecordFailure(fields, _)) =
-                            &mut stack[slot]
-                        else {
-                            unreachable!()
-                        };
-                        fields[field] = value;
+                        *field_at(stack, scope.slot(*src), *index) = value;
                         Value::Scalar(0)
                     }
                     Op::Constant(n) => Value::Scalar(*n),
@@ -1059,25 +1059,13 @@ impl Program {
                         Value::FieldAddress(slot, field)
                     }
                     Op::LoadRef(id) => match *get(*id) {
-                        Value::FieldAddress(slot, i) => {
-                            let (Value::Record(fields) | Value::RecordFailure(fields, _)) =
-                                &stack[slot]
-                            else {
-                                unreachable!()
-                            };
-                            fields[i].copy()
-                        }
+                        Value::FieldAddress(slot, i) => field_at(stack, slot, i).copy(),
                         _ => Value::Scalar(get(*id).bytes(stack)[0] as usize),
                     },
                     Op::StoreRef(id, value) => {
                         if let Value::FieldAddress(slot, i) = *get(*id) {
                             let value = get(*value).copy();
-                            let (Value::Record(fields) | Value::RecordFailure(fields, _)) =
-                                &mut stack[slot]
-                            else {
-                                unreachable!()
-                            };
-                            fields[i] = value;
+                            *field_at(stack, slot, i) = value;
                         } else {
                             let byte = get(*value).scalar() as u8;
                             writable(stack, scope.slot(*id))[0] = byte;

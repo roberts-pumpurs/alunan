@@ -25,8 +25,8 @@ read can overwrite `chunk`.
 
 An iterator is an ordinary value that stores a position. Call this
 value a cursor. The loop needs one method, `next(&mut self) -> Option<T>`.
-The compiler supports `u8` items in this loop. Composition, fallible
-steps and lending remain proposals.
+The compiler supports `u8` items and a concrete adapter that owns its
+input cursor. Fallible steps and lending remain proposals.
 
 ```alunan
 struct ByteCursor { data: Bytes, at: usize }
@@ -214,12 +214,10 @@ the enclosing loop separately.
   alternates reads and cached items still needs separate outer and
   inner loops as in the stream reader.
 
-These are new proof rules for the [checker](../../src/adr_0045_termination.rs).
-Check the selected body, record the field or read evidence and
-recheck callers when that evidence changes. Apply the same rules to
-an equivalent manual pull loop. The short form hides the counter
-test. A diagnostic should name the field and the return or write
-that prevented the proof.
+The [checker](../../src/adr_0045_termination.rs) uses the field rule
+for byte cursors and equivalent manual pull loops. The read rule
+remains a proposal. The short form hides the counter test. A diagnostic
+should name the field and the return or write that prevented the proof.
 
 ### Loans and cleanup
 
@@ -358,6 +356,65 @@ The header requires a named receiver and an inherent
 `next(&mut self) -> Option<u8>`. It rejects temporary receivers,
 borrowed items and `?`.
 
+### Stage 2. Composition
+
+Can a second loop over `first` read past the first `None`? Follow
+`first` to [the adapter](../../tests/programs/prefix-cursor.alu), then
+read both `next` methods.
+
+```sh
+rg -n 'impl (Prefix|ByteCursor)|move cur|inner\.next|self\.left|first\.next' tests/programs/prefix-cursor.alu
+rg -n 'prefix_cursor' tests/native_grep.rs tests/incremental.rs
+```
+
+[Method resolution](../../src/adr_0036_compiler_architecture/lower/records.rs)
+accepts a direct field of a named receiver for an inherent
+`next(&mut self) -> Option<u8>` call. The field must hold a concrete
+struct without owned resources. The loop header still needs a name.
+The call borrows only `inner`, so the proof that `left` is positive
+survives the call. The [interpreter](../../src/adr_0036_compiler_architecture/interpret.rs)
+follows the field address to the stored cursor. The native call passes
+its address directly. Neither engine needs an exhaustion flag.
+
+The [two engines](../../tests/native_grep.rs) agree with the indexed
+scan for limits 0, 1 and 4 on three bytes. A break after `a` leaves
+one request for `b` with a limit of 2. The resumption test changes
+the second step of `ByteCursor` to advance and return `None`. After
+another call and a new loop, the input position is still 2. Moving
+the input out and calling it directly returns `c`.
+
+The [edit tests](../../tests/incremental.rs) reject a missing decrement,
+an unsafe subtraction, a reset on a repeating path and use of the
+moved input. They also reject a shared `inner`, a conflicting borrow
+of the adapter and a write to bytes still needed by the adapter.
+
+To inspect both scans with unknown inputs, save the output of
+`alunan dump-c tests/programs/prefix-cursor.alu` as `scan.c`.
+Check the function numbers under the comments for `scan` and `indexed`.
+Append these wrappers and run `xcrun clang -O2 -S scan.c`.
+
+```c
+_Bool scan(Bytes data, size_t limit) { return f2(data, limit); }
+_Bool indexed(Bytes data, size_t limit) { return f3(data, limit); }
+```
+
+For the [unlimited scan](../../tests/programs/value-cursor.alu), wrap
+`byteIter` and `skipZero` together so the call count stays local.
+
+```c
+_Bool scan(Bytes data) { R0 cur = f0(data); return f2(&cur); }
+_Bool indexed(Bytes data) { return f1(data); }
+```
+
+On macOS arm64, Apple Clang 21 inlined both cursor scans. Each loop
+loads one byte with `ldrb` and uses its end test for indexing, as
+does its indexed counterpart. Neither scan allocates, calls a function
+or stores an option. For `Prefix`, Clang selects the smaller of the
+limit and the input length before the loop. It still decrements
+`left` and increments the index. It compares both counters at exit
+to produce the Boolean. The indexed loop advances the pointer and
+counts down. These observations apply to this build.
+
 ### Remaining stages
 
 [Trait resolution](../../src/adr_0036_compiler_architecture/resolve/traits.rs)
@@ -365,15 +422,6 @@ still excludes optional results, borrowed views and owners. Apply
 the same [required checks](0058-tooling-defaults.md) on check, build
 and run. Compare interpreter and native behavior.
 
-2. **Composition.** Compare `Prefix` with a manual limit of zero, one
-   and more than the input length. Check repeated exhaustion. Feed
-   a resuming test source to an adapter promising permanent exhaustion
-   and require no third pull. Inspect optimized native code for the
-   core scan against the indexed loop. Reuse the end test for indexing.
-   Reject extra allocation, indirect dispatch and runtime checks for
-   [proven facts](0032-compile-time-enforcement.md). The inlined scan
-   should need no option storage. A separately stored option still
-   needs a representation.
 3. **Fallible steps.** Admit `Result<Option<u8>, E>` and the byte
    trait signatures above. Script a byte then an error, a zero count
    then more input, and a body failure before the next read. Expect
