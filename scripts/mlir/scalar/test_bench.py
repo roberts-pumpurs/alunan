@@ -74,6 +74,29 @@ class References(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, r"\(b'!',\) returned \(14,"):
                 bench.verify([out / "mlir"], expected)
 
+    def test_indexed_scan_rejects_changes_before_timing(self):
+        program, expected = next(
+            (source, inputs) for name, source, inputs in bench.cases()
+            if name == "indexed-scan"
+        )
+        argv = (b"ab=",)
+        # The interpreter cannot run Stdout with an empty PATH. Check the linked C programs.
+        noisy = "use std::io::Stdout;\n" + program.replace(
+            "-> Int {", '-> Int needs Stdout, Stall {\n    discard Stdout.line(b"noise");'
+        )
+        for change, source, actual in [
+            ("bound", program.replace("while i <", "while i + 1 <"), (3, b"", b"")),
+            ("byte", program.replace("b'='", "b'b'"), (1, b"", b"")),
+            ("output", noisy, (2, b"noise\n", b"")),
+        ]:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)
+                (out / "source.alu").write_text(source)
+                bench.build_c(out)
+                with self.assertRaises(SystemExit) as failure:
+                    bench.verify([out / "c"], {argv: expected[argv]})
+                self.assertIn(f"returned {actual!r}", str(failure.exception))
+
     def test_report_preserves_raw_arguments(self):
         rows = bench.report_inputs({
             (): {"expected": 11},
