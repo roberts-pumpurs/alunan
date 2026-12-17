@@ -9,6 +9,7 @@ correspondence for the single actor Lean export.
 [Internal calls](../0196-mutable-call-loans.md) can borrow whole arrays
 or [disjoint ranges](../0197-mutable-ranges.md) exclusively.
 [Read handlers](../0198-mutable-handler-input.md) return changed bytes on the reply edge.
+[Bounded replies](../0202-read-count.md) check the count against the borrowed slice.
 
 [The report prototype](../0139-report-refinement.md) observes requests
 and replies at distinct steps and keeps both sites of a repeated write.

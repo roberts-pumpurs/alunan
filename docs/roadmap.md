@@ -30,8 +30,9 @@ the remaining P2 extensions.
    cover `twoCounts` and `countThenReach`. [Conditional calls](adr/0199-conditional-loop-calls.md)
    cover both arms in `branchAfterCall` and `chooseSearch`. [Descending
    loops](adr/0200-descending-loops.md) cover a reverse search after a
-   decrement. Next, prove `seek` using distance to a target. Reject
-   stalled steps on either side of the target.
+   decrement. [Distance to a target](adr/0201-distance-to-target.md)
+   proves progress on both sides of the target in `seek`. Next, prove
+   `reducePair`, where one counter can increase as the sum decreases.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
@@ -43,8 +44,9 @@ the remaining P2 extensions.
    through nested calls and errors. [Mutable slices](adr/0197-mutable-ranges.md)
    preserve adjacent writes and untouched bytes. [Read handlers](adr/0198-mutable-handler-input.md)
    expose a stray store even when both the count and events agree.
-   Next, prove that the count on success fits the borrowed slice as in
-   `examples/stream.alu`. The stream loop also needs dynamic allocation.
+   [Read counts](adr/0202-read-count.md) must fit the borrowed slice.
+   Next, keep a partial line across two reads and flush it at EOF.
+   The stream loop also needs dynamic allocation.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run
@@ -54,13 +56,18 @@ the remaining P2 extensions.
    tasks in the same local slot. [Admission accounting](adr/0193-admission-accounting.md)
    checks capacity after a failed accept. Force both workers to load
    the same count and reject a retry that skips the updated value.
-   The native memory ordering proof remains open.
+   [Worker traces](adr/0203-worker-traces.md) tie each observed frame
+   to a live slot. Omitting a failed reservation and its rollback must
+   fail even when the counters balance. Next, check which native atomic
+   operations justify the order. The proof still trusts the probes.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).
    [Window selection](adr/0194-checksum-window.md) covers the caller's
    guards and byte range. Change arithmetic, length, logging, the Alunan
-   argument and the start of the slice separately.
+   argument and the start of the slice separately. [Storage reuse](adr/0204-checksum-reuse.md)
+   checks both byte orders even when the checksum stays the same.
+   The next test needs different answers from one imported symbol.
 
 ## P0. Keep the reference programs working
 

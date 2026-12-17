@@ -47,7 +47,8 @@ initial capacity and all attempts have ended, prove that no
 reservation remains.
 
 The ordering is a witness consistent with the observations. The
-instrumentation and the merge remain trusted. This does not establish
+[worker trace proof](0203-worker-traces.md) checks the merge against
+the observations. It still trusts the instrumentation. This does not establish
 the C memory model, prove the order unique or show that a pending
 task eventually runs.
 

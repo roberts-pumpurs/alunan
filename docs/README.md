@@ -247,6 +247,10 @@ driver and interrupt APIs to the rules they depend on.
 | [0198. Check the caller's bytes after a read handler replies](adr/0198-mutable-handler-input.md) | Accepted for the prototype | Lean tracks the bytes an installed handler changes on success and cancellation. |
 | [0199. Prove conditional calls to counting loops](adr/0199-conditional-loop-calls.md) | Accepted for the prototype | Alunan proves both outcomes of a comparison after a call. |
 | [0200. Prove countdowns and reverse byte searches](adr/0200-descending-loops.md) | Accepted for the prototype | Alunan proves a positive counter before decrement and the new index below the slice length. |
+| [0201. Prove progress by distance to a target](adr/0201-distance-to-target.md) | Accepted for the prototype | Lean checks progress toward a target in both directions. |
+| [0202. Check the read count against the borrowed range](adr/0202-read-count.md) | Accepted for the prototype | Lean stops before a read handler can return a count larger than the borrowed slice. |
+| [0203. Check each worker's trace against the proposed admission order](adr/0203-worker-traces.md) | Accepted for the prototype | Lean checks the order of every worker's events and proves that a live reservation backs each observed frame. |
+| [0204. Check a second checksum after the first loan ends](adr/0204-checksum-reuse.md) | Accepted for the prototype | The extracted checksum bridge sees the updated byte order after a swap. The loan model rejects expired grants. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

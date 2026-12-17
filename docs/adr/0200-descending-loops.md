@@ -32,8 +32,8 @@ length, then prove the early return or the back edge. The order of
 instructions matters. A forward search checks the byte before the
 increment and uses the loop guard to bound the read.
 
-A loop with two possible directions needs a different measure. The
-author still sees the open goal for `seek`.
+A loop with two possible directions uses a different measure.
+See [distance to a target](0201-distance-to-target.md) for `seek`.
 
 ## Check
 

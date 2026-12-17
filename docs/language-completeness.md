@@ -101,9 +101,13 @@ subset leaves the rest of a proposal open.
 | 0195 | [Prove a sequence of calls to counting loops](adr/0195-repeated-loop-calls.md) covers repeated calls and passing a result into the next loop. | See 0199 for conditional calls. |
 | 0196 | [Transfer whole arrays through internal Lean calls](adr/0196-mutable-call-loans.md) covers nested exclusive loans of fixed arrays with reordered arguments. | See 0197 for mutable subranges. |
 | 0197 | [Preserve neighboring bytes across mutable slice calls](adr/0197-mutable-ranges.md) covers adjacent, nested and empty ranges, including error returns. | See 0198 for mutable handler arguments. Heap allocation remains open. |
-| 0198 | [Check the caller's bytes after a read handler replies](adr/0198-mutable-handler-input.md) covers capture-free handlers on fixed arrays. | Host input and the stream reader's result bound remain open. |
+| 0198 | [Check the caller's bytes after a read handler replies](adr/0198-mutable-handler-input.md) covers capture-free handlers on fixed arrays. | See 0202 for bounded replies. Host input remains open. |
 | 0199 | [Prove conditional calls to counting loops](adr/0199-conditional-loop-calls.md) covers direct calls on either branch after a comparison. | Branches that join before returning still need an invariant or an author proof. |
-| 0200 | [Prove countdowns and reverse byte searches](adr/0200-descending-loops.md) covers descending counters and a reverse search with an early return. | A loop that can move toward its target in either direction still leaves a fuel goal. |
+| 0200 | [Prove countdowns and reverse byte searches](adr/0200-descending-loops.md) covers descending counters and a reverse search with an early return. | See 0201 for bidirectional loops. |
+| 0201 | [Prove progress by distance to a target](adr/0201-distance-to-target.md) covers both updates in `seek` on native and wasm32 targets. | Totality leaves the exact return value unspecified. |
+| 0202 | [Check the read count against the borrowed range](adr/0202-read-count.md) preserves the result bound on an installed read operation. | One mutable slice and a scalar result. Host reads remain outside the model. |
+| 0203 | [Check each worker's trace against the proposed admission order](adr/0203-worker-traces.md) checks the proposed merge against every recorded worker and ties each frame to a live slot. | The probes and parser remain trusted. Other executions and native memory ordering remain open. |
+| 0204 | [Check a second checksum after the first loan ends](adr/0204-checksum-reuse.md) checks two calls at the same address against distinct loan identities. | The model assigns identities. The caller must supply a valid native pointer for each call. |
 
 ### What changed after writing the WebSocket pair
 
