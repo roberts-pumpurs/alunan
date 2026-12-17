@@ -1,12 +1,7 @@
 //! Produce a proof project from the same graph as dump-lean. No source
 //! identifiers or user-supplied tactic text enter the generated proof.
 use super::{Map, Project, Tools, runner};
-use crate::{
-    adr_0058_tooling_defaults::Checked,
-    adr_0102_lean,
-    compiler::Program,
-    data::{Binary, Body, Exit, Op, Ty},
-};
+use crate::{adr_0058_tooling_defaults::Checked, adr_0102_lean, compiler::Program, data::Ty};
 use std::fmt::Write;
 
 // An acyclic invocation can visit each instruction and exit at most once.
@@ -43,101 +38,7 @@ fn scalar(ty: Ty, word: &str) -> Option<(&'static str, &str)> {
     })
 }
 
-// Try a single loop with an increasing word. Its guard, progress and
-// return still have to reduce in Lean. Keep arbitrary values in every
-// other temporary so the induction cannot depend on the first iteration.
-fn counted(
-    body: &Body,
-    export: &adr_0102_lean::Export,
-    params: &[String],
-    bits: u32,
-) -> Option<String> {
-    let start = &body.blocks[body.entry];
-    let Exit::Jump(header) = start.exit else {
-        return None;
-    };
-    let head = &body.blocks[header];
-    let Exit::Branch { yes, no, .. } = head.exit else {
-        return None;
-    };
-    let first = &body.blocks[yes];
-    let mut search = String::new();
-    let step = if let Exit::Branch { yes, no, .. } = first.exit {
-        let hit = &body.blocks[yes];
-        if !matches!(hit.exit, Exit::Return(_))
-            || !first
-                .instructions
-                .iter()
-                .any(|i| matches!(i.op, Op::Index(..)))
-        {
-            return None;
-        }
-        search = format!(
-            include_str!("search.lean"),
-            test = first.instructions.len() + 1,
-            hit = hit.instructions.len() + 1
-        );
-        &body.blocks[no]
-    } else {
-        first
-    };
-    let exit = &body.blocks[no];
-    if step.exit != Exit::Jump(header) || !matches!(exit.exit, Exit::Return(_)) {
-        return None;
-    }
-    let counter = step.instructions.iter().find_map(|inst| match inst.op {
-        Op::Binary(Binary::Add, x, _) if inst.dest == x && body.locals[x].0 == Ty::Usize => Some(x),
-        _ => None,
-    })?;
-    // A value initialized before the loop and reassigned in it must
-    // remain in range at every entry, including the first one.
-    let mut carried = Map::new();
-    for inst in [head, first, step]
-        .into_iter()
-        .flat_map(|b| &b.instructions)
-    {
-        let x = inst.dest;
-        let slot = *export.root_slots.get(x)?;
-        if x != counter && (slot < params.len() || start.instructions.iter().any(|i| i.dest == x)) {
-            carried.insert(slot, body.locals[x].0);
-        }
-    }
-    let mut invariant = String::new();
-    let mut intro = String::new();
-    let word = format!("2^{bits}");
-    let index = *export.root_slots.get(counter)?;
-    let mut other = Vec::new();
-    let mut slots = Vec::new();
-    for slot in 0..export.root_slots.iter().count() {
-        slots.push(if slot == index {
-            "some (.scalar .usize i)".to_owned()
-        } else if let Some(&ty) = carried.get(&slot) {
-            let (tag, limit) = scalar(ty, &word)?;
-            write!(invariant, "∀ k{slot} : Nat, k{slot} < {limit} → ").unwrap();
-            write!(intro, " k{slot} valid{slot}").unwrap();
-            format!("some (.scalar .{tag} k{slot})")
-        } else if let Some(value) = params.get(slot) {
-            format!("some ({value})")
-        } else {
-            other.push(format!("s{slot}"));
-            format!("s{slot}")
-        });
-    }
-    Some(format!(
-        include_str!("counted.lean"),
-        bits = bits,
-        slots = slots.join(", "),
-        other = other.join(" "),
-        invariant = invariant,
-        search = search,
-        intro = intro,
-        args = params.join(", "),
-        start = start.instructions.len() + 1,
-        head = head.instructions.len() + 1,
-        body = step.instructions.len() + 1,
-        exit = exit.instructions.len() + 1
-    ))
-}
+mod counted;
 
 fn generate(
     program: &Program,
@@ -183,7 +84,7 @@ fn generate(
     }
     let steps = fuel(program, index, &mut Map::new());
     let induction = if steps.is_none() {
-        counted(&program.bodies[index], export, &args, bits)
+        counted::prove(&program.bodies[index], export, &args, bits)
     } else {
         None
     };

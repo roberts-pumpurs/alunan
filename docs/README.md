@@ -234,6 +234,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0185. Account for installed operations across the graph](adr/0185-operation-selectors.md) | Accepted for the prototype | Lean checks every installed call site, including calls absent from a trace. |
 | [0186. Check a fresh WebSocket session in a reused slot](adr/0186-slot-reuse.md) | Accepted for the prototype | Lean checks session identity and progress across a native close and readmission. |
 | [0187. Check the checksum loan against one allocation](adr/0187-checksum-loan.md) | Accepted for the prototype | Lean derives the foreign call argument from a bounded subrange of one live block. |
+| [0188. Compose proofs for nested counting loops](adr/0188-nested-induction.md) | Accepted for the prototype | Lean checks each counter and the transition back to the enclosing loop. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory() as directory:
     (work / "Obligations.lean").write_text(loop)
     lean("-o", "Subject.olean", "Subject.lean")
     failure = lean("Obligations.lean", status=1)
-    assert "i + 1" in failure and "i.add 0" in failure, failure
+    assert "i0 + 1" in failure and "i0.add 0" in failure, failure
     print("Lean rejected the back edge that leaves the counter unchanged")
 
     search = prove("containsZero").stdout
@@ -83,13 +83,31 @@ with tempfile.TemporaryDirectory() as directory:
     assert "omega" in failure and "x0" in failure, failure
     print("Lean rejected the read at the end of the slice")
 
+    nested = prove("nested").stdout
+    graph = subprocess.check_output(
+        [ALUNAN, "dump-lean", "--item", "nested", SOURCE],
+        text=True,
+    )
+    # Each counter must make progress even if the other still advances.
+    before, between, after = graph.split(".constant 1")
+    (work / "Obligations.lean").write_text(nested)
+    for inner, outer, counter in [(0, 1, "i1"), (1, 0, "i0")]:
+        (work / "Subject.lean").write_text(
+            f"{before}.constant {inner}{between}.constant {outer}{after}"
+        )
+        lean("-o", "Subject.olean", "Subject.lean")
+        failure = lean("Obligations.lean", status=1)
+        assert f"{counter}.add 0" in failure and f"{counter} + 1" in failure, failure
+    print("Lean rejected lost progress at both nesting levels")
+
+prove("triangular", "--target", "wasm32-wasip2")
 prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
 prove("parity")
-loop = prove("nested", status=2)
+loop = prove("consecutive", status=2)
 for expected in [
-    "open obligation for nested",
+    "open obligation for consecutive",
     "obligations.alu",
     "-- exit",
     "unsolved goals",
@@ -98,5 +116,5 @@ for expected in [
     assert expected in loop.stderr, loop.stderr
 assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
 print(
-    "Proved both counters, two calls and a guarded byte read. Proved parity and byte search. Nested loops leave a fuel goal."
+    "Proved nested loops, scalar state, calls and byte reads. Consecutive loops leave a fuel goal."
 )

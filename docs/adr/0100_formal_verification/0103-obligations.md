@@ -10,7 +10,8 @@ The transition lemmas still require manual proofs.
 [Automatic totality](../0180-automatic-totality.md) covers closed
 acyclic functions with scalar and byte inputs and [counting
 loops](../0184-counted-loops.md) with scalar state and an optional
-early exit on a byte comparison.
+early exit on a byte comparison. [Nested induction](../0188-nested-induction.md)
+checks the inner and outer increments separately.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

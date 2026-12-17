@@ -56,3 +56,28 @@ fn nested(rows: usize, columns: usize) -> usize {
     }
     j
 }
+
+fn triangular(rows: usize) -> Bool {
+    let mut odd = false;
+    let mut i = 0;
+    while i < rows {
+        let mut j = 0;
+        while j < i {
+            let mut k = 0;
+            while k < j {
+                odd = !odd;
+                k += 1;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    odd
+}
+
+fn consecutive(firstLimit: usize, secondLimit: usize) -> usize {
+    let mut i = 0;
+    while i < firstLimit { i += 1; }
+    while i < secondLimit { i += 1; }
+    i
+}

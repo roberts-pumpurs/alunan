@@ -367,6 +367,7 @@ impl Graph<'_, '_> {
 pub struct Export {
     pub data: String,
     pub map: String,
+    pub root_blocks: la_arena::ArenaMap<BlockId, usize>,
     pub root_slots: la_arena::ArenaMap<LocalId, usize>,
 }
 
@@ -405,6 +406,7 @@ pub fn extract(
     let file_id = |span: &Span| files.partition_point(|(_, _, base)| *base <= span.start) - 1;
     let mut selection = Selection::new(index, sig, assumptions);
     let mut definitions = Vec::new();
+    let mut root_blocks = Default::default();
     let mut root_slots = Default::default();
     let mut sites = Vec::new();
     while let Some(instance) = selection.queue.get(definitions.len()).cloned() {
@@ -423,6 +425,7 @@ pub fn extract(
         let function = definitions.len();
         definitions.push(graph.encode(sig).map_err(|e| e.render_files(sources))?);
         if function == 0 {
+            root_blocks = graph.blocks;
             root_slots = graph.slots;
         }
         sites.extend(
@@ -462,6 +465,7 @@ pub fn extract(
     Ok(Export {
         data,
         map,
+        root_blocks,
         root_slots,
     })
 }
