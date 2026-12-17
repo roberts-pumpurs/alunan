@@ -3,7 +3,6 @@
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -19,27 +18,8 @@ class Case(NamedTuple):
     source: str
     stdout: bytes = b""
     error: str = ""
-
-
-def inventory():
-    paths = subprocess.check_output(
-        ["git", "ls-files", "examples/*.alu", "src/library/*.alu", "tests/programs/*.alu",
-         "tests/incremental.rs", "docs/adr/*.md", "docs/research/*.md"], cwd=ROOT, text=True
-    ).splitlines()
-    patterns = {
-        "inner from": r"->\s*\w+<[^>\n]*\bfrom\s+[^>\n]+>",
-        "outer from": r"->\s*\w+<[^>\n]+>\s+from\b",
-        "formatInto fallback": r"let Ok\(\w+\) = formatInto\(.*\) else",
-    }
-    for label, pattern in patterns.items():
-        sites = []
-        for path in paths:
-            if label != "inner from" and not path.startswith("examples/"):
-                continue
-            for n, line in enumerate((ROOT / path).read_text().splitlines(), 1):
-                if re.search(pattern, line):
-                    sites.append(f"{path}:{n}")
-        print(f"{label} ({len(sites)} single-line matches)", *sites)
+    syntax_error: bool = False
+    compare_c: bool = False
 
 
 def edit(source, before, after):
@@ -81,6 +61,50 @@ def excerpt(path, first, stop="\n}"):
     return source[start:end + len(stop)] + "\n"
 
 
+def lists():
+    source = (ROOT / "examples/issue-http/src/header.alu").read_text() + """
+use std::io::{Stdout, writeAll};
+
+fn send(status: Status) -> Bool needs Stdout, Stall {
+    let mut dst = [0u8; 128];
+    let result = header(status, 42, &mut dst);
+    match move result {
+        Ok(n) => match writeAll(&dst[0..n]) { Ok(_) => true, Err(_) => false },
+        Err(_) => false,
+    }
+}
+
+fn main() -> Int needs Stdout, Stall {
+    if send(Status.Created) && send(Status.Bad) { return 0; }
+    1
+}
+"""
+    output = b"".join(
+        b"HTTP/1.1 " + status + b"\r\nContent-Type: application/json\r\nContent-Length: 42\r\nConnection: close\r\n\r\n"
+        for status in (b"201 Created", b"400 Bad Request")
+    )
+    variants = "Ok, Created, Bad"
+    last = r'Status.Bad => b"HTTP/1.1 400 Bad Request\r\n",'
+    for name, text in [("plain", source), ("trailing", edit(source, variants, variants + ","))]:
+        yield Case(f"header-{name}-trailing", text, output, compare_c=True)
+        yield Case(f"header-{name}-plain", edit(text, last, last[:-1]), output, compare_c=True)
+
+    arms = source[source.index("Status.Ok =>"):source.index(last) + len(last)]
+    yield Case("empty-enum", edit(source, variants, ""), error="an enum needs at least one variant")
+    yield Case("empty-match", edit(source, arms, ""), error="missing match arm for Status.Ok")
+    yield Case("missing-arm", edit(source, last, ""), error="missing match arm for Status.Bad")
+    yield Case("duplicate-variant", edit(source, variants, "Ok, Created, Created"),
+               error="duplicate variant Status.Created")
+    yield Case("missing-comma", edit(source, variants, "Ok, Created Bad"),
+               error="expected an expression", syntax_error=True)
+    yield Case("double-comma", edit(source, last, last + ","),
+               error="expected an expression", syntax_error=True)
+    yield Case("header-effect", edit(source, "-> Int needs Stdout, Stall", "-> Int"),
+               error="send requires Stdout")
+    yield Case("header-move", edit(source, "match move result", "discard move result;\n    match move result"),
+               error="use of a moved result")
+
+
 def waves():
     search = "use core::bytes::fieldEnd;\nuse std::io::Stdout;\n"
     search += excerpt("search/src/scanner.alu", "pub struct Pieces", "\n    }\n}")
@@ -100,7 +124,7 @@ fn main() -> Int needs Stdout {
     yield Case("search-authority", edit(search, " needs Stdout", ""),
                error="Stdout.line requires Stdout")
     yield Case("search-pattern", edit(search, "Some(first)", "Some(mut first)"),
-               error="let-else requires one immutable name")
+               error="let-else requires one immutable name", syntax_error=True)
 
     tasks = excerpt("tasks/src/lib.alu", "pub fn exitStatus") + """
 fn main() -> Int {
@@ -160,17 +184,17 @@ fn main() -> Int {
                error="cannot prove the byte index is below the slice length")
 
 
-def compare_report(path, case, terminal, report):
+def compare_report(path, reason, terminal, report):
     errors = report["diagnostics"]
-    if report["version"] != 1 or bool(errors) != bool(case.error):
+    if report["version"] != 1 or bool(errors) != bool(reason):
         raise AssertionError(report)
+    if reason and reason not in errors[0]["message"]:
+        raise AssertionError(errors)
     data = path.read_bytes()
     mapped, elsewhere = diagnostics.translate(path.parent, path, data, errors, True)
     if elsewhere or len(mapped) != len(errors):
         raise AssertionError((elsewhere, mapped))
     for error, mark in zip(errors, mapped):
-        if case.error not in error["message"]:
-            raise AssertionError(error)
         related = mark.get("relatedInformation", [])
         if len(related) != len(error["related"]):
             raise AssertionError(mark)
@@ -212,8 +236,9 @@ def run_case(compiler, work, case):
         print(check.stderr.decode().rstrip())
     elif invoke("./app").stdout != case.stdout:
         raise AssertionError(f"native output differs from {case.stdout!r}")
-    compare_report(path, case, check.stderr.decode(), json.loads(saved.stdout))
-    syntax_error = case.name == "search-pattern"
+    compare_report(path, case.error, check.stderr.decode(), json.loads(saved.stdout))
+    generated = invoke(compiler, "dump-c", path.name).stdout if case.compare_c else None
+    syntax_error = case.syntax_error
     invoke(compiler, "fmt", path.name, status=2 if syntax_error else 0,
            reason=case.error if syntax_error else "")
     before, after = case.source.encode(), path.read_bytes()
@@ -221,18 +246,23 @@ def run_case(compiler, work, case):
         raise AssertionError((before, after))
     if syntax_error and before != after:
         raise AssertionError("fmt rewrote invalid source")
+    return generated
 
 
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     compiler = Path(sys.argv[1]).resolve(strict=True)
-    inventory()
-    cases = [*spellings(), *waves()]
+    cases = [*lists(), *spellings(), *waves()]
+    headers = []
     for case in cases:
         print(case.name, case.error or f"stdout {case.stdout!r}", flush=True)
-        with tempfile.TemporaryDirectory(dir=ROOT) as work:
-            run_case(compiler, Path(work), case)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as work:
+            generated = run_case(compiler, Path(work), case)
+            if generated is not None:
+                headers.append(generated)
+    if len(headers) != 4 or not headers[0] or len(set(headers)) != 1:
+        raise AssertionError("header spellings did not produce identical C")
     rejected = sum(bool(case.error) for case in cases)
     print(f"PASS {len(cases) - rejected} accepted, {rejected} rejected")
 

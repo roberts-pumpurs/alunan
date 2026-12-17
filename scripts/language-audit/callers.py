@@ -23,6 +23,12 @@ FAMILIES = (
     "websocket*", "base64", "file-reader",
 )
 SITES = {
+    "enum": r"\benum \w+ \{",
+    "match": r"\bmatch (?=[^{]*\{)",
+    "full-view": r"&(\w+)\[0\.\.\1\.len\(\)\]",
+    "inner-from": r"->\s*\w+<[^>]*\bfrom\s+[^>]+>",
+    "outer-from": r"->\s*\w+<[^>]+>\s+from\b",
+    "format-fallback": r"let Ok\(\w+\) = formatInto\(.*\) else",
     "private-End": r"^fn \w+End\(",
     "copy": r"\bcopy \w+",
     "copyBytes": r"\bcopyBytes\(",
@@ -39,7 +45,7 @@ def census():
     for family in FAMILIES:
         for package in EXAMPLES.glob(family):
             files.update(package.glob("src/**/*.alu"))
-    totals = Counter()
+    totals = Counter(dict.fromkeys(SITES, 0))
     lines = 0
     for path in sorted(files, key=str):
         source = path.read_text().splitlines()
@@ -54,8 +60,6 @@ def census():
     print(f"{len(files)} files, {lines} lines", dict(sorted(totals.items())))
 
 
-# The search loop and core::bytes::fieldEnd both stop before the slash
-# and return the input length when the slash is absent.
 COMPONENT = """fn componentEnd(data: Bytes, start: { n: usize | n < data.len() })
     -> { n: usize | start <= n && n <= data.len() } {
     let mut i = start;
@@ -91,7 +95,6 @@ EDITS = {
         ],
     },
     "ordered-bytes": {
-        # The append still needs a copy for insertion below the old length.
         "lib": [(4, r"(entries\[.*?\] = )copy ", r"\1move ")],
     },
     "search-filters": {
@@ -179,7 +182,7 @@ def compare(compiler, name, work):
             results = run.stdout.splitlines()
             if not results or not all(line.startswith(b"ok ") for line in results):
                 raise AssertionError(run.stdout)
-            print(len(results), "assertions")
+            print(len(results), "tests passed")
         else:
             reject_live_view(compiler, cwd, env, package / "src/lib.alu")
         if side == "original":
