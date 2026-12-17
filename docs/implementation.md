@@ -110,7 +110,9 @@ first caller. Each step below can fail independently.
       error offsets against the callback implementation. Check duplicate
       names, forward references, missing names and cycles.
 - [x] Use the indexed preview for `tasks` and keep execution grants unchanged.
-- [ ] Use the index to exercise typed collections and generic iterators.
+- [x] [Fold task edges and ranges](adr/0301-copy-record-slices.md) with
+      one generic loop. Change the callback and compare both engines.
+- [ ] Use the index to exercise the remaining generic iterator operations.
       Compare allocation failures and cleanup across both engines.
 
 ## Document client
@@ -191,8 +193,8 @@ needs one observable result across the service, database and live clients.
       of search, tasks and both WebSocket commands. Separate native compilation
       from linking. Compare output and diagnostics after deleting the cache.
 - [ ] [Evaluate the masking loop](roadmap.md#evaluate-mlir-on-the-websocket-masking-loop)
-      against optimized C. Report application performance and build cost before
-      deciding whether to adopt another backend.
+      against optimized C. Report application performance and build cost
+      alongside MLIR as each [target migrates](post-wave-6.md#wave-11-switch-supported-targets-to-mlir).
 
 ## Check and run grep
 

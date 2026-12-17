@@ -8,8 +8,9 @@ individual language rules. A verified row below covers only its named
 test. Partial means a smaller contract works. Missing means the next
 test needs implementation. Deferred identifies a prerequisite or a
 separate design decision. See [language and tooling proposals](#language-and-tooling-proposals)
-for syntax and lint designs that await review. The [MLIR experiment](#evaluate-mlir-on-the-websocket-masking-loop)
-has its own decision criteria.
+for syntax and lint designs that await review. The [delivery plan for
+Waves 7 through 11](post-wave-6.md) gives the integration owner parallel
+assignments, dependencies and release checks.
 
 ## What counts as done
 
@@ -35,9 +36,10 @@ in the existing test when it exposes a failure.
 | WebSocket refinement | Check admission, per-peer storage, frame recipients and retirement against live runs. Reject mutations that preserve the counters. | The general capacity theorem assumes the native atomic and slot rules. Replay covers recorded schedules. |
 | Rust verification | Regenerate the checksum bridge proof. Reject arithmetic, length and logging changes. Check both loans on all 256 byte inputs. | The native ABI, pointer provenance and absence of hidden retention remain assumptions. |
 
-The [MLIR proposal](#evaluate-mlir-on-the-websocket-masking-loop)
-and deferred extensions have separate decision criteria. Neither blocks
-the reference programs.
+MLIR with LLVM code generation is the long-term backend target. Use
+the interpreter and C as references during migration. Start paired
+benchmarks with the [first MLIR lowering](#evaluate-mlir-on-the-websocket-masking-loop).
+Keep the reference programs working throughout.
 
 ## General-purpose language milestones
 
@@ -48,8 +50,11 @@ and skips current outputs. Lean checks which job can start in ten
 scheduler cases. The [document client](#document-client-progress)
 and [store](#durable-store-progress) have working native commands.
 Keep the [reference programs](#p0-keep-the-reference-programs-working)
-working as the library grows. The [delivery plan](general-purpose.md)
-lists dependencies and acceptance tests for all six waves.
+working as the library grows. Use the [first six waves](general-purpose.md)
+to establish real workloads. After Wave 6, freeze speculative language
+additions. Continue [independent work in parallel](post-wave-6.md#scheduling-and-handoff)
+and close each wave against its combined acceptance tests. Waves 7 through
+11 are planned. Self-hosting is out of scope.
 
 | Wave | Deliverable | How to decide when to move on |
 | --- | --- | --- |
@@ -57,8 +62,14 @@ lists dependencies and acceptance tests for all six waves.
 | 2 | Run the project's build and verification tasks from a TOML file. | Detect cycles, skip current outputs and keep dependents from starting after failure or cancellation. |
 | 3 | Fetch and stream HTTP and HTTPS responses. | Exercise independent peers, explicit trust, redirects, deadlines and cancellation. |
 | 4 | Store key-value transactions durably. | Recover after interrupted commits and compaction without exposing a partial transaction. |
-| 5 | Run a collaborative [issue tracker](implementation.md#issue-tracker-and-developer-tools). Build developer tools in Alunan. | Exercise authenticated HTTP, SQLite and live updates. Use the tools on this repository. |
-| 6 | Evaluate [compiler performance](implementation.md#compiler-measurements) and proof coverage. | Publish clean and incremental measurements and apply the [backend decision criteria](#evaluate-mlir-on-the-websocket-masking-loop). |
+| 5 | Run a collaborative [issue tracker](implementation.md#issue-tracker-and-developer-tools). Exercise developer tools on its workspace. | Exercise authenticated HTTP, SQLite and live updates. Use the tools on this repository. |
+| 6 | Establish [compiler performance](implementation.md#compiler-measurements) and proof coverage. | Publish clean and incremental measurements, proof limits and the optimized C baseline for [masking](#evaluate-mlir-on-the-websocket-masking-loop). |
+| 7 | [Speed up edits and start MLIR lowering](post-wave-6.md#wave-7-make-edits-fast-and-start-the-mlir-comparison). | Reproduce clean and cached results, measure time saved and publish paired C and MLIR benchmarks with each supported workload. |
+| 8 | [Simplify the language and improve diagnostics](post-wave-6.md#wave-8-simplify-the-language-and-measure-agent-productivity). | Run exactly ten tasks in Alunan, Rust and Go. Remove redundant rules and measure repair costs again. |
+| 9 | [Keep only language primitives in the base](post-wave-6.md#wave-9-keep-the-base-small-and-ship-external-packages). | Audit the base against Rust, migrate extras to external packages and reproduce locked builds offline with explicit grants. |
+| 10 | [Specify the language and harden releases](post-wave-6.md#wave-10-define-the-language-and-harden-releases). | Check stable rules against the conformance suite. Reproduce installation, debugging, upgrades and recovery across supported targets. |
+| 11 | [Make MLIR the default](post-wave-6.md#wave-11-switch-supported-targets-to-mlir). | Verify each target against C with matched benchmarks, proofs and conformance tests. Demonstrate rollback before switching. |
+| 1.0 | [Release the stable subset](post-wave-6.md#alunan-10-release-decision). | Reproduce the release candidate checks on a clean machine. Publish compatibility guarantees and remaining limits. |
 
 ### Search progress
 
@@ -102,6 +113,8 @@ On a reverse chain of 128 tasks, the indexed preview calls the
 [decoder](adr/0400-task-manifests.md) once per declaration. The
 [callback planner](adr/0404-task-planning.md) made 25,271,101 calls
 for identical output. These measurements cover planning only.
+A [generic fold](adr/0301-copy-record-slices.md) over the planner's edge
+and range types checks the same loop with two record types and three callbacks.
 
 The preview assumes each command succeeds. The runners use the
 [dependency graph](adr/0401-task-graph.md) to track actual results.
@@ -200,6 +213,14 @@ During [replacement](adr/0650-store-publication.md), two readers kept
 the original 5,187 bytes through the rename. A fresh reader saw the
 5,144-byte replacement. The [store checklist](implementation.md#durable-store)
 tracks construction of the compact log and proof of the decoder itself.
+
+### Issue tracker and developer tools
+
+[`alunan check --json`](adr/0700-check-diagnostics.md) reports byte ranges
+in saved files. In the search package, replacing `args.index` with
+`badToken` marks exactly those eight bytes. Repairing the file clears
+the report. The [tracker checklist](implementation.md#issue-tracker-and-developer-tools)
+covers the service, database, notifications and editor integration.
 
 ## Implementation order
 
@@ -483,9 +504,9 @@ rules for discards. These designs still await review.
 
 ## Evaluate MLIR on the WebSocket masking loop
 
-**Proposed goal.** [ADR 0254](adr/0254-mlir-backend.md) asks whether
-staged lowering through MLIR saves enough CPU time in the actual client
-and server to justify maintaining a second path. The
+Use [ADR 0254](adr/0254-mlir-backend.md) to test the first optimization.
+The [migration plan](post-wave-6.md#wave-11-switch-supported-targets-to-mlir)
+supersedes the proposal's choice of backend. The
 [Mojo study](research/mojo-mlir.md) traces KGEN through LLVM and shows
 how a standalone C specialization already produces vector XOR. Keep the
 [checked graph](adr/0036-compiler-architecture.md), the
@@ -499,8 +520,9 @@ compared handwritten LLVM IR with C. It did not measure MLIR.
    Compare optimized C today, C specialized for a four-byte mask,
    direct LLVM IR and staged MLIR. Keep a generic fallback for other
    nonempty keys. Use the same target, optimization level and inputs.
-   Profile both peers first. Stop if eliminating copy and mask work
-   entirely could save less than 10% of CPU time per frame.
+   Profile both peers first. If eliminating copy and mask work entirely
+   could save less than 10% of CPU time per frame, skip further tuning
+   of this loop and measure the next significant cost.
 2. **Check semantics first.** Compare every output byte with the
    interpreter and both C variants, including the [codec vector](../tests/library/codecs.alu).
    Test empty input, misaligned starts, SIMD blocks and every scalar tail,
@@ -521,13 +543,12 @@ compared handwritten LLVM IR with C. It did not measure MLIR.
    load. Record throughput, latency, code size and peak build memory.
    Compare with the fastest correct C variant. Check whether `copyBytes`
    can use the same conversions while preserving the untouched suffix.
-4. **Decide.** Drop the experiment if a simpler C change captures the
-   same gains, if improved loop throughput disappears in the full
-   workload, if direct LLVM ties with less maintenance, or if any
-   required check weakens. The [proposed budgets](adr/0254-mlir-backend.md#measurements-and-decision)
-   require at least 10% less median CPU time per frame and at most 10%
-   extra median time from edit to executable on both arm64 and x86-64.
-   Require a gain above measurement noise and reuse on both loops.
-   Record costs, target gaps and remaining trust in a new decision
-   before adopting any backend change. Keep C available on every
-   supported target throughout the experiment.
+4. **Decide whether to keep the specialization.** Apply the
+   [proposed budgets](adr/0254-mlir-backend.md#measurements-and-decision)
+   to this optimization alone. Seek at least 10% less median CPU time
+   per frame and at most 10% extra median time from edit to executable
+   on arm64 and x86-64. Drop the specialization if a simpler lowering
+   ties it, the full workload shows no gain above noise or a required
+   check weakens. Continue the MLIR migration with the simpler correct
+   lowering. Record target gaps, costs and remaining trust before
+   changing any default.

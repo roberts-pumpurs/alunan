@@ -145,13 +145,10 @@ and session data.
 
 Use the same workspace to exercise a language server, file watching,
 machine-readable diagnostics, navigation, completion, generated API
-documentation and lint extensions. Move tools such as the formatter,
-documentation generator, package manager and selected compiler frontend
-tasks into Alunan once they can process real project sources. Run the
-old and new implementations against the same corpus before switching.
-Add test fixtures, property checks and benchmarks. Evaluate a registry,
-publishing and dependency discovery only after defining source identity,
-review and offline lock verification. Keep vendored packages usable.
+documentation and lint extensions. Test the existing tools against
+real project sources. Add test fixtures, property checks and benchmarks.
+Keep vendored packages usable. Leave publishing and dependency discovery
+to [Wave 9](post-wave-6.md#wave-9-keep-the-base-small-and-ship-external-packages).
 
 ## Wave 6. Measure the compiler and extend verification
 
@@ -159,8 +156,8 @@ Measure parsing, resolution, checking, specialization, native compilation
 and linking separately. Compare clean, unchanged and single-edit builds
 of the search tool, task runner and WebSocket pair. Require diagnostics
 and output to match a clean build after an edit and after deleting the
-cache. Use the [MLIR experiment](roadmap.md#evaluate-mlir-on-the-websocket-masking-loop)
-to decide whether another backend earns its maintenance cost.
+cache. Record the optimized C [masking baseline](roadmap.md#evaluate-mlir-on-the-websocket-masking-loop)
+for [paired benchmarks during the MLIR migration](post-wave-6.md#wave-7-make-edits-fast-and-start-the-mlir-comparison).
 
 Use the earlier programs to choose missing proof obligations, state
 machine exports and Rust bridge contracts. Keep unresolved goals visible
