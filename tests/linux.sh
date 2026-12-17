@@ -20,6 +20,11 @@ for cpu in aarch64 x86_64; do
     compile -I "$dir" tests/library/linux-transfers.c -o "$dir/transfers"
     "$alu" build --target "$target" tests/library/streams.alu -o "$dir/streams"
     "$alu" build --target "$target" tests/library/task-output.alu -o "$dir/task-output"
+    "$alu" build --target "$target" tests/library/child.alu -o "$dir/child"
+    "$alu" dump-c --target "$target" tests/library/child.alu > "$dir/child.c"
+    compile -include "$PWD/tests/library/child-wait.c" "$dir/child.c" -o "$dir/observed"
+    compile tests/library/child-probe.c -o "$dir/probe"
+    cp tests/library/child.py "$dir/"
     cp tests/library/task-output.py "$dir/"
     "$alu" build --target "$target" tests/library/i2c.alu -o "$dir/i2c"
     "$alu" build --target "$target" tests/library/spi.alu -o "$dir/spi"
@@ -39,6 +44,7 @@ for cpu in aarch64 x86_64; do
     docker run --rm --platform "linux/$arch" --network none \
         -v "$dir:/checks:ro" python:3.12-slim sh -ec '
             cd /checks
+            python3 child.py ./child ./observed ./probe
             ./signed
             ./i2c
             ./spi

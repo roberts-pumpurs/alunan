@@ -142,6 +142,36 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                 "FsAppend" => names.extend(["write"]),
                 "FsSync" => names.extend(["fsync"]),
                 "FsClose" => names.extend(["close"]),
+                "ChildWait" => names.extend(["waitpid", "poll"]),
+                "SignalSend" => names.extend(["kill"]),
+                "Spawn" => {
+                    names.extend([
+                        "getenv",
+                        "sigaction",
+                        "sigemptyset",
+                        "sigismember",
+                        "sigprocmask",
+                    ]);
+                    if darwin {
+                        names.extend([
+                            "sigaddset",
+                            "posix_spawn",
+                            "posix_spawnattr_init",
+                            "posix_spawnattr_destroy",
+                            "posix_spawnattr_setsigmask",
+                            "posix_spawnattr_setsigdefault",
+                            "posix_spawnattr_setflags",
+                            "posix_spawn_file_actions_init",
+                            "posix_spawn_file_actions_destroy",
+                            "posix_spawn_file_actions_addopen",
+                        ]);
+                    } else {
+                        names.extend([
+                            "opendir", "dirfd", "readdir", "closedir", "strtol", "open", "close",
+                            "fcntl", "dup2", "signal", "pipe2", "fork", "execve", "read", "write",
+                        ]);
+                    }
+                }
                 "Threads" => {
                     if matches!(request.method, Some("count" | "parallel")) {
                         if darwin {

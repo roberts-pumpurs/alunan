@@ -23,6 +23,7 @@ pub const LAMP: &str = "zzAluHostLamp";
 pub const EVENTS: &str = "zzAluHostEvents";
 pub const IRQ0: &str = "zzAluHostIrq0";
 pub const LINE: &str = "zzAluHostWithLine";
+pub const RUN_CHILD: &str = "zzAluHostRunChild";
 pub const PARALLEL: &str = "zzAluHostParallel";
 pub fn chip_service(service: &str) -> bool {
     crate::adr_0069_compilation_targets::Backend::Thumb
@@ -80,6 +81,18 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     if items.contains(LINE) {
         select!("line.alu");
     }
+    if items.iter().any(|s| {
+        matches!(
+            s.as_str(),
+            RUN_CHILD
+                | "zzAluHostSpawn"
+                | "zzAluHostChildWait"
+                | "zzAluHostSignalSend"
+                | "zzAluHostChildError"
+        )
+    }) {
+        select!("child.alu");
+    }
     if items.contains(PARALLEL) {
         select!("parallel.alu");
     }
@@ -125,6 +138,10 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         }
         "zzAluHostNetClose" => any(&[CONNECT, RESOLVED_CONNECT, SERVE]),
         "zzAluHostLineConfigure" => items.contains(LINE),
+        "zzAluHostChildError" => any(&[RUN_CHILD, "zzAluHostSpawn"]),
+        "zzAluHostSpawn" | "zzAluHostChildWait" | "zzAluHostSignalSend" => {
+            items.contains(RUN_CHILD)
+        }
         "zzAluHostThreads" => items.contains(PARALLEL),
         _ => false,
     }
@@ -250,6 +267,15 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         },
                     ));
                 }
+                if matches!(name(&svc.name), "Spawn" | "ChildWait" | "SignalSend")
+                    && visibility.toolchain(&svc.operations[0].span)
+                    && !(sig.name == RUN_CHILD && visibility.toolchain(&sig.span))
+                {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "child operations require runChild",
+                    ));
+                }
                 if matches!(name(&svc.name), "ProbeRead" | "ProbeWrite")
                     && visibility.toolchain(&svc.operations[0].span)
                     && !visibility.toolchain(&sig.span)
@@ -338,6 +364,9 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                     return Err(fail(
                         "a connection callback cannot block its worker on name resolution",
                     ));
+                }
+                if callee.name == RUN_CHILD && visibility.toolchain(&callee.span) {
+                    return Err(fail("a worker cannot supervise a child process"));
                 }
                 if trusted(callee, visibility) {
                     return Err(fail("a worker cannot start another parallel group"));
@@ -440,6 +469,7 @@ pub fn emit(
         if !matches!(
             family,
             "zzAluHostRandomError"
+                | "zzAluHostChildError"
                 | "zzAluHostClockError"
                 | "zzAluHostConnectError"
                 | "zzAluHostSocketCloseError"
@@ -518,6 +548,7 @@ pub fn emit(
         ("NetAccept", "LISTEN"),
         ("NetConnect", "CONNECT"),
         ("Resolve", "RESOLVE"),
+        ("Spawn", "CHILD"),
     ] {
         if names.contains(service) {
             c.push_str(&format!("\n#define ALU_{flag}\n"));
@@ -542,6 +573,9 @@ pub fn emit(
         c.push_str("\n#define ALU_PARALLEL\n");
     }
     c.push_str(include_str!("native.c"));
+    if names.contains("Spawn") {
+        c.push_str(include_str!("child.c"));
+    }
     if network {
         let outbound = if names.contains("NetConnect") {
             crate::adr_0039_native_backend::outbound_slots(program, entry)
@@ -779,6 +813,17 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                 let host = visibility.toolchain(&s.operations[0].span);
                 dispatch = Some((*service, *slot));
                 let service = if host { name(&s.name) } else { &s.name };
+                if host && service == "Spawn" {
+                    for (service, method) in [("ChildWait", "wait"), ("SignalSend", "cancel")] {
+                        result.push(Request {
+                            service,
+                            method: Some(method),
+                            site,
+                            host,
+                            slot: None,
+                        });
+                    }
+                }
                 (service, Some(s.operations[*slot].name.as_str()), host)
             }
             Op::Call(Target::Function(call), ..) => {

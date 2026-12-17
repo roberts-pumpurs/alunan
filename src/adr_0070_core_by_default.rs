@@ -163,6 +163,10 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     ),
     ("std::thread", &["Threads", "parallel"]),
     (
+        "std::process",
+        &["Spawn", "ChildWait", "SignalSend", "ChildError", "runChild"],
+    ),
+    (
         "std::time",
         &["MonoNow", "WallNow", "ClockError", "Mark", "WallInstant"],
     ),
@@ -226,6 +230,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
     {
         let space = match name {
             "parallel"
+            | "runChild"
             | "serve"
             | "withConnection"
             | "withResolvedConnection"
@@ -240,10 +245,12 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::net", "serve") => crate::host::SERVE.into(),
                 ("std::net", "withConnection") => crate::host::CONNECT.into(),
                 ("std::net", "withResolvedConnection") => crate::host::RESOLVED_CONNECT.into(),
+                ("std::process", "runChild") => crate::host::RUN_CHILD.into(),
                 ("std::thread", "parallel") => crate::host::PARALLEL.into(),
                 ("std::io", "Stdout" | "Stderr")
                 | (
-                    "std::board::chipA" | "std::net" | "std::thread" | "std::random" | "std::time",
+                    "std::board::chipA" | "std::net" | "std::thread" | "std::process"
+                    | "std::random" | "std::time",
                     _,
                 ) => {
                     format!("{}{name}", crate::host::PREFIX)

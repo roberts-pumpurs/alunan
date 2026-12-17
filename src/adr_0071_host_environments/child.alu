@@ -1,0 +1,17 @@
+enum zzAluHostChildError {
+    Start(usize), Signalled(usize), Cancelled, Wait(usize), Signal(usize)
+}
+effect zzAluHostSpawn {
+    fn run() -> Result<usize, zzAluHostChildError>;
+}
+effect zzAluHostChildWait {
+    fn wait() -> Unit;
+}
+effect zzAluHostSignalSend {
+    fn cancel() -> Unit;
+}
+
+fn zzAluHostRunChild() -> Result<usize, zzAluHostChildError>
+    needs zzAluHostSpawn, zzAluHostChildWait, zzAluHostSignalSend, Stall {
+    zzAluHostSpawn.run()
+}

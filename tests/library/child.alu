@@ -1,0 +1,11 @@
+use std::process::{runChild, Spawn, ChildWait, SignalSend, ChildError};
+
+fn main() -> Int needs Spawn, ChildWait, SignalSend, Stall {
+    match runChild() {
+        Ok(code) => { if code == 37 { return 0; } if code == 127 { return 9; } 1 },
+        Err(ChildError.Start(code)) => { if code == 2 { return 3; } 4 },
+        Err(ChildError.Signalled(sig)) => { if sig == 9 { return 5; } 6 },
+        Err(ChildError.Cancelled) => 7,
+        Err(_) => 8,
+    }
+}

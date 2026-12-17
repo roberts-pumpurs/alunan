@@ -102,6 +102,11 @@ buffer reuse.
 
 ## Children, threads and signals
 
+The [native child provider](../adr/0173-supervised-child.md) implements
+one fixed launch policy. The launcher selects the executable. The
+provider keeps the child owner until a terminal wait. The following
+rules also cover proposed policies with arguments and descriptor grants.
+
 Spawn takes a qualified executable, explicit arguments, an environment
 snapshot, working directory and an allowlist of inherited capabilities.
 Reading ambient launch arguments or environment requires Arguments or

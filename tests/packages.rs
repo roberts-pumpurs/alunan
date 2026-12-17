@@ -4475,3 +4475,96 @@ fn a_model_requires_a_registered_case_and_a_resolvable_coverage_root() {
         "invalid model trace",
     );
 }
+
+#[test]
+fn supervised_child_has_no_inherited_grants_and_one_terminal_wait() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/child.alu");
+    write(dir, "child.alu", source);
+    let report = String::from_utf8(ok(dir, &["explain", "--host", "child.alu"]).stdout).unwrap();
+    for operation in ["Spawn.run", "ChildWait.wait", "SignalSend.cancel"] {
+        assert!(
+            report.contains(&format!("binding {operation} ")),
+            "{report}"
+        );
+    }
+    ok(dir, &["build", "child.alu", "-o", "child"]);
+    with_faults(dir, source, include_str!("library/child-wait.c"));
+    assert!(
+        Command::new("cc")
+            .args(["-std=c11", "tests/library/child-probe.c", "-o"])
+            .arg(dir.join("probe"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new("python3")
+            .arg("tests/library/child.py")
+            .arg(dir.join("child"))
+            .arg(dir.join("caller"))
+            .arg(dir.join("probe"))
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+fn supervised_child_needs_all_permissions_and_the_launch_thread() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/child.alu");
+    write(dir, "child.alu", source);
+    for command in ["check", "build", "run"] {
+        err(
+            dir,
+            &[command, "child.alu", "--target", "wasm32-wasip2"],
+            "has no binding",
+        );
+    }
+    write(
+        dir,
+        "unused.alu",
+        "use std::process::runChild; fn main() -> Int { 0 }",
+    );
+    let report = ok(dir, &["explain", "--host", "unused.alu"]);
+    assert!(
+        !String::from_utf8(report.stdout)
+            .unwrap()
+            .contains("ALUNAN_SPAWN")
+    );
+    ok(dir, &["check", "--target", "wasm32-wasip2", "unused.alu"]);
+    for effect in ["Spawn", "ChildWait", "SignalSend", "Stall"] {
+        let needs = "Spawn, ChildWait, SignalSend, Stall";
+        let remaining = needs
+            .split(", ")
+            .filter(|name| *name != effect)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let missing = source.replace(needs, &remaining);
+        write(dir, "child.alu", &missing);
+        err(dir, &["check", "child.alu"], effect);
+    }
+    for op in ["Spawn.run()", "ChildWait.wait()", "SignalSend.cancel()"] {
+        write(
+            dir,
+            "child.alu",
+            &source.replace(
+                "match runChild()",
+                &format!("discard {op}; match runChild()"),
+            ),
+        );
+        err(
+            dir,
+            &["check", "child.alu"],
+            "child operations require runChild",
+        );
+    }
+    let worker = source.replace("fn main()", "fn helper()");
+    write(dir, "child.alu", &format!("use std::thread::{{Threads,parallel}};\n{worker}
+        fn work(i: usize, total: usize) -> Int needs Spawn, ChildWait, SignalSend, Stall {{ helper() }}
+        fn main() -> Int needs Threads, Spawn, ChildWait, SignalSend, Stall {{ parallel(work) }}"));
+    err(dir, &["check", "child.alu"], "worker cannot supervise");
+}
