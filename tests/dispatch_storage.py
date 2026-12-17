@@ -70,13 +70,14 @@ def mutate_echo(source, change):
     )
 
 
-def forget_offset(source):
-    # Store only the newly validated count, losing the previous prefix length.
+def forget_offset(source, *, inherit=False):
     (append,) = re.findall(r"MessageState\.append at line .*?\n\}", source, re.DOTALL)
     ((update, count),) = re.findall(
         r"(v\d+ = v\d+ \+ (v\d+);[^\n]*\n    v\d+->f2 = v\d+;)", append
     )
-    return once(source, update, re.sub(r"->f2 = v\d+;", f"->f2 = {count};", update))
+    # Store only the new count, or force the retired sender's offset on admission 2.
+    value = r"observed_id[current_task - tasks] == 2 ? 1 : \1" if inherit else count
+    return once(source, update, re.sub(r"->f2 = (v\d+);", f"->f2 = {value};", update))
 
 
 def observation(row):
@@ -86,35 +87,43 @@ def observation(row):
     return f".{kind} " + " ".join(args)
 
 
-def run(work, name, source, *, split=False):
+def run(work, name, source, *, split=False, parallel=False):
     log, storage = [], []
-    records = trace(work / name, source, admission=log, storage=storage, split=split)
-    observed = accounting(log)
+    records = trace(
+        work / name,
+        source,
+        admission=log,
+        storage=storage,
+        split=split,
+        parallel=parallel,
+    )
+    observed = accounting(log, parallel=parallel)
     bindings = {}
     definitions = []
     for i, record in enumerate(records):
         actor, place = record[:2]
         bindings.setdefault(actor, place)
-        definitions.append(f"def s{i} : Sample := {sample_term(*record[:-1])}")
+        definitions.append(f"def s{i} : Sample := {sample_term(*record[:-2])}")
     for actor, place in bindings.items():
         definitions.append(f"def b{actor} : Binding := {fields(place)}")
 
     actions = []
     index = 0
+    # The first pair can park in either order. Match samples at readFrame return.
     for kind, _, _, actor, *_ in observed[-1]:
         if kind == "start":
             actions.append(f".admit b{actor}")
-        elif kind == "free":
-            if split:
-                recipient = records[index][-1]
-                actions.append(f".retire b{actor} (some (s{index}, {recipient}))")
-                index += 1
-            else:
+        elif kind == "frame":
+            # Normal close exchanges are checked by retire and have no Sample.
+            if index == len(records) or records[index][0] != actor:
                 actions.append(f".retire b{actor}")
-        elif kind == "park":
-            recipient = records[index][-1]
-            dest = "none" if recipient is None else f"(some {recipient})"
-            actions.append(f".frame s{index} {dest}")
+                continue
+            reject, recipient = records[index][-2:]
+            if reject:
+                actions.append(f".retire b{actor} (some (s{index}, {recipient}))")
+            else:
+                dest = "none" if recipient is None else f"(some {recipient})"
+                actions.append(f".frame s{index} {dest}")
             index += 1
     assert index == len(records)
     definitions.append("def actions : List Action := [" + ", ".join(actions) + "]")
@@ -161,6 +170,17 @@ def check(work):
     assert text[7][4] == list(b"\x81\x08" + "a🌍€".encode())
     assert text[10][4] == text[11][4] == list(b"\x88\x02\x03\xef")
     assert [r[4] for r in text] == [r[4] for r in reset]
+    dual, peers, _ = run(work, "split-reuse", source, split=True, parallel=True)
+    assert [r[2:] for r in peers[:9]] == [r[2:] for r in text[:9]]
+    assert peers[10][4] == text[10][4]
+    assert peers[14][4] == list(b"\x81\x05" + "bc€".encode())
+    assert peers[15][4] == list(b"\x81\x08" + "new🌍!".encode())
+    assert peers[17][4] == text[11][4]
+    inherited, stale_offset, _ = run(
+        work, "inherited", forget_offset(source, inherit=True), split=True, parallel=True
+    )
+    assert stale_offset[11][6] == [1, 4, 1]
+    assert [(r[4], r[-1]) for r in stale_offset] == [(r[4], r[-1]) for r in peers]
     (work / "ObservedStorage.lean").write_text(f"""import Storage
 open Dispatch Scheduler
 set_option maxHeartbeats 4000000
@@ -256,6 +276,42 @@ example : Storage.accepts native log
     (repaired.set 7 (.frame {{s5 with entry := restore s5.entry}} none)) = true := by decide +kernel
 end LostOffset
 
+namespace SplitReuse
+{dual}
+theorem nativeRun : Storage.accepts native log actions = true := by decide +kernel
+theorem execution : Storage.Verified native log actions ∧
+    replaces b0 b1 b2 ∧ b0.worker ≠ b1.worker ∧ b0.slot = b1.slot ∧
+    s10.result.validated = 1 ∧ s10.result.used = 2 ∧
+    s9.result.validated = 2 ∧ s12.entry.validated = 2 ∧ s14.entry.validated = 2 ∧
+    s11.entry.used = 0 ∧ s11.entry.validated = 0 ∧
+    s11.result.validated = 3 ∧ s15.entry.validated = 3 :=
+  ⟨Storage.refines nativeRun, by decide +kernel⟩
+
+-- Change one observation at a time, keeping the entire scheduler and storage logs.
+def change (i : Nat) (s : Sample) (dest : Option Nat) :=
+  Storage.accepts native log (actions.set i (.frame s dest))
+example : change 14 {{s11 with entry := {{s11.entry with validated := s10.result.validated}}}}
+    none = false := by decide +kernel
+example : change 15 {{s12 with entry := {{s12.entry with validated := s11.result.validated}}}}
+    (some 1) = false := by decide +kernel
+example : change 16 {{s13 with result := {{s13.result with validated := s12.result.validated}}}}
+    none = false := by decide +kernel
+example : change 18 {{s15 with output := s7.output}} (some 2) = false := by decide +kernel
+example : change 18 s15 (some 1) = false := by decide +kernel
+end SplitReuse
+
+namespace Inherited
+{inherited}
+example : Storage.accepts native log actions = false := by decide +kernel
+def restore (p : Progress) := {{p with validated := 3}}
+def repaired := ((actions.set 14 (.frame {{s11 with result := restore s11.result}} none)).set 16
+  (.frame {{s13 with entry := restore s13.entry, result := restore s13.result}} none)).set 18
+  (.frame {{s15 with entry := restore s15.entry}} (some 2))
+example : Storage.accepts native log repaired = true := by decide +kernel
+end Inherited
+
+#print axioms Storage.firstText
+#print axioms SplitReuse.execution
 #print axioms Dispatch.validPrefix
 #print axioms Dispatch.textProgress
 #print axioms Dispatch.textFinish
@@ -284,12 +340,13 @@ def main(work):
     )
     result = observations(work, env, "ObservedStorage.lean")
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 16
+    assert len(audits) == 18
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
         "Checked live storage, slot reuse and consecutive binary and text echoes. "
         "Checked split UTF-8, invalid continuation and truncated final closes. "
+        "Checked independent offsets on two workers and fresh text after slot reuse. "
         "Rejected a lost offset, stale bytes, opcode, frame and wrong recipient."
     )
 

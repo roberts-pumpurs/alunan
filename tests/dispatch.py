@@ -266,6 +266,11 @@ def masked(header, data):
 def trace(
     binary, source, reuse=False, parallel=False, admission=None, storage=None, split=False
 ):
+    if parallel and split:
+        # Only the worker that retires the invalid sender can accept its replacement.
+        source = once(
+            source, "if (free_slot && !retry_at", "if (!count && free_slot && !retry_at"
+        )
     if admission is not None:
         source = observe_admission(source, fail_first=reuse)
     subprocess.run(
@@ -368,7 +373,7 @@ def trace(
                 list(data),
             )
             if storage is not None:
-                record += (recipient if output else None,)
+                record += (reject, recipient if output else None)
             records.append(record)
 
         try:
@@ -390,8 +395,18 @@ def trace(
                 dispatch(1, "Finish", 128, b"b")
                 dispatch(0, "Finish", 128, b"\x82\xac")
                 dispatch(0, "StartText", 1, b"a\xf0")
-                dispatch(1, "StartText", 1, b"b\xe2")
+                dispatch(1, "StartText", 1, b"bc\xe2" if parallel else b"b\xe2")
                 dispatch(0, "Continue", 0, b"\x80", reject=True)
+                if parallel:
+                    admit()
+                    assert bindings[2][1:3] == bindings[0][1:3]
+                    dispatch(2, "StartText", 1, b"new\xf0")
+                    dispatch(1, "Ping", 137, b"?")
+                    dispatch(2, "Continue", 0, b"\x9f\x8c")
+                    dispatch(1, "Finish", 128, b"\x82\xac")
+                    dispatch(2, "Finish", 128, b"\x8d!")
+                    retire(2)
+                    dispatch(1, "StartText", 1, b"b\xe2")
                 dispatch(1, "Finish", 128, b"\x82", reject=True)
             elif storage is not None:
                 admit()
