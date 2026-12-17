@@ -181,6 +181,39 @@ def storage(work):
                      for s, w in cases], work)
 
 
+def cursor(work):
+    fixture = ROOT / "tests/programs/fallible-finite-cursor.alu"
+    graph = export("scan", "--machine", fixture)
+    source = fixture.read_text().split("fn main()", 1)[0]
+    checks = (LIB / "cursor.alu.in").read_text()
+    driver = work / "cursor.alu"
+    driver.write_text(source + checks)
+    assert identity(export("scan", driver), "graph") == identity(graph, "graph")
+    compare_driver(driver, work)
+    prove(export("reads", driver), [(".cell 2", ".ok (.scalar .bool 1)")], work)
+    compile_graph(graph, "MachineRoot", work)
+    audit(work, "CursorChecks", "CursorChecks.exhausted", "CursorChecks.zero",
+          "CursorChecks.accepted", "CursorChecks.failed", "CursorChecks.progress",
+          "CursorChecks.consumed", "Subject.machine_agrees")
+
+    # A copy leaves the same bytes and result, but the moved option stays live.
+    compile_graph(graph.replace(".take ", ".copy "), "MachineRoot", work)
+    failure = execute("lean", "CursorChecks.lean", cwd=LIB, status=1)
+    assert "moved" in failure and "is false" in failure and failure.count("error:") == 1, failure
+
+    # Both scans return Broken. Only the mutant consumes a count on failure.
+    fault = "return Err(Fault.Broken);"
+    assert source.count(fault) == 1
+    driver.write_text(source.replace(fault, "self.left -= 1; " + fault)
+                      + checks.replace("check(3, 2, 3)", "check(3, 2, 2)"))
+    compare_driver(driver, work)
+    compile_graph(export("scan", "--machine", driver), "MachineRoot", work)
+    failure = execute("lean", "CursorChecks.lean", cwd=LIB, status=1)
+    assert "outcome 3" in failure and "is false" in failure and failure.count("error:") == 1, failure
+    proof = (LIB / "CursorChecks.lean").read_text()
+    compile_graph(proof.replace("(broken, .cell 3)", "(broken, .cell 2)"), "Changed", work)
+
+
 def results(work):
     exercise((LIB / "patterns.alu").read_text(), "classify", [
         (f"{n}u8", f"{n}u8", f".scalar .u8 {n}", f".scalar .u8 {n}") for n in range(5)
@@ -801,6 +834,7 @@ def main(work):
                   requirement="example : Specification.rejectLongVersion Subject.program "
                               ":= Version.rejectLongVersion")
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
+    cursor(work)
     storage(work)
     reads(work)
     split_lines(work)
@@ -809,10 +843,10 @@ def main(work):
     ready_writes(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 94 cases. "
+    print("Lean, interpreter and native code agree on 99 cases. "
           "Lean and native tasks agree on three single-writer and five paired writeAllWhenReady "
           "runs and detect busy retry, wrong suffixes and writes after cancellation. "
-          "The wasm32 width check passed. Lean rejected 21 mutations, stopped four invalid accesses "
+          "The wasm32 width check passed. Lean rejected 23 mutations, stopped four invalid accesses "
           "and blocked two oversized read replies.")
 
 

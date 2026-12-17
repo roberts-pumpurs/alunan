@@ -145,7 +145,7 @@ fn handler_sites_distinguish_repeated_requests_and_shared_source() {
 }
 
 #[test]
-fn a_mutable_loan_needs_an_internal_caller_to_receive_the_updates() {
+fn a_mutable_array_needs_an_internal_caller_to_receive_the_updates() {
     let file = Path::new("verification/ranges.alu");
     let error = export(file, "mark").unwrap_err();
     assert!(error.contains("does not support type [u8]"), "{error}");
@@ -153,9 +153,28 @@ fn a_mutable_loan_needs_an_internal_caller_to_receive_the_updates() {
 
 #[test]
 fn an_assumed_reply_cannot_replace_mutations_by_a_helper_or_handler() {
-    for (item, assumed, file, declaration) in [
-        ("observe", "forward", "verification/loans.alu", "fn forward"),
-        ("receive", "Input.read", "verification/reads.alu", "fn read"),
+    for (item, assumed, file, declaration, ty) in [
+        (
+            "observe",
+            "forward",
+            "verification/loans.alu",
+            "fn forward",
+            "[u8]",
+        ),
+        (
+            "receive",
+            "Input.read",
+            "verification/reads.alu",
+            "fn read",
+            "[u8]",
+        ),
+        (
+            "scan",
+            "Counter.next",
+            "tests/programs/fallible-finite-cursor.alu",
+            "fn next",
+            "Counter",
+        ),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_alunan"))
             .args(["dump-lean", "--item", item, "--assume", assumed, file])
@@ -164,7 +183,7 @@ fn an_assumed_reply_cannot_replace_mutations_by_a_helper_or_handler() {
         assert!(!output.status.success() && output.stdout.is_empty());
         let error = String::from_utf8(output.stderr).unwrap();
         assert!(
-            error.contains("does not support type [u8]") && error.contains(declaration),
+            error.contains(&format!("does not support type {ty}")) && error.contains(declaration),
             "{error}"
         );
     }
@@ -248,4 +267,39 @@ fn write_all_requires_the_checked_count_and_exact_failure_variants() {
         error.contains("Lean export does not support type Result<Unit, WriteFailure>"),
         "{error}"
     );
+}
+
+#[test]
+fn cursor_export_preserves_the_error_declaration_and_rejects_larger_layouts() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("cursor.alu");
+    let source = include_str!("programs/fallible-finite-cursor.alu");
+    let scan = |text: &str| {
+        fs::write(&file, text).unwrap();
+        export(&file, "scan")
+    };
+    let original = scan(source).unwrap();
+    let graph = |data: &str| {
+        data.lines()
+            .find(|line| line.starts_with("-- graph "))
+            .unwrap()
+            .to_owned()
+    };
+    for changed in [
+        source.replace("Broken", "Failed"),
+        source.replace("Fault", "Other"),
+    ] {
+        assert_ne!(graph(&original), graph(&scan(&changed).unwrap()));
+    }
+    let payload = source.replace("Broken }", "Broken, Other(usize) }");
+    let error = scan(&payload).unwrap_err();
+    assert!(
+        error.contains("does not support type Result<Bool, Fault>"),
+        "{error}"
+    );
+    let pair = source
+        .replace("left: usize }", "left: usize, seen: Bool }")
+        .replace("left: 2 }", "left: 2, seen: false }");
+    let error = scan(&pair).unwrap_err();
+    assert!(error.contains("does not support type Counter"), "{error}");
 }

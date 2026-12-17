@@ -1,0 +1,39 @@
+
+fn check(left: usize, code: Int, after: usize) -> Bool {
+    let mut src = Counter { left: left };
+    let actual: Int = match scan(&mut src) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(Fault.Broken) => 2,
+    };
+    actual == code && src.left == after
+}
+
+fn reads(src: &mut Counter) -> Result<Bool, Fault> {
+    let firstItem = src.next()?;
+    let Some(first) = move firstItem else { return Ok(false); };
+    if first != 255u8 || src.left != 1 { return Ok(false); }
+    let secondItem = src.next()?;
+    let Some(second) = move secondItem else { return Ok(false); };
+    if second != 0u8 || src.left != 0 { return Ok(false); }
+    match src.next() {
+        Ok(item) => {
+            if let Some(_) = &item { return Ok(false); }
+            Ok(src.left == 0)
+        },
+        Err(_) => Ok(false),
+    }
+}
+
+fn main() -> Int {
+    if !check(0, 1, 0) { return 1; }
+    if !check(1, 1, 0) { return 2; }
+    if !check(2, 0, 0) { return 3; }
+    if !check(3, 2, 3) { return 4; }
+    let mut src = Counter { left: 2 };
+    match reads(&mut src) {
+        Ok(true) => 0,
+        Ok(false) => 5,
+        Err(_) => 6,
+    }
+}

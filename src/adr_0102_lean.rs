@@ -43,6 +43,26 @@ fn write_failure(aliases: &crate::aliases::Aliases, errors: Errors) -> bool {
     })
 }
 
+fn fieldless(aliases: &crate::aliases::Aliases, errors: Errors) -> Option<String> {
+    if !aliases.fieldless_enum(errors) {
+        return None;
+    }
+    let (_, name, variants) = aliases.enums().find(|(member, _, _)| *member == errors)?;
+    let names = variants
+        .iter()
+        .map(|name| name.as_bytes())
+        .collect::<Vec<_>>();
+    Some(format!("{:?} {names:?}", name.as_bytes()))
+}
+
+fn mutable_cell(t: Ty, aliases: &crate::aliases::Aliases) -> bool {
+    let Ty::SelfRef(record, Some(_)) = t else {
+        return false;
+    };
+    let decl = aliases.records.get(record);
+    matches!(decl.fields.as_slice(), [field] if field.ty == Ty::Usize && field.requirement.is_none())
+}
+
 fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
     match t {
         Ty::Bool => Some(".bool"),
@@ -52,21 +72,23 @@ fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
         Ty::Usize => Some(".usize"),
         Ty::Bytes => Some(".bytes"),
         Ty::Unit => Some(".unit"),
-        Ty::Result(ResultShape::Scalar(payload), errors) => {
+        Ty::Optional(OptionItem::U8) => Some(".optionalByte"),
+        Ty::Result(payload @ (ResultShape::Scalar(_) | ResultShape::OptionalByte), errors) => {
             let family = match errors {
-                Errors::WRITE => "write",
-                Errors::READ => "read",
-                Errors::MEMORY => "memory",
-                e if e == Errors::READ.union(Errors::WRITE).union(Errors::MEMORY) => "stream",
-                Errors::BOUNDS => "bounds",
-                Errors::OVERFLOW => "overflow",
-                e if payload == Scalar::Unit && write_failure(aliases, e) => "writeFailure",
-                _ => return None,
+                Errors::WRITE => ".write".into(),
+                Errors::READ => ".read".into(),
+                Errors::MEMORY => ".memory".into(),
+                e if e == Errors::READ.union(Errors::WRITE).union(Errors::MEMORY) => {
+                    ".stream".into()
+                }
+                Errors::BOUNDS => ".bounds".into(),
+                Errors::OVERFLOW => ".overflow".into(),
+                e if payload == ResultShape::UNIT && write_failure(aliases, e) => {
+                    ".writeFailure".into()
+                }
+                _ => format!("(.declared {})", fieldless(aliases, errors)?),
             };
-            return Some(format!(
-                "(.result {} .{family})",
-                ty(payload.ty(), aliases)?
-            ));
+            return Some(format!("(.result {} {family})", ty(payload.ty(), aliases)?));
         }
         Ty::RustOwner(..)
         | Ty::Enum(..)
@@ -163,6 +185,7 @@ impl Graph<'_, '_> {
         let ty = self.body.locals[id].0;
         self.types.push(match ty {
             Ty::ByteArray => ".array".into(),
+            t if mutable_cell(t, &self.program.aliases) => ".cell".into(),
             Ty::Error(Errors::WRITE) => ".writeError".into(),
             Ty::Buffer(storage) if storage.view == View::Bytes => ".buffer".into(),
             Ty::Allocator(_) => ".allocator".into(),
@@ -204,6 +227,20 @@ impl Graph<'_, '_> {
             }
             Op::ScalarError(n, c) if c.index == 1 && write_failure(&program.aliases, c.member) => {
                 format!(".writeZero {}", slot(n)?)
+            }
+            Op::Copy(x) if mutable_cell(dest, &program.aliases) => format!(".borrow {}", slot(x)?),
+            Op::Field(x, 0) if mutable_cell(locals[x].0, &program.aliases) => {
+                format!(".loadField {}", slot(x)?)
+            }
+            Op::StoreField(x, 0, v) if mutable_cell(locals[x].0, &program.aliases) => {
+                format!(".storeField {} {}", slot(x)?, slot(v)?)
+            }
+            Op::Copy(x) if dest == Ty::Optional(OptionItem::U8) && locals[x].0 == Ty::U8 => {
+                format!(".someByte {}", slot(x)?)
+            }
+            Op::NoView if dest == Ty::Optional(OptionItem::U8) => ".noByte".into(),
+            Op::IsSome(x) if locals[x].0 == Ty::Optional(OptionItem::U8) => {
+                format!(".isSome {}", slot(x)?)
             }
             Op::Copy(x) => format!(".copy {}", slot(x)?),
             Op::Take(x) => format!(".take {}", slot(x)?),
@@ -254,13 +291,19 @@ impl Graph<'_, '_> {
             Op::GetByte(x, k) => format!(".getByte {} {}", slot(x)?, slot(k)?),
             Op::Ok(x) => format!(".ok {}", slot(x)?),
             Op::Payload(x) | Op::ReadSuccess(x)
-                if matches!(locals[x].0, Ty::Result(ResultShape::Scalar(_), _)) =>
+                if matches!(
+                    locals[x].0,
+                    Ty::Optional(OptionItem::U8)
+                        | Ty::Result(ResultShape::Scalar(_) | ResultShape::OptionalByte, _)
+                ) =>
             {
                 format!(".payload {}", slot(x)?)
             }
             Op::IsCase(x, case) => {
-                let Ty::Result(ResultShape::Scalar(_), errors) = locals[x].0 else {
-                    return Err(unsupported("non-scalar result patterns"));
+                let Ty::Result(ResultShape::Scalar(_) | ResultShape::OptionalByte, errors) =
+                    locals[x].0
+                else {
+                    return Err(unsupported("this result pattern"));
                 };
                 let test = match case {
                     Case::Ok(None) => ".ok".into(),
@@ -276,6 +319,11 @@ impl Graph<'_, '_> {
             Op::Failure(crate::stream::Failure::BoundsError) => ".error .bounds".into(),
             Op::Failure(crate::stream::Failure::Overflow) => ".error .overflow".into(),
             Op::Failure(crate::stream::Failure::OutOfMemory) => ".error .memory".into(),
+            Op::Failure(crate::stream::Failure::Variant(member, index)) => {
+                let schema = fieldless(&program.aliases, member)
+                    .ok_or_else(|| unsupported("this error variant"))?;
+                format!(".error (.variant {schema} {index})")
+            }
             Op::Failure(cause) => {
                 let variant = crate::recover::IoVariant::ALL
                     .into_iter()
@@ -433,6 +481,7 @@ impl Graph<'_, '_> {
             match local.0 {
                 Ty::Allocator(_) if !allocator => allocator = true,
                 Ty::ByteArray if !root => (),
+                t if mutable_cell(t, &self.program.aliases) => (),
                 t => {
                     self.checked_type(t, &sig.span)?;
                 }
