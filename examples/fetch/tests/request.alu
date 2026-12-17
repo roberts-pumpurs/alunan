@@ -1,4 +1,4 @@
-use fetch::{Command, RequestError, request};
+use fetch::{Command, RequestError, request, uploadRequest};
 use http_codec::Method;
 
 fn testCommandsSelectMethodAndOutput() -> Bool {
@@ -18,10 +18,14 @@ fn badCommand(command: Bytes) -> Bool {
 }
 
 fn testOnlyExactCommands() -> Bool {
-    badCommand(b"POST") && badCommand(b"get") && badCommand(b"GET /") && badCommand(b"HEAD\r\n")
+    badCommand(b"PUT") && badCommand(b"POST") && badCommand(b"get") && badCommand(b"GET /") && badCommand(b"HEAD\r\n")
 }
 
 fn badHost(host: Bytes) -> Bool {
+    match uploadRequest(host, b"/") {
+        Err(RequestError.Host) => {},
+        Ok(_) => { return false; }, Err(_) => { return false; },
+    };
     match request(b"GET", host, b"/") {
         Err(RequestError.Host) => true,
         Ok(_) => false, Err(_) => false,
@@ -46,6 +50,7 @@ fn testDnsLengthLimitsExcludePort() -> Bool {
     name[255] = b'8';
     name[256] = b'0';
     let Ok(_max) = request(b"GET", &name[1..257], b"/") else { return false; };
+    let Ok(_upload) = uploadRequest(&name[1..257], b"/a%2fb?x=%AF&y=/?:@") else { return false; };
     let mut label = [b'a'; 67];
     label[64] = b':';
     label[65] = b'8';
@@ -55,6 +60,10 @@ fn testDnsLengthLimitsExcludePort() -> Bool {
 }
 
 fn badPath(path: Bytes) -> Bool {
+    match uploadRequest(b"localhost:8080", path) {
+        Err(RequestError.Path) => {},
+        Ok(_) => { return false; }, Err(_) => { return false; },
+    };
     match request(b"GET", b"localhost:8080", path) {
         Err(RequestError.Path) => true,
         Ok(_) => false, Err(_) => false,

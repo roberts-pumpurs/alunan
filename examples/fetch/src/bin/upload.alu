@@ -1,0 +1,116 @@
+use fetch::{RequestError, UploadRequest, uploadRequest};
+use http_codec::{HeadState, Method, readHead};
+use std::io::{ReadError, Stderr, Stdin, WriteError};
+use std::net::{ConnectError, NetClose, NetConnect, NetReceive, NetSend, Resolve, SendFailure, TcpStream, sendAllBefore, withResolvedConnectionTo};
+
+fn send(request: &UploadRequest, stream: &TcpStream)
+    -> Result<Unit, ReadError | SendFailure> needs Stdin, NetSend, Stall, Suspend {
+    let deadline = match NetSend.deadline(stream, 5000u32) {
+        Ok(value) => move value,
+        Err(e) => { return Err(SendFailure.Write(0, move e)); },
+    };
+    request.sendHead(stream, &deadline)?;
+    let hex = b"0123456789abcdef";
+    let mut chunk = [0u8; 4104];
+    let payload = 6;
+    chunk[payload - 2] = b'\r';
+    chunk[payload - 1] = b'\n';
+    loop {
+        let n = Stdin.read(&mut chunk[payload..chunk.len() - 2])?;
+        if n == 0 {
+            sendAllBefore(stream, &deadline, b"0\r\n\r\n")?;
+            return Ok(());
+        }
+        let mut start = payload - 2;
+        let mut size = n;
+        while size > 0 && start > 0 {
+            start -= 1;
+            chunk[start] = hex[size % 16];
+            size = size / 16;
+        }
+        let end = payload + n;
+        chunk[end] = b'\r';
+        chunk[end + 1] = b'\n';
+        sendAllBefore(stream, &deadline, &chunk[start..end + 2])?;
+    }
+}
+
+fn receive(stream: &TcpStream) -> Int needs NetReceive, Stderr, Stall, Suspend {
+    let deadline = match NetReceive.deadline(stream, 5000u32) {
+        Ok(value) => move value,
+        Err(ReadError.Cancelled) => { return fail(b"Upload cancelled"); },
+        Err(_) => { return fail(b"Could not read response"); },
+    };
+    let mut buffer = [0u8; 4096];
+    let mut scratch = [0u8; 16384];
+    let mut used = 0;
+    loop {
+        let n = match NetReceive.readBefore(stream, &deadline, &mut buffer) {
+            Ok(count) => count,
+            Err(ReadError.Cancelled) => { return fail(b"Upload cancelled"); },
+            Err(ReadError.TimedOut) => { return fail(b"Response timed out"); },
+            Err(_) => { return fail(b"Could not read response"); },
+        };
+        let mut at = 0;
+        while at <= n {
+            let Ok(head) = readHead(Method.Get, &mut scratch, used, &buffer[at..n], n == 0) else {
+                return fail(b"Invalid or incomplete HTTP response head");
+            };
+            if head.state == HeadState.Final {
+                if head.status == 204 { return 0; }
+                return fail(b"Expected HTTP 204 No Content");
+            }
+            if head.consumed == 0 || head.consumed > n - at || used > scratch.len() || head.consumed > scratch.len() - used {
+                return fail(b"Invalid or incomplete HTTP response head");
+            }
+            if head.state == HeadState.Interim { used = 0; }
+            else { used += head.consumed; }
+            at += head.consumed;
+            if at == n { break; }
+        }
+    }
+}
+
+fn connected(request: &UploadRequest, stream: &TcpStream) -> Int
+    needs Stdin, NetSend, NetReceive, Stderr, Stall, Suspend {
+    match send(request, stream) {
+        Ok(_) => receive(stream),
+        Err(ReadError.Cancelled) => fail(b"Upload cancelled"),
+        Err(_: ReadError) => fail(b"Could not read stdin"),
+        Err(SendFailure.Write(_, cause)) => match move cause {
+            WriteError.Cancelled => fail(b"Upload cancelled"),
+            WriteError.TimedOut => fail(b"Upload timed out"),
+            _: WriteError => fail(b"Could not send request"),
+        },
+        Err(SendFailure.WriteZero(_)) => fail(b"Could not send request"),
+    }
+}
+
+fn fail(message: Bytes) -> Int needs Stderr {
+    discard Stderr.line(message);
+    1
+}
+
+fn main(argv: &[Bytes]) -> Int
+    needs Resolve, NetConnect, NetClose, NetSend, NetReceive, Stdin, Stderr, Stall, Suspend {
+    let usage = b"Usage: upload HOST:PORT PATH";
+    if argv.len() != 3 { return fail(usage); }
+    let authority = argv[1];
+    let req = match uploadRequest(authority, argv[2]) {
+        Ok(value) => move value,
+        Err(RequestError.Command) => { return fail(usage); },
+        Err(RequestError.Host) => { return fail(b"Expected a DNS name and port in HOST:PORT"); },
+        Err(RequestError.Path) => { return fail(b"Invalid HTTP request path"); },
+    };
+    match withResolvedConnectionTo(authority, bind(connected, &req)) {
+        Ok(outcome) => outcome,
+        Err(FinishError.Work(cause)) => match move cause {
+            ConnectError.Cancelled => fail(b"Connection cancelled"),
+            ConnectError.TimedOut => fail(b"Connection timed out"),
+            ConnectError.AddressDenied => fail(b"Requested host or resolved address denied"),
+            _: ConnectError => fail(b"Could not resolve or connect to host"),
+        },
+        Err(FinishError.Cleanup(_, _)) => fail(b"TCP close failed"),
+        Err(FinishError.Both(_, _)) => fail(b"TCP setup and close failed"),
+    }
+}
