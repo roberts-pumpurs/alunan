@@ -1,6 +1,7 @@
 use alloc::*;
-use core::bytes::{equal, find};
+use core::bytes::find;
 use core::fmt::formatInto;
+use search::matches;
 use std::fs::*;
 use std::io::*;
 
@@ -144,14 +145,4 @@ fn report(path: Bytes, number: usize, line: Bytes, pattern: Bytes)
     writeAll(line)?;
     writeAll(b"\n")?;
     Ok(true)
-}
-
-fn matches(line: Bytes, pattern: Bytes) -> Bool {
-    let mut start = 0;
-    while start < line.len() {
-        if pattern.len() > line.len() - start { return false; }
-        if equal(&line[start..start + pattern.len()], pattern) { return true; }
-        start += 1;
-    }
-    false
 }
