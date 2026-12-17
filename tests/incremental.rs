@@ -5312,6 +5312,53 @@ fn value_cursor_rechecks_the_step_and_repeating_paths_after_edits() {
 }
 
 #[test]
+fn prefix_cursor_rechecks_progress_and_loans_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/prefix-cursor.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    for (old, new, reason) in [
+        ("self.left -= 1;", "", "cursor progress for `left`"),
+        (
+            "self.left == 0",
+            "self.left == 1",
+            "subtraction stays nonnegative",
+        ),
+        (
+            "if byte == 0u8",
+            "first.left = limit; if byte == 0u8",
+            "reset `left`",
+        ),
+        (
+            "Prefix { inner: move cur, left: limit }",
+            "let first = Prefix { inner: move cur, left: limit }; discard cur.at; move first",
+            "use of a moved struct",
+        ),
+        (
+            "impl Prefix {\n    fn next(&mut self)",
+            "impl Prefix {\n    fn next(self only { &inner, &mut left })",
+            "writing `inner` requires",
+        ),
+        (
+            "let mut first = prefix(b\"abc\", 2);",
+            "let mut first = prefix(b\"abc\", 2);
+             let old = &first; discard first.inner.next(); discard old.left;",
+            "conflicting borrow of the whole struct",
+        ),
+        (
+            "let mut first = prefix(b\"abc\", 2);",
+            "let mut buf = [1u8; 3]; let mut first = prefix(&buf[0..3], 2); buf[0] = 2u8;",
+            "invalidate borrowed bytes",
+        ),
+    ] {
+        let errors = rejected_edits(home, &file, &source.replace(old, new));
+        assert!(errors.contains(reason), "{errors}");
+    }
+}
+
+#[test]
 fn loop_progress_preserves_the_target_across_steps_and_edits() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();

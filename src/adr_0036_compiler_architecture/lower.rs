@@ -37,6 +37,11 @@ enum BlockKind {
 }
 
 impl Signature {
+    fn is_byte_step(&self) -> bool {
+        matches!(self.params.as_slice(), [(_, Ty::SelfRef(_, Some(_)))])
+            && self.result == Ty::Optional(OptionItem::U8)
+    }
+
     // Only ordinary arguments occupy value slots. Keep source positions
     // for diagnostics and allocator substitutions.
     fn argument_at<'a>(
@@ -564,9 +569,7 @@ impl Builder<'_> {
             && let Some(&(receiver, _)) = self.names.get(name)
             && matches!(self.ty(receiver), Ty::Record(_) | Ty::SelfRef(_, Some(_)))
             && let Some((function, Some(_))) = self.inherent_method(base, method)?
-            && let sig = &self.signatures[function]
-            && matches!(sig.params.as_slice(), [(_, Ty::SelfRef(_, Some(_)))])
-            && sig.result == Ty::Optional(OptionItem::U8)
+            && self.signatures[function].is_byte_step()
         {
             return Ok(Some((function, receiver)));
         }
@@ -2100,13 +2103,8 @@ impl Builder<'_> {
             let arg = argument(index);
             // Dot syntax borrows a record according to its method signature.
             // A copied enum takes the ordinary value path below.
-            if index == 0
-                && receiver.is_some()
-                && matches!(ty, Ty::SelfRef(..) | Ty::Fields(..))
-                && let Kind::Name(local) = &arg.kind
-            {
-                let (id, mutable) = self.binding_info(local, &arg.span)?;
-                values.push(self.lend_receiver(id, mutable, *ty, &arg.span)?);
+            if index == 0 && receiver.is_some() && matches!(ty, Ty::SelfRef(..) | Ty::Fields(..)) {
+                values.push(self.method_receiver(arg, *ty)?);
             } else if let Ty::OwnedFile(want) = *ty {
                 let value = self.expr(arg)?;
                 if !matches!(self.ty(value), Ty::OwnedFile(got) if want.accepts_policy(got)) {

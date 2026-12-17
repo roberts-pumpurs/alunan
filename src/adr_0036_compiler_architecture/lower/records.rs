@@ -435,6 +435,42 @@ impl Builder<'_> {
         self.lend_receiver(id, mutable, target, site)
     }
 
+    pub(super) fn method_receiver(&mut self, arg: &Expr, target: Ty) -> Result<LocalId> {
+        let site = &arg.span;
+        match &arg.kind {
+            Kind::Name(local) => {
+                let (id, mutable) = self.binding_info(local, site)?;
+                self.lend_receiver(id, mutable, target, site)
+            }
+            Kind::Member(base, member) if let Kind::Name(local) = &base.kind => {
+                let (id, mutable) = self.binding_info(local, site)?;
+                let record = self.ty(id).record().unwrap();
+                let i = self.defs.aliases.records.get(record).index(member, site)?;
+                self.lend_call_field(id, mutable, i, Access::Exclusive, site)?;
+                let (alias, index) = self.held.project(id, i);
+                Ok(self.emit(target, Op::FieldAddress(alias, index), site))
+            }
+            _ => unreachable!("resolved record receiver"),
+        }
+    }
+
+    fn lend_call_field(
+        &mut self,
+        id: LocalId,
+        mutable: bool,
+        field: usize,
+        access: Access,
+        site: &Span,
+    ) -> Result<()> {
+        self.check_field(id, mutable, field, access, site)?;
+        self.loans.push(Loan {
+            place: self.held.field(id, field),
+            access,
+            span: site.clone(),
+        });
+        Ok(())
+    }
+
     pub(super) fn lend_receiver(
         &mut self,
         id: LocalId,
@@ -466,12 +502,7 @@ impl Builder<'_> {
                 })?;
         for (i, &field) in indices.iter().enumerate() {
             let access = self.defs.aliases.writes.access(target.writes(), i);
-            self.check_field(id, mutable, field, access, site)?;
-            self.loans.push(Loan {
-                place: self.held.field(id, field),
-                access,
-                span: site.clone(),
-            });
+            self.lend_call_field(id, mutable, field, access, site)?;
         }
         let op = match target {
             Ty::SelfRef(r, _) => {
@@ -536,10 +567,13 @@ impl Builder<'_> {
                     let Some(field) = decl.fields.iter().find(|f| f.name == *member) else {
                         return Ok(None);
                     };
-                    let Ty::Enum(id) = field.ty else {
-                        return Ok(None);
-                    };
-                    MethodRoot::Enum(id)
+                    match field.ty {
+                        Ty::Enum(id) => MethodRoot::Enum(id),
+                        Ty::Record(inner) if name == "next" && !field.ty.owns_resource() => {
+                            MethodRoot::Record(inner.id)
+                        }
+                        _ => return Ok(None),
+                    }
                 } else if let Some(id) = aliases.value_enum(local) {
                     MethodRoot::Enum(id)
                 } else {
@@ -564,19 +598,19 @@ impl Builder<'_> {
                 ),
             );
         }
-        let argument = match root {
-            MethodRoot::Enum(_) => Some(receiver),
-            MethodRoot::Record(_) => {
-                let Kind::Name(local) = &receiver.kind else {
-                    unreachable!()
-                };
+        let signature = &self.signatures[method.function];
+        let argument = match (root, &receiver.kind) {
+            (MethodRoot::Enum(_), _) => Some(receiver),
+            (MethodRoot::Record(_), Kind::Member(..)) if signature.is_byte_step() => Some(receiver),
+            (MethodRoot::Record(_), Kind::Name(local)) => {
                 crate::adr_0019_cleanup_ownership::receiver(
-                    &self.signatures[method.function],
+                    signature,
                     local,
                     receiver,
                     self.names.contains_key(local),
                 )?
             }
+            _ => return Ok(None),
         };
         Ok(Some((method.function, argument)))
     }

@@ -214,6 +214,9 @@ impl Held {
             Op::Clear(place) | Op::Append { buffer: place, .. } => {
                 loan.conflicts(*place, Access::Exclusive)
             }
+            Op::FieldAddress(src, i) if matches!(target, Ty::SelfRef(_, Some(_))) => {
+                loan.conflicts(Place::field(*src, *i), Access::Exclusive)
+            }
             Op::StoreField(src, i, _) => loan.conflicts(Place::field(*src, *i), Access::Exclusive),
             Op::Take(src) => loan.conflicts(Place::whole(*src), Access::Exclusive),
             Op::Copy(src) if let Ty::SelfRef(record, _) = target => {

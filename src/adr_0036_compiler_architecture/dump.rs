@@ -133,7 +133,8 @@ impl Program {
                 let record = body.locals[*x].0.record().unwrap();
                 let mode = if matches!(
                     ty,
-                    Ty::SelectedField(_, crate::ownership::Access::Exclusive)
+                    Ty::SelfRef(_, Some(_))
+                        | Ty::SelectedField(_, crate::ownership::Access::Exclusive)
                         | Ty::SelectedStorage(_, crate::ownership::Access::Exclusive)
                 ) {
                     "mut "

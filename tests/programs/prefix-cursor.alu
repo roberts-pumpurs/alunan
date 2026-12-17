@@ -1,0 +1,83 @@
+struct ByteCursor { data: Bytes, at: usize }
+
+fn byteIter(data: Bytes) -> ByteCursor from data {
+    ByteCursor { data, at: 0 }
+}
+
+impl ByteCursor {
+    fn next(&mut self) -> Option<u8> {
+        let i = self.at;
+        if i >= self.data.len() { return None; }
+        self.at = i + 1;
+        Some(self.data[i])
+    }
+}
+
+struct Prefix { inner: ByteCursor, left: usize }
+
+impl Prefix {
+    fn next(&mut self) -> Option<u8> {
+        if self.left == 0 { return None; }
+        match self.inner.next() {
+            Some(byte) => { self.left -= 1; Some(byte) },
+            None => { self.left = 0; None },
+        }
+    }
+}
+
+fn prefix(data: Bytes, limit: usize) -> Prefix from data {
+    let cur = byteIter(data);
+    Prefix { inner: move cur, left: limit }
+}
+
+fn scan(data: Bytes, limit: usize) -> Bool {
+    let mut first = prefix(data, limit);
+    for byte from first.next() {
+        if byte == 0u8 { return true; }
+    }
+    false
+}
+
+fn indexed(data: Bytes, limit: usize) -> Bool {
+    let mut i = 0;
+    while i < data.len() {
+        if i == limit { return false; }
+        if data[i] == 0u8 { return true; }
+        i += 1;
+    }
+    false
+}
+
+fn samePrefix(data: Bytes, limit: usize) -> Bool {
+    if scan(data, limit) != indexed(data, limit) { return false; }
+    let mut first = prefix(data, limit);
+    let mut i = 0;
+    for byte from first.next() {
+        if i >= limit || i >= data.len() { return false; }
+        if byte != data[i] { return false; }
+        i += 1;
+    }
+    match first.next() { Some(_) => { return false; }, None => {} };
+    let { inner, left } = move first;
+    inner.at == i && left == 0 && (i == limit || i == data.len())
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !samePrefix(b"abc", 0) { return 1; }
+    if !samePrefix(b"abc", 1) { return 2; }
+    if !samePrefix(b"abc", 4) { return 3; }
+    if !samePrefix(b"", 1) { return 4; }
+    let mut first = prefix(b"abc", 2);
+    for byte from first.next() {
+        if byte != b'a' { return 5; }
+        break;
+    }
+    if first.left != 1 { return 6; }
+    match first.next() { Some(byte) => { if byte != b'b' { return 7; } }, None => { return 8; } };
+    match first.next() { Some(_) => { return 9; }, None => {} };
+    let { inner, left } = move first;
+    if inner.at != 2 || left != 0 { return 10; }
+    if !scan(b"a\0b", 2) || scan(b"a\0b", 1) { return 11; }
+    if !samePrefix(b"a\0b", 2) { return 12; }
+    0
+}
