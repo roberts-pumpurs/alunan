@@ -160,7 +160,7 @@ independent of the log decoder.
       and the possible outcomes of an interrupted commit.
 - [x] [Publish a replacement](adr/0650-store-publication.md) while two
       readers hold the old file. Interrupt writes, syncs and rename.
-- [ ] Build a compact log from the live index under one writer. Check key
+- [x] [Build a compact log](adr/0660-store-compaction.md) from the live index. Check key
       and value equivalence before publication and after the next commit.
 - [x] [Prove recovery for accepted traces](adr/0640-store-recovery.md).
       [Compare both engines](../tests/store_recovery.py) at every cut of

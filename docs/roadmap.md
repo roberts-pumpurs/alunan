@@ -211,8 +211,12 @@ boundary unchanged. The operation check caught it.
 
 During [replacement](adr/0650-store-publication.md), two readers kept
 the original 5,187 bytes through the rename. A fresh reader saw the
-5,144-byte replacement. The [store checklist](implementation.md#durable-store)
-tracks construction of the compact log and proof of the decoder itself.
+5,144-byte replacement. The [compactor](adr/0660-store-compaction.md)
+writes one frame per live key, rebuilds the proposed index and checks
+every key and value before publishing. This can grow a densely packed
+log. A single writer must retain exclusive access through publication
+and reconciliation. The [store checklist](implementation.md#durable-store)
+keeps the proof of the decoder for arbitrary inputs open.
 
 ### Issue tracker and developer tools
 

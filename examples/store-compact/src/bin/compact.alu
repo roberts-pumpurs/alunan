@@ -1,0 +1,45 @@
+mod policy;
+
+use alloc::{Allocator, Buffer};
+use crate::policy::Store;
+use std::fs::{ReadDir, FsOpenRead, FsRead, FsClose};
+use std::fs::publish::{PublishError, FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose as PublishClose, FsRemove, FsRename};
+use store::reopen;
+use store_compact::{compact, CompactError};
+use store_log::Stop;
+use store_publication::{ReplacementError, publish};
+
+fn main<A>(argv: &[Bytes], readDir: &ReadDir<Store>, alloc: &mut Allocator<A>) -> Int
+    needs FsOpenRead<Store>, FsRead<Store>, FsClose<Store>, Alloc<A>, Free<A>, Stall,
+    FsOpenWrite, FsCreate, FsWrite, FsSync, PublishClose, FsRemove, FsRename {
+    if argv.len() != 1 { return 2; }
+    let Ok(snapshot) = reopen(readDir, Store.pattern, alloc) else { return 2; };
+    let { data, recovery } = move snapshot;
+    defer Buffer.free(move data, alloc);
+    match recovery.stop {
+        Stop.Incomplete => { return 3; },
+        Stop.Corrupt => { return 4; },
+        Stop.End => {},
+    };
+    let replacement = match compact(data.bytes(), alloc) {
+        Ok(buf) => move buf,
+        Err(CompactError.Incomplete) => { return 3; },
+        Err(CompactError.Corrupt) => { return 4; },
+        Err(CompactError.Failed) => { return 2; },
+    };
+    defer Buffer.free(move replacement, alloc);
+    match publish(replacement.bytes()) {
+        Ok(_) => 0,
+        Err(ReplacementError.Incomplete) => 3,
+        Err(ReplacementError.Corrupt) => 4,
+        Err(PublishError.Destination(_, _)) => 5,
+        Err(PublishError.Create(_, _)) => 5,
+        Err(PublishError.Write(_, _)) => 5,
+        Err(PublishError.Sync(_, _)) => 5,
+        Err(PublishError.Close(_, _)) => 5,
+        Err(PublishError.Rename(_, _)) => 5,
+        Err(PublishError.UnknownProgress(_, _)) => 6,
+        Err(PublishError.Published(_, _)) => 7,
+        Err(PublishError.PublishedClose(_, _)) => 8,
+    }
+}

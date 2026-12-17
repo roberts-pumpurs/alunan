@@ -1,0 +1,71 @@
+use alloc::{Allocator, Buffer, Sequence, appendGrowing};
+use core::bytes::equal;
+use store_index::{Entry, Index, emptyIndex, entryAt, rebuild};
+use store_log::{Kind, Operation, Stop, append};
+
+pub enum CompactError { Incomplete, Corrupt, Failed }
+
+pub fn sameEntry(source: Bytes, before: Entry, output: Bytes, after: Entry) -> Bool {
+    if before.keyStart > before.keyEnd || before.keyEnd > source.len() ||
+        before.valueStart > before.valueEnd || before.valueEnd > source.len() ||
+        after.keyStart > after.keyEnd || after.keyEnd > output.len() ||
+        after.valueStart > after.valueEnd || after.valueEnd > output.len() { return false; }
+    equal(&source[before.keyStart..before.keyEnd], &output[after.keyStart..after.keyEnd]) &&
+        equal(&source[before.valueStart..before.valueEnd], &output[after.valueStart..after.valueEnd])
+}
+
+fn equivalent<A>(source: Bytes, index: &Index, entries: &[Entry], output: Bytes, alloc: &mut Allocator<A>)
+    -> Bool needs Alloc<A>, Free<A> {
+    let mut rebuilt = emptyIndex();
+    let Ok(items) = rebuild(output, &mut rebuilt, alloc) else { return false; };
+    defer Sequence.free(move items, alloc);
+    if rebuilt.stop != Stop.End || rebuilt.end != output.len() { return false; }
+    let mut at = 0;
+    while at < entries.len() {
+        let Ok(before) = entryAt(index, entries, at) else { break; };
+        let Ok(after) = entryAt(&rebuilt, items.items(), at) else { return false; };
+        if !sameEntry(source, move before, output, move after) { return false; }
+        at += 1;
+    }
+    match entryAt(&rebuilt, items.items(), at) {
+        Ok(_) => false,
+        Err(_) => true,
+    }
+}
+
+fn writeLive<A>(source: Bytes, index: &Index, entries: &[Entry], output: &mut Buffer<A>, alloc: &mut Allocator<A>)
+    -> Bool needs Alloc<A>, Free<A> {
+    let mut frame = [0u8; 65547];
+    let mut at = 0;
+    while at < entries.len() {
+        let Ok(entry) = entryAt(index, entries, at) else { break; };
+        let { keyStart, keyEnd, valueStart, valueEnd } = move entry;
+        let put = Operation { kind: Kind.Put, keyStart, keyEnd, valueStart, valueEnd };
+        let Ok(n) = append(&mut frame, 0, source, &[move put]) else { return false; };
+        if n > frame.len() { return false; }
+        let Ok(_written) = appendGrowing(output, &frame[0..n], alloc) else { return false; };
+        at += 1;
+    }
+    true
+}
+
+pub fn compact<A>(source: Bytes, alloc: &mut Allocator<A>) -> Result<Buffer<A>, CompactError>
+    needs Alloc<A>, Free<A> {
+    let mut index = emptyIndex();
+    let Ok(entries) = rebuild(source, &mut index, alloc) else { return Err(CompactError.Failed); };
+    defer Sequence.free(move entries, alloc);
+    match index.stop {
+        Stop.Incomplete => { return Err(CompactError.Incomplete); },
+        Stop.Corrupt => { return Err(CompactError.Corrupt); },
+        Stop.End => {},
+    };
+    if index.end != source.len() { return Err(CompactError.Failed); }
+
+    let mut output: Buffer<A> = Buffer.empty();
+    if !writeLive(source, &index, entries.items(), &mut output, alloc) ||
+        !equivalent(source, &index, entries.items(), output.bytes(), alloc) {
+        Buffer.free(move output, alloc);
+        return Err(CompactError.Failed);
+    }
+    Ok(move output)
+}

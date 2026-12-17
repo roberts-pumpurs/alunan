@@ -1,0 +1,20 @@
+use store_compact::sameEntry;
+use store_index::Entry;
+
+fn testCompareBytesAtDifferentOffsets() -> Bool {
+    let before = Entry { keyStart: 2, keyEnd: 4, valueStart: 4, valueEnd: 6 };
+    let after = Entry { keyStart: 0, keyEnd: 2, valueStart: 2, valueEnd: 4 };
+    sameEntry(b"xxk\x00\xffv", move before, b"k\x00\xffv!", move after)
+}
+
+fn testChangedKeyOrValueFails() -> Bool {
+    let entry = Entry { keyStart: 0, keyEnd: 2, valueStart: 2, valueEnd: 4 };
+    !sameEntry(b"k\x00v\x00", copy entry, b"k\xffv\x00", copy entry) &&
+        !sameEntry(b"k\x00v\x00", copy entry, b"k\x00v\xff", copy entry)
+}
+
+fn testKeyAndValueBoundariesMatter() -> Bool {
+    let key = Entry { keyStart: 0, keyEnd: 1, valueStart: 1, valueEnd: 1 };
+    let value = Entry { keyStart: 0, keyEnd: 0, valueStart: 0, valueEnd: 1 };
+    !sameEntry(b"x", move key, b"x", move value)
+}
