@@ -38,7 +38,7 @@ To find the launch code, follow the callback each binary passes to
 `runToolPair`. The host checks for
 `ALUNAN_PARALLEL_TOOLS=1` before reading the manifest. Separate binaries
 keep [serial execution](0411-task-execution.md) and the
-[preview](0404-task-planning.md) usable with their original grants.
+[preview](0415-task-index.md) independent of the parallel launch grant.
 
 Both runners check every request before the first launch. The provider
 checks grants for both jobs before it starts either one. If the OS

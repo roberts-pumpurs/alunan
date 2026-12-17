@@ -22,27 +22,42 @@ The closing edge supplies the offset. The completed prefix stays private.
 
 ## Decision
 
-Use the [indexed planner](../../examples/task-index/README.md) for a
-candidate replacement of the [serial preview](0404-task-planning.md).
-Keep execution on the existing scheduler. A preview assumes every task
-succeeds and has no running, failed or cancelled jobs.
+The [tasks command](../../examples/tasks/src/main.alu) uses the
+[indexed planner](../../examples/task-index/README.md). Execution keeps
+the existing scheduler. A preview assumes every task succeeds and has
+no running, failed or cancelled jobs.
+
+Which caller can still preview a manifest without an allocator?
 
 ```sh
+rg -n 'use (task_index|tasks)::|fn main|match plan\(' examples/tasks/src/{main,bin/compare}.alu
 rg -n 'taskAt|reference|claim' examples/tasks/src/lib.alu
 rg -n 'fn edge|reference\(' examples/task-graph/src/graph.alu
 rg -n 'task\(data|fn insert|appendGrowing|seen\[' examples/task-index/src/index.alu
 ```
 
-The original preview calls `reference` for successive candidate names.
-Each `taskAt` starts at byte zero. The new planner calls `task_config.task`
-once per declaration. It keeps name and dependency spans in declaration
-order. A separate 256-byte array holds declaration indices in name order.
+Follow the imports because both functions are named `plan`.
+[`compare`](../../examples/tasks/src/bin/compare.alu) still calls
+[`tasks::plan`](0404-task-planning.md) with a fixed state array.
+It needs only stdin and can run in the interpreter. The graph calls
+`reference` for successive candidate names. Each `taskAt` starts at byte zero.
+
+The `tasks` command lends its allocator to `task_index::plan`. The planner
+defers release of its three sequences before building the index.
+Allocation failure returns status 2 with `out of memory` on stderr
+and empty stdout. A failed write can leave a partial plan.
+Run `alunan explain --host --locked --bin tasks` in `examples/tasks`
+to check the allocation, release and standard stream requests.
+
+The indexed planner calls `task_config::task` once per declaration.
+It keeps name and dependency spans in declaration order.
+A separate 256-byte array holds declaration indices in name order.
 Binary search finds a duplicate or an insertion point. Insertion can shift
 up to 255 bytes. Excess declarations still get checked for configuration
 errors before the planner reports the task limit.
 
 After all names are known, `build` reads each dependency list again with
-`task_config.item`. It resolves forward references, checks for repeated
+`task_config::item`. It resolves forward references, checks for repeated
 targets and self-edges, and appends the edges in source order. The parser
 already checked the list syntax inside `task`. No scheduling step parses
 the input. Finding a name in the source now requires following a sorted
@@ -58,12 +73,24 @@ rows and edges per completion. The 256-task limit bounds that work.
 
 ## Measurements
 
-Run `python3 -B examples/task-index/verify.py "$(command -v alunan)" --bench`
-at the repository root. The [runner](../../examples/task-index/verify.py)
-checks status, stdout and stderr. It starts a fresh native process for
-each sample, including input and output in elapsed time. Each case gets
-one warm-up and five timed runs. The 128-task chain alternates the
-indexed and original previews. The original took a median of 1,802.722 ms
+Run the [verifier](../../examples/task-index/verify.py) at the repository
+root. By default it checks status, stdout and stderr against independent
+expectations. Add `--bench` to time the current `tasks` command.
+To repeat the comparison, build the original command with the same compiler.
+
+```sh
+A=$(command -v alunan)
+old=$(mktemp -d)
+git archive fee66799c35b7aa7c12339e346f0abf2e12c978e examples | tar -xf - -C "$old"
+(cd "$old/examples/tasks" && "$A" build --locked --bin tasks -o "$old/tasks")
+python3 -B examples/task-index/verify.py "$A" --bench --original "$old/tasks"
+```
+
+The verifier starts a fresh native process for each sample.
+Elapsed time includes input and output. Each case gets
+one warm-up and five timed runs. With `--original`, the 128-task chain
+alternates the indexed and original commands. In the comparison before
+adoption, the original took a median of 1,802.722 ms
 with a range of 1,524.700 to 2,239.044 ms. The run skips the original
 256-task chain.
 
@@ -83,7 +110,7 @@ between most indexed sizes.
 | 128 | 11.731, 8.320 to 473.751 | 10.409, 5.520 to 29.788 | 9,216 |
 | 256 | 8.647, 8.256 to 11.063 | 9.357, 4.967 to 25.306 | 18,432 |
 
-Separate builds counted calls to `task_config.task` in the C output of
+Separate builds counted calls to `task_config::task` in the C output of
 `alunan dump-c`. The 5,270-byte chain of 128 tasks took 25,271,101 calls
 in the original and 128 in the indexed preview. Both wrote the same 530
 bytes. One separate `/usr/bin/time -l` run per binary reported 1,884,160
@@ -100,6 +127,10 @@ result. A fixed arena needs space for earlier allocations until reset.
 A separate probe counted requested and released bytes at `system_allocate`
 and `system_release` in the emitted C. Refusing each of the 27 requests in
 the 256-task chain returned 2 with empty stdout and zero live blocks.
+The verifier compiles the C output of `tasks` with the
+[test host](../../tests/native_host.c). It refuses the second allocation
+and checks that the command frees the first block before reporting the
+error. Refusing the second write leaves only the first name on stdout.
 The [external caller](../../examples/task-index/tests/caller/src/main.alu)
 exercises allocation and callback failure in the interpreter and native
 code. The preview itself uses native output services.

@@ -1,8 +1,8 @@
+use alloc::*;
 use core::fmt::formatInto;
 use std::io::{Stdin, Stdout, Stderr, readToEnd};
 use task_config::{ConfigError, Problem};
-use task_graph::{GraphError, Problem as GraphProblem};
-use tasks::{Capacity, PlanFailure, plan};
+use task_index::{Capacity, GraphError, PlanFailure, Problem as GraphProblem, plan};
 
 fn emit(_index: usize, name: Bytes) -> Bool needs Stdout {
     match Stdout.line(name) { Ok(_) => true, Err(_) => false, }
@@ -22,11 +22,10 @@ fn invalid(message: Bytes, offset: usize) -> Int needs Stderr {
     1
 }
 
-fn main() -> Int needs Stdin, Stdout, Stderr, Stall {
+fn main<A>(alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdin, Stdout, Stderr, Stall {
     let mut buffer = [0u8; 16384];
     let Ok(n) = readToEnd(&mut buffer) else { return fail(b"cannot read manifest within 16384 bytes"); };
-    let mut state = [0u8; 256];
-    match plan(&buffer[0..n], &mut state, emit) {
+    match plan(&buffer[0..n], alloc, emit) {
         Ok(_) => 0,
         Err(ConfigError.At(offset, problem)) => {
             let message = match move problem {
@@ -51,13 +50,12 @@ fn main() -> Int needs Stdin, Stdout, Stderr, Stall {
                 GraphProblem.Missing => b"unknown dependency",
                 GraphProblem.Duplicate => b"duplicate dependency",
                 GraphProblem.Cycle => b"dependency cycle",
-                GraphProblem.InvalidSpan => b"invalid task reference",
             };
             invalid(message, offset)
         },
         Err(_: Capacity) => fail(b"manifest exceeds 256 tasks"),
-        Err(PlanFailure.Incomplete) => fail(b"no task ready before plan completed"),
-        Err(PlanFailure.Completion) => fail(b"task completion rejected"),
+        Err(PlanFailure.InvalidIndex) => fail(b"invalid task index"),
+        Err(_: OutOfMemory) => fail(b"out of memory"),
         Err(PlanFailure.Output) => fail(b"cannot write task name"),
     }
 }

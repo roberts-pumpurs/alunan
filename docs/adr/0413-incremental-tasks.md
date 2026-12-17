@@ -22,7 +22,7 @@ that `addDependency` includes in the key for `bundle`.
 
 ## Decision
 
-Keep the [planner](0404-task-planning.md) grant-free. The
+Keep cache and process grants out of the [preview](0415-task-index.md). The
 [cached runner](../../examples/tasks/src/bin/cached.alu) checks the graph,
 all command requests and path syntax before launch. It observes a task's
 inputs and executable only after claiming the task. A table holds one

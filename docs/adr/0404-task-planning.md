@@ -1,5 +1,10 @@
 # 0404. Validate the whole manifest before printing a plan
 
+The [`tasks` command](0415-task-index.md) now indexes the manifest.
+This decision describes the callback planner used by
+[`compare`](../../examples/tasks/src/bin/compare.alu). The runners
+still use its `prepare` and `reference` helpers.
+
 ## Question
 
 Why does `test` appear last when the manifest declares it first?
@@ -38,8 +43,8 @@ returns `Lookup.End`.
 
 The [scheduler](../../examples/task-graph/src/schedule.alu) scans in
 declaration order on each claim. The planner passes the selected name
-to the [command](../../examples/tasks/src/main.alu) and records success
-as soon as the command prints it. After `check`, `format` and `lint`
+to the callback and records success as soon as the callback accepts
+it. After `check`, `format` and `lint`
 succeed, the next scan can select `test`. A caller that runs tools can
 use the same declaration index to read the tool, arguments and
 environment. It must report the actual outcome to `finish`.
@@ -53,9 +58,8 @@ decoder's scan to find the source range. Keeping the original ranges
 lets diagnostics count bytes directly, even after a UTF-8 comment or
 a CRLF line ending.
 
-The command's output services select the native runner. To check the
-same loop in the interpreter, follow `emit` to the
-[comparison caller](../../examples/tasks/src/bin/compare.alu). It checks
+The [comparison caller](../../examples/tasks/src/bin/compare.alu) checks
 each name against an argument without requesting stdout. The
-[comparison](../../examples/tasks/verify.py) covers serial plans.
+[verifier](../../examples/tasks/verify.py) checks this loop in the
+interpreter and the indexed native command against the same serial plans.
 It cannot predict completion order when jobs run in parallel.

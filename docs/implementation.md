@@ -108,7 +108,7 @@ first caller. Each step below can fail independently.
 - [x] [Index task names and dependencies](adr/0415-task-index.md) once. Compare planned order and
       error offsets against the callback implementation. Check duplicate
       names, forward references, missing names and cycles.
-- [ ] Use the indexed preview for `tasks` and keep execution grants unchanged.
+- [x] Use the indexed preview for `tasks` and keep execution grants unchanged.
 - [ ] Use the index to exercise typed collections and generic iterators.
       Compare allocation failures and cleanup across both engines.
 

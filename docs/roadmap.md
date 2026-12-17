@@ -90,21 +90,23 @@ memory and the load on the test machine.
 
 ### Task runner progress
 
-The [planner](adr/0404-task-planning.md) connects the
-[manifest parser](adr/0400-task-manifests.md) to the
-[dependency graph](adr/0401-task-graph.md). For the
+The [`tasks` command](../examples/tasks/src/main.alu) uses the
+[indexed planner](adr/0415-task-index.md). For the
 [package manifest](../examples/task-config/tasks.toml) it prints `check`,
 `format`, `lint` and `test` in that order. A cycle leaves stdout empty.
 The [scheduler](../examples/task-graph/src/schedule.alu) returns
 [`Launch.Start(index)`](adr/0403-payload-enum-results.md), `Wait` or
 `Done`. Only `Start` gives the runner a task index.
 
-The [indexed preview](adr/0415-task-index.md) reads 128 task declarations
-once each on a reverse chain. The callback preview called the same
-decoder 25,271,101 times for identical output. These measurements
+On a reverse chain of 128 tasks, the indexed preview calls the
+[decoder](adr/0400-task-manifests.md) once per declaration. The
+[callback planner](adr/0404-task-planning.md) made 25,271,101 calls
+for identical output. These measurements
 cover planning only.
 
-The preview assumes each command succeeds. The [serial runner](adr/0411-task-execution.md)
+The preview assumes each command succeeds. The runners use the
+[dependency graph](adr/0401-task-graph.md) to track actual results.
+The [serial runner](adr/0411-task-execution.md)
 [prepares every request](adr/0407-task-command.md) before launching
 [granted tools](adr/0402-granted-tools.md). When the format check fails,
 lint still runs and the runner skips the dependent tests.

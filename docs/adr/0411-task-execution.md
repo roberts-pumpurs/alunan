@@ -25,10 +25,9 @@ because `Done` also ends a successful build.
 
 ## Decision
 
-Keep the [preview](0404-task-planning.md) separate. It records success
-after printing a name and needs no tool grants. The runner uses the same
-manifest and graph checks, then [prepares](0407-task-command.md) every
-request. A duplicate environment name in the last task prevents even
+The [indexed preview](0415-task-index.md) assumes success and needs
+no tool grants. The runner [checks the manifest and graph](0404-task-planning.md),
+then [prepares](0407-task-command.md) every request. A duplicate environment name in the last task prevents even
 the first launch. A missing grant can still stop the run partway through.
 Follow the [launcher](../../examples/tasks/README.md) to find the working
 directory, executable and grants.

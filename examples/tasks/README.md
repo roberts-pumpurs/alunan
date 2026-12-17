@@ -85,6 +85,7 @@ runs one job at a time. An empty input list forces the job to run.
 Preview the order without granting access to any tools.
 
 ```sh
+alunan explain --host --locked --bin tasks
 alunan run --locked --bin tasks < ../task-config/tasks.toml
 ```
 
@@ -97,22 +98,27 @@ lint
 test
 ```
 
-The planner reads the [task manifest format](../task-config/README.md)
-on stdin. It checks the entire manifest and dependency graph before
-printing the first name. It assumes each task succeeds before it picks
-the next one. It never invokes a tool.
+The [preview](src/main.alu) reads the [manifest](../task-config/README.md)
+on stdin and passes its allocator to the [indexed planner](../task-index/README.md).
+The planner resolves forward references and computes the whole order
+before printing the first name. It picks the first ready task in declaration
+order after each assumed success. The command needs allocation, release
+and the three standard streams. It never starts a tool.
 
 Exit status 0 means the plan is complete. For invalid input, the command
 exits 1, leaves stdout empty and reports a zero-based byte offset on stderr.
-An I/O error, a capacity limit or an unexpected scheduler result
-gives status 2. A write failure can leave a partial plan.
+Allocation failure leaves stdout empty and reports `out of memory` with
+status 2. I/O errors, capacity limits and an invalid index also give
+status 2. A write failure can leave a partial plan.
 
 ## Use the planner in another caller
 
-For a serial preview, call [plan](src/lib.alu) with the original bytes,
-a mutable byte slice and a callback. The callback receives the zero-based
-position in the plan and the task name. Return `false` to stop with
-`PlanFailure.Output`.
+Use [`task_index::plan`](../task-index/README.md#use-the-planner) for the
+same preview as `tasks`. For a caller without an allocator, see
+[`compare`](src/bin/compare.alu). It calls [`tasks::plan`](src/lib.alu)
+with one byte of state per task and rescans the manifest to resolve names.
+Both callbacks receive the zero-based position and the task name.
+Return `false` to stop with `PlanFailure.Output`.
 
 To control task completion yourself, use the lower-level functions.
 
@@ -130,8 +136,7 @@ planner resolves forward references and reports byte offsets.
 
 ## Verify the commands
 
-Use Python 3.11 or later to verify the serial and parallel runners
-and their shared planner.
+Use Python 3.11 or later to verify the preview and runners.
 
 ```sh
 alunan check --locked
@@ -140,6 +145,7 @@ alunan test --locked
 alunan fmt --check
 alunan build --locked
 python3 -B verify.py "$(command -v alunan)"
+python3 -B ../task-index/verify.py "$(command -v alunan)"
 python3 -B verify_run.py "$(command -v alunan)"
 python3 -B verify_parallel.py "$(command -v alunan)"
 python3 -B verify_cached.py "$(command -v alunan)"
