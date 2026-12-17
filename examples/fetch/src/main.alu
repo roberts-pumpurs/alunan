@@ -3,10 +3,10 @@ use core::fmt::formatInto;
 use document_records::{CsvError, DecodeError, openIssuesCsv};
 use fetch::{Command, Request, RequestError, request};
 use http_codec::{Framing, HeadState, readBody, readHead, resetBody, startBody};
-use std::io::{ReadError, Stderr, Stdout, WriteError, writeAll};
+use std::io::{ReadError, Stderr, Stdout, WriteError, writeAllWhenReady};
 use std::net::{ConnectError, NetClose, NetConnect, NetReceive, NetSend, Resolve, SendFailure, TcpStream, withResolvedConnection};
 
-fn publishIssues(data: Bytes) -> Int needs Stdout, Stderr, Stall {
+fn publishIssues(data: Bytes) -> Int needs Stdout, Stderr, Stall, Suspend {
     let mut title = [0u8; 1024];
     let mut csv = [0u8; 16384];
     let size = match openIssuesCsv(data, &mut title, &mut csv) {
@@ -16,7 +16,7 @@ fn publishIssues(data: Bytes) -> Int needs Stdout, Stderr, Stall {
             DecodeError.At(offset, _) => { return failNumber(b"Invalid issues document at byte ", offset); },
         },
     };
-    match writeAll(&csv[0..size]) {
+    match writeAllWhenReady(&csv[0..size]) {
         Ok(_) => 0,
         Err(_) => fail(b"Could not write to stdout"),
     }
@@ -79,7 +79,7 @@ fn receive(request: &Request, stream: &TcpStream, issues: &mut [u8]) -> Int
                     copyBytes(data, &mut issues[size..issues.len()]);
                     size += data.len();
                 } else {
-                    let Ok(_written) = writeAll(data) else { return fail(b"Could not write to stdout"); };
+                    let Ok(_written) = writeAllWhenReady(data) else { return fail(b"Could not write to stdout"); };
                 }
                 if step.done {
                     if request.command != Command.IssuesCsv { return 0; }

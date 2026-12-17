@@ -54,11 +54,11 @@ def check_rejections(binary):
             reject(method, host, "/")
         for name in ("", "127.0.0.1", "[::1]", "1host", "a.3b", "a..b", "-a", "a-", "a_1",
                      "a.", "ü", "a" * 64, ".".join(["a" * 63] * 4), "user@localhost",
-                     "localhost\r\nX: bad", "http://localhost", "localhost:80"):
+                     "localhost\r\nX: bad", "http://localhost", "https://localhost", "localhost:80"):
             reject("GET", f"{name}:{port}", "/")
         for suffix in ("", "0", "080", "65536", "-1", "+1", "80 ", "8x"):
             reject("GET", f"localhost:{suffix}", "/")
-        for path in ("", "relative", "*", "//localhost", "http://localhost/", "/a#b", "/a?b#c",
+        for path in ("", "relative", "*", "//localhost", "http://localhost/", "https://localhost/", "/a#b", "/a?b#c",
                      "/a b", "/\t", "/\r\nX: bad", "/\x01", "/\x7f", "/\\", "/é", "/%", "/%a",
                      "/%gg", "/?bad=%0Z"):
             reject("GET", host, path)
@@ -68,7 +68,7 @@ def check_rejections(binary):
 
 
 @contextmanager
-def exchange(binary, command="GET", path="/"):
+def exchange(binary, command="GET", path="/", *, stdout=subprocess.PIPE):
     with socket.create_server(("127.0.0.1", 0)) as server:
         server.settimeout(3)
         port = server.getsockname()[1]
@@ -77,7 +77,7 @@ def exchange(binary, command="GET", path="/"):
         method = "GET" if command == "issues-csv" else command
         expected = f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode()
         with subprocess.Popen([binary, command, host, path], env=env,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as client:
+                              stdout=stdout, stderr=subprocess.PIPE) as client:
             try:
                 peer, _ = server.accept()
                 with peer:
@@ -132,6 +132,8 @@ def check_http(binary):
         reply(binary, command, EMPTY)
         reply(binary, command, b"HTTP/1.1 404 Missing\r\nContent-Length: 3\r\n\r\nerr", success=False)
     reply(binary, "GET", b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n", success=False)
+    reply(binary, "GET", b"HTTP/1.1 101 Switching Protocols\r\n\r\n", success=False)
+    reply(binary, "GET", b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /other\r\n\r\n", success=False)
     reply(binary, "GET", OK + b"\r\nuntil EOF", b"until EOF", eof=True)
     reply(binary, "GET", HINTS, success=False, eof=True)
     reply(binary, "GET", fixed(b"abcdef")[:-3], b"abc", success=False, eof=True)
@@ -156,7 +158,11 @@ def check_csv(binary):
     data = (br'[{"id":7,"title":"Fix \"a,b\"","open":true},'
             br'{"open":false,"id":8,"title":"skip"},{"id":9,"open":true,"title":"R\u012bga"}]')
     rows = 'id,title\r\n7,"Fix ""a,b"""\r\n9,Rīga\r\n'.encode()
-    reply(binary, "issues-csv", CHUNKED + chunk(data[:24]) + chunk(data[24:]) + b"0\r\n\r\n", rows)
+    with exchange(binary, "issues-csv") as (peer, client):
+        peer.sendall(CHUNKED + chunk(data[:24]) + chunk(data[24:]) + b"0\r\n")
+        assert not select.select([client.stdout], [], [], 0.1)[0], "CSV published before trailers"
+        peer.sendall(b"X-End: yes\r\n\r\n")
+        finish(client, rows)
     reply(binary, "issues-csv", fixed(data.ljust(16384)), rows)
     title = b'[{"id":1,"open":true,"title":"'
     reply(binary, "issues-csv", fixed(title + b"x" * 1024 + b'"}]'),
@@ -167,7 +173,7 @@ def check_csv(binary):
     for response in (EMPTY, fixed(data + b"!"), fixed(data[:-1] + b',{"open":false}]'),
                      fixed(title + b"x" * 1025 + b'"}]'), CHUNKED + chunk(data.ljust(16385)) + b"0\r\n\r\n"):
         reply(binary, "issues-csv", response, success=False)
-    for response in (fixed(data + b" ")[:-1], CHUNKED + chunk(data) + b"0\r\n"):
+    for response in (fixed(data + b" ")[:-1], CHUNKED + chunk(data), CHUNKED + chunk(data) + b"0\r\n"):
         reply(binary, "issues-csv", response, success=False, eof=True)
     print("CSV rows, byte limits and empty stdout on late document or framing errors passed")
 
@@ -195,6 +201,25 @@ def check_deadline(binary):
 
 def rss_kib(client):
     return int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(client.pid)]))
+
+
+def check_nonblocking_output(binary):
+    for command, expected in (("GET", b"[]"), ("issues-csv", b"id,title\r\n")):
+        r, w = os.pipe()
+        with os.fdopen(r, "rb") as reader, os.fdopen(w, "wb", buffering=0) as writer:
+            os.set_blocking(w, False)
+            filled = 0
+            for block in (bytes(4096), b"x"):
+                while (count := writer.write(block)) is not None:
+                    filled += count
+            with exchange(binary, command, stdout=writer) as (peer, client):
+                writer.close()
+                peer.sendall(fixed(b"[]"))
+                assert not select.select([peer], [], [], 0.1)[0], "client closed on a full pipe"
+                assert len(reader.read(filled)) == filled
+                assert client.wait(timeout=2) == 0, client.stderr.read()
+                assert reader.read() == expected
+    print("Both output modes resumed after a nonblocking pipe filled.")
 
 
 def check_slow_consumer(binary):
@@ -237,6 +262,7 @@ def main(compiler):
         check_http(binary)
         check_csv(binary)
         check_deadline(binary)
+        check_nonblocking_output(binary)
         check_slow_consumer(binary)
 
 
