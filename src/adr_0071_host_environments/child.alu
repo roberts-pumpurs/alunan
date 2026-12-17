@@ -8,10 +8,17 @@ struct zzAluHostToolOutput implements Copy {
     pub status: usize, pub outLen: usize, pub errLen: usize,
     pub outTruncated: Bool, pub errTruncated: Bool
 }
+struct zzAluHostToolPairOutput implements Copy {
+    pub first: zzAluHostToolOutput, pub second: zzAluHostToolOutput
+}
 effect zzAluHostSpawn {
     fn run() -> Result<usize, zzAluHostChildError>;
     fn capture(tool: Bytes, args: Bytes, env: Bytes, out: &mut [u8], err: &mut [u8])
         -> Result<zzAluHostToolOutput, zzAluHostToolError>;
+    fn capturePair(
+        tool1: Bytes, args1: Bytes, env1: Bytes, out1: &mut [u8], err1: &mut [u8],
+        tool2: Bytes, args2: Bytes, env2: Bytes, out2: &mut [u8], err2: &mut [u8]
+    ) -> Result<zzAluHostToolPairOutput, zzAluHostToolError>;
 }
 effect zzAluHostChildWait {
     fn wait() -> Unit;
@@ -29,6 +36,17 @@ fn zzAluHostRunTool(tool: Bytes, args: Bytes, env: Bytes, out: &mut [u8], err: &
     -> Result<zzAluHostToolOutput, zzAluHostToolError>
     needs zzAluHostSpawn, zzAluHostChildWait, zzAluHostSignalSend, Stall {
     zzAluHostSpawn.capture(tool, args, env, &mut out, &mut err)
+}
+
+fn zzAluHostRunToolPair(
+    tool1: Bytes, args1: Bytes, env1: Bytes, out1: &mut [u8], err1: &mut [u8],
+    tool2: Bytes, args2: Bytes, env2: Bytes, out2: &mut [u8], err2: &mut [u8]
+) -> Result<zzAluHostToolPairOutput, zzAluHostToolError>
+    needs zzAluHostSpawn, zzAluHostChildWait, zzAluHostSignalSend, Stall {
+    zzAluHostSpawn.capturePair(
+        tool1, args1, env1, &mut out1, &mut err1,
+        tool2, args2, env2, &mut out2, &mut err2
+    )
 }
 
 fn zzAluHostAppendToolEntry(dest: &mut [u8], used: usize, entry: Bytes)

@@ -39,6 +39,7 @@ const NATIVE: &[Binding] = bindings! {
     SharedDetach.release => detach_shared in "adr_0071_host_environments/shared.c", "owned read-only attachment";
     Spawn.run => Spawn_run in "adr_0071_host_environments/child.c", "ALUNAN_SPAWN=absolute executable path";
     Spawn.capture => Spawn_capture in "adr_0071_host_environments/child.c", "ALUNAN_TOOLS=1, ALUNAN_TOOL_<id>=absolute executable path, ALUNAN_ARGV_<id>=all for arguments, ALUNAN_ENV_<id>=all for environment";
+    Spawn.capturePair => Spawn_capturePair in "adr_0071_host_environments/child.c", "ALUNAN_TOOLS=1, ALUNAN_PARALLEL_TOOLS=1, ALUNAN_TOOL_<id>=absolute executable path, ALUNAN_ARGV_<id>=all for arguments, ALUNAN_ENV_<id>=all for environment";
     ChildWait.wait => wait_child in "adr_0071_host_environments/child.c", "owned child";
     SignalSend.cancel => cancel_child in "adr_0071_host_environments/child.c", "owned child on shutdown";
     Threads.consumeOnWorker => consume_worker in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=one or all";
