@@ -93,7 +93,7 @@ def mutated_trace(compiler, work, wire, ends):
 
 
 def capture(compiler: Path, work: Path):
-    """Return each engine's steps, terminal read stop, recovery end and recovery stop."""
+    """Return the shared traces and the native trace the interpreter rejected."""
     compiler = compiler.resolve()
     work = work.resolve()
     frames = list(map(VERIFY["encode"], HISTORY))
@@ -111,13 +111,10 @@ def capture(compiler: Path, work: Path):
         if observed != expected:
             raise AssertionError(("native", len(data), damage, observed, expected))
         transcript += packet(data) + raw[start:stream.tell()]
-        results.append((len(data), damage, observed, False))
+        results.append((len(data), damage, observed, len(expected[0])))
     if stream.read():
         raise AssertionError("extra native output")
     # Each input precedes the exact output the interpreter must reproduce.
     replay(compiler, transcript, 0)
-    traces = [(engine, *result) for engine in ("native", "interpreter") for result in results]
-
     mutant = mutated_trace(compiler, work, wire, ends)
-    traces.append(("native", len(wire), None, mutant, True))
-    return traces
+    return results, (len(wire), mutant)
