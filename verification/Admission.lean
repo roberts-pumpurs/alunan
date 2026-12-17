@@ -100,6 +100,17 @@ inductive MemoryOrder where
   | monotonic | acquire | release | acq_rel | seq_cst
   deriving DecidableEq
 
+inductive ReturnOp where
+  | rollback | free | retire
+  deriving DecidableEq
+
+structure ReturnPaths where
+  failed : List ReturnOp
+  started : List ReturnOp
+  completed : List ReturnOp
+  parked : List ReturnOp
+  deriving DecidableEq
+
 structure Atomics where
   store : MemoryOrder
   poll : MemoryOrder
@@ -109,10 +120,12 @@ structure Atomics where
   desiredDelta : Int
   rollback : MemoryOrder × Int
   retire : MemoryOrder × Int
+  paths : ReturnPaths
   deriving DecidableEq
 
 def requiredAtomics : Atomics :=
-  ⟨.seq_cst, .seq_cst, .seq_cst, .seq_cst, .seq_cst, -1, (.seq_cst, 1), (.seq_cst, 1)⟩
+  ⟨.seq_cst, .seq_cst, .seq_cst, .seq_cst, .seq_cst, -1, (.seq_cst, 1), (.seq_cst, 1),
+    ⟨[.rollback], [], [.free, .retire], []⟩⟩
 
 def Atomics.delta (code : Atomics) : Action → Int
   | .observe | .retry _ => 0
