@@ -642,7 +642,7 @@ pub fn lower_all(
     signatures: &mut Vec<Signature>,
     trees: &mut Vec<Vec<Stmt>>,
     mut instances: Vec<Instance>,
-    hints: Option<(&crate::explicit::sources::Sources, bool)>,
+    mut diagnostics: Option<super::super::Diagnostics<'_>>,
 ) -> Result<Vec<super::super::lower::Lowered>> {
     use crate::data::{Op, Target};
     let mut variants = HashMap::new();
@@ -651,8 +651,22 @@ pub fn lower_all(
     while results.len() < instances.len() {
         let i = results.len();
         let instance = &instances[i];
-        let mut result =
-            super::super::lower::lower(defs, signatures, i, &trees[instance.source], instance);
+        let lints = diagnostics
+            .as_mut()
+            .and_then(|d| d.lints.as_deref_mut())
+            .filter(|_| {
+                !instance.library
+                    && instance.source == i
+                    && defs.aliases.visibility.root_source(&signatures[i].span)
+            });
+        let mut result = super::super::lower::lower(
+            defs,
+            signatures,
+            i,
+            &trees[instance.source],
+            instance,
+            lints,
+        );
         if instance.library {
             let site = &signatures[i].span;
             result = result.map_err(|e| {
@@ -749,8 +763,8 @@ pub fn lower_all(
         }
         results.push(result);
     }
-    if let Some((sources, show)) = hints
-        && (show || results.iter().any(Result::is_err))
+    if let Some(diagnostics) = diagnostics
+        && (diagnostics.show_hints || results.iter().any(Result::is_err))
     {
         for (i, result) in results.iter().enumerate() {
             if let Ok(lowered) = result
@@ -758,7 +772,7 @@ pub fn lower_all(
                 && !instances[i].library
             {
                 crate::adr_0065_contract_narrowing::suggest(
-                    sources,
+                    diagnostics.sources,
                     defs,
                     &signatures[i],
                     &lowered.required,

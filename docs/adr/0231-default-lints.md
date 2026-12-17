@@ -59,3 +59,21 @@ Run the [header mutations](../research/clippy-and-dylint.md) as acceptance
 tests. Expect two independent warnings when the cursor update and its
 check both use `end` twice, even though the program exits 0. Expect
 none for `prefix`. An out-of-bounds index must still fail before linting.
+
+## Prototype
+
+Run `alunan lint header.alu` for the research example. In the WebSocket
+package, run `alunan lint --bin client --locked`.
+
+The prototype uses the same selection, targets, locks, and required
+proofs as `check`. After they pass, it runs the four default rules on
+each selected crate, including uncalled functions. It skips dependencies
+and roots added only for proofs. Warnings go to stderr and leave the
+exit status at 0.
+
+Only a single-line direct call after `discard` and horizontal space
+gets a suggested replacement. No rule edits source. The prototype
+leaves `discarded_result` off and has no rule levels, exceptions, or
+extensions. It exits 2 for `lint inspect`, `ALUNAN_LINT_TRUST`, a whole-line
+`lint-expect` directive, or a `lints/policy.toml` beside the project lock.
+A standalone file ignores nearby project policy.
