@@ -62,6 +62,9 @@ def snapshot(work):
         r"fn (alu_rust_[a-f0-9]{64})\(", (source / "lib.rs").read_text()
     )
     c = run(app, ALUNAN, "dump-c", "--bin", "reviewed", "--locked")
+    run(app, ALUNAN, "run", "--bin", "reviewed", "--locked")
+    print("Reviewed command exited 0")
+    (source / "caller.c").write_text(c)
     (wrapper,) = re.findall(r"static uint32_t alu_rust_0\(Bytes bytes\) .*", c)
     assert (
         wrapper
@@ -130,6 +133,95 @@ def snapshot(work):
     return source, symbol, app / "checksums/src/lib.rs"
 
 
+# Decode the complete optimized function. Keep the SSA operands for Lean.
+OPS = {
+    "alloc": r"(%\d+) = alloca \[(\d+) x i8\], align 2",
+    "start": r"call void @llvm\.lifetime\.start\.p0\(i64 (\d+), ptr nonnull (%\d+)\) #\d+",
+    "init": r"store i16 (\d+), ptr (%\d+), align 2",
+    "call": r"(%\d+) = call i32 @(\w+)\(ptr noundef nonnull (%\d+|@[.\w]+), i64 noundef (\d+)\) #\d+",
+    "offset": r"(%\d+) = getelementptr inbounds nuw i8, ptr (%\d+), i64 (\d+)",
+    "store": r"store i8 (\d+), ptr (%\d+), align 1, !tbaa !\d+",
+    "ult": r"(%\d+) = icmp ult i32 (%\d+), (%?\d+)",
+    "stop": r"call void @llvm\.lifetime\.end\.p0\(i64 (\d+), ptr nonnull (%\d+)\) #\d+",
+    "ret": r"ret i1 (%\d+)",
+}
+
+
+def decode(body):
+    ops = []
+    for line in body.splitlines():
+        for op, pattern in OPS.items():
+            if match := re.fullmatch(pattern, line.strip()):
+                args = [
+                    value if value.isdecimal() and op != "ult" else json.dumps(value)
+                    for value in match.groups()
+                ]
+                ops.append(f".{op} {' '.join(args)}")
+                break
+        else:
+            raise AssertionError(f"unsupported incrementSum instruction: {line}")
+    return "[\n  " + ",\n  ".join(ops) + "]"
+
+
+def native(source, archive):
+    clang = run(source, "xcrun", "--find", "clang").strip()
+    sdk = run(source, "xcrun", "--sdk", "macosx", "--show-sdk-path").strip()
+    version = run(source, clang, "--version").splitlines()[0]
+    assert version == "Apple clang version 21.0.0 (clang-2100.4.1.1)", version
+    cc = (clang, "-isysroot", sdk, "-O2")
+    ir = run(source, *cc, "-std=c11", "-S", "-emit-llvm", "caller.c", "-o", "-")
+    assert 'target triple = "arm64-apple-macosx' in ir
+    (caller,) = re.findall(
+        r"// \w+_incrementSum at line \d+\nstatic _Bool (f\d+)\(uint8_t ",
+        (source / "caller.c").read_text(),
+    )
+    (main,) = re.findall(
+        r"^define [^\n]+ @main\([^\n]+\n(.*?)^}", ir, re.MULTILINE | re.DOTALL
+    )
+    assert f"call fastcc zeroext i1 @{caller}()" in main
+    (body,) = re.findall(
+        rf"^define internal fastcc zeroext i1 @{caller}\(\) unnamed_addr #\d+ {{\n(.*?)\n}}",
+        ir,
+        re.MULTILINE | re.DOTALL,
+    )
+    assert ir.count(body) == 1
+    print(version, caller, body, sep="\n")
+    # The other allocation has the same first two bytes as the updated array.
+    assert (
+        r'@.str.2 = private unnamed_addr constant [6 x i8] c"\FF\01\00\FF\02\00"' in ir
+    )
+    first, second = [line for line in body.splitlines() if " = call i32 " in line]
+    (end,) = [line for line in body.splitlines() if "lifetime.end" in line]
+    base, *_ = body.split()
+    x, y = first.split()[0], second.split()[0]
+    variants = {
+        "generated": body,
+        "otherAllocation": body.replace(second, second.replace(f"{base},", "@.str.2,")),
+        "shortLoan": body.replace(
+            first, first.replace("i64 noundef 2", "i64 noundef 1")
+        ),
+        "wrongByte": body.replace("store i8 1,", "store i8 2,"),
+        "stale": body.replace("store i8 1,", "store i8 0,"),
+        "wrongAnswer": body.replace(f"ult i32 {x}, {y}", f"ult i32 {x}, 257"),
+        "expired": body.replace(end + "\n", "").replace(second, end + "\n" + second),
+    }
+    assert len(set(variants.values())) == len(variants)
+    code = []
+    for name, instructions in variants.items():
+        code.append(f"def {name} : List Op := {decode(instructions)}")
+        if name == "expired":
+            continue  # Never execute a read after lifetime.end.
+        (source / "caller.ll").write_text(ir.replace(body, instructions))
+        run(source, *cc, "caller.ll", archive, "-Wl,-dead_strip", "-o", "caller")
+        result = subprocess.run(
+            ["./caller"], cwd=source, capture_output=True, check=False
+        )
+        assert not result.stdout and not result.stderr, result
+        assert result.returncode == (8 if name == "stale" else 0), (name, result)
+        print(name, "exited", result.returncode)
+    (source.parent / "NativeCode").write_text("\n\n".join(code))
+
+
 def execute(source, symbol, env):
     run(
         source,
@@ -160,15 +252,10 @@ int main(void) {{
     return 0;
 }}
 """)
-    run(
-        source,
-        "cc",
-        main,
-        source / "target" / TARGET / "release/libalunan_bridge.a",
-        "-o",
-        "exercise",
-    )
+    archive = source / "target" / TARGET / "release/libalunan_bridge.a"
+    run(source, "cc", main, archive, "-o", "exercise")
     run(source, "./exercise")
+    native(source, archive)
 
 
 def tools(work):
@@ -306,9 +393,14 @@ def check(work, symbol, env, mutation):
     for name in ["Alunan", *graphs]:
         run(work, "lean", "-o", name + ".olean", name + ".lean", env=env)
     shutil.copy(proof / "Checksum.lean", work)
-    for module in ["Bridge", "Loan", "Window", "Reuse", "Increment"]:
+    for module in ["Bridge", "Loan", "Window", "Reuse", "Increment", "Native"]:
         template = (proof / f"{module}.lean.in").read_text()
-        (work / f"{module}.lean").write_text(template.replace("BRIDGE_SYMBOL", symbol))
+        template = template.replace("BRIDGE_SYMBOL", symbol)
+        if module == "Native":
+            template = template.replace(
+                "NATIVE_CODE", (work.parent / "NativeCode").read_text()
+            )
+        (work / f"{module}.lean").write_text(template)
     for module, theorems, bad in [
         ("Checksum", ["hash_spec"], "arithmetic"),
         ("Bridge", ["bridge_spec", "supplies_answer"], "length"),
@@ -328,6 +420,7 @@ def check(work, symbol, env, mutation):
             ],
             None,
         ),
+        ("Native", ["Native.ordered", "Native.rejected"], None),
     ]:
         result = subprocess.run(
             ["lean", "-o", module + ".olean", module + ".lean"],
