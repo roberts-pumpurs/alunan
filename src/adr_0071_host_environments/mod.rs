@@ -89,7 +89,9 @@ fn shared_service(symbol: &str) -> bool {
         .is_some_and(|s| s == "SharedRead" || SHARED.iter().any(|&(service, _)| service == s))
 }
 pub const RUN_CHILD: &str = "zzAluHostRunChild";
-const WORKER_SCOPES: &[&str] = &[PARALLEL, CONSUME, MUTATE, SPLIT, PARTITION];
+const WORKER_SCOPES: &[&str] = &[PARALLEL, CONSUME, MUTATE, SPLIT, PARTITION, CUT];
+pub const CUT: &str = "zzAluHostCutOnWorkers";
+const WORKER_CUT: &str = "zzAluHostWorkerCut";
 pub const SPLIT: &str = "zzAluHostSplitOnWorkers";
 pub const PARTITION: &str = "zzAluHostPartitionOnWorkers";
 pub const MUTATE: &str = "zzAluHostMutateOnWorker";
@@ -216,7 +218,7 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     }) {
         select!("wasi_file.alu");
     }
-    if WORKER_SCOPES.iter().any(|name| items.contains(*name)) {
+    if items.contains(WORKER_CUT) || WORKER_SCOPES.iter().any(|name| items.contains(*name)) {
         select!("parallel.alu");
     }
     files
@@ -308,6 +310,7 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
             items.contains(RUN_CHILD)
         }
         "zzAluHostThreads" => any(WORKER_SCOPES),
+        WORKER_CUT => items.contains(CUT),
         _ => false,
     }
 }
@@ -858,7 +861,14 @@ pub fn emit(
     if partition {
         c.push_str("\n#define ALU_PARTITION_WORKERS\n");
     }
-    if partition || actions.contains_key(&("Threads", "parallel")) {
+    let cut = actions.contains_key(&("Threads", "cutOnWorkers"));
+    if cut {
+        let id = program.aliases.record(WORKER_CUT).unwrap().id;
+        c.push_str(&format!(
+            "\n#define ALU_CUT_WORKERS\ntypedef Parts{id} WorkerCuts;\n"
+        ));
+    }
+    if partition || cut || actions.contains_key(&("Threads", "parallel")) {
         c.push_str("\n#define ALU_PARALLEL\n");
     }
     if actions.contains_key(&("Threads", "consumeOnWorker"))
@@ -1194,6 +1204,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                     CONSUME => ("Threads", Some("consumeOnWorker"), true),
                     SPLIT => ("Threads", Some("splitOnWorkers"), true),
                     PARTITION => ("Threads", Some("partitionOnWorkers"), true),
+                    CUT => ("Threads", Some("cutOnWorkers"), true),
                     MUTATE => ("Threads", Some("mutateOnWorker"), true),
                     _ => continue,
                 }

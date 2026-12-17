@@ -500,6 +500,72 @@ fn partition_on_workers_joins_every_range_before_parent_access() {
 }
 
 #[test]
+fn cut_on_workers_joins_disjoint_records_before_parent_access() {
+    observe_worker_slices(
+        "cutOnWorkers",
+        include_str!("library/cut-workers.alu"),
+        "tests/library/cut-workers.sh",
+    );
+}
+
+#[test]
+fn cut_on_workers_uses_full_offsets_and_invokes_empty_ranges() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r#"
+use alloc::*;
+use std::io::Stdout;
+use std::thread::{Threads, WorkerCut, cutOnWorkers};
+
+fn worker(index: usize, data: &mut [u8]) -> Int needs Stdout {
+    let labels = b"ABC";
+    if index >= labels.len() { return 7; }
+    if data.len() == 0 { discard Stdout.write(b"!"); }
+    let mut i = 0;
+    while i < data.len() {
+        data[i] = labels[index];
+        i += 1;
+    }
+    0
+}
+
+fn main<A>(alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Threads, Stall, Stdout {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move buffer, alloc);
+    discard appendGrowing(&mut buffer, b"INPUT", alloc);
+    let status = cutOnWorkers(&mut buffer, &[CUTS], worker);
+    discard Stdout.write(buffer.bytes());
+    status
+}
+"#;
+    let wide = "x".repeat(260);
+    let marked = format!("{}BBC", "A".repeat(257));
+    for (input, cuts, expected) in [
+        ("xyz", &[][..], "AAA"),
+        ("xyz", &[1, 1], "!ACC"),
+        ("xyz", &[0, 3], "!!BBB"),
+        ("", &[0, 0], "!!!"),
+        (wide.as_str(), &[257, 259], marked.as_str()),
+    ] {
+        let plan = cuts
+            .iter()
+            .map(|at| format!("WorkerCut {{ at: {at} }}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let caller = source.replace("INPUT", input).replace("CUTS", &plan);
+        write(dir.path(), "caller.alu", &caller);
+        ok(dir.path(), &["build", "caller.alu", "-o", "linked"]);
+        let out = Command::new(dir.path().join("linked"))
+            .env("ALUNAN_THREADS", "all")
+            .output()
+            .unwrap();
+        let enough = std::thread::available_parallelism().unwrap().get() > cuts.len();
+        let (status, bytes) = if enough { (0, expected) } else { (2, input) };
+        assert_eq!(out.status.code(), Some(status), "{plan}");
+        assert_eq!(out.stdout, bytes.as_bytes(), "{plan}");
+    }
+}
+
+#[test]
 fn worker_slices_accept_empty_parts_and_exclude_spare_capacity() {
     let dir = tempfile::tempdir().unwrap();
     let source = include_str!("library/split-workers.alu")
@@ -560,6 +626,11 @@ fn partition_on_workers_requires_exclusive_access_and_an_isolated_callback() {
     check_worker_loan(&source);
 }
 
+#[test]
+fn cut_on_workers_requires_exclusive_access_and_an_isolated_callback() {
+    check_worker_loan(include_str!("library/cut-workers.alu"));
+}
+
 fn check_worker_loan(source: &str) {
     let dir = tempfile::tempdir().unwrap();
     for (invalid, reason) in [
@@ -574,7 +645,7 @@ fn check_worker_loan(source: &str) {
             "cannot prove the byte index is below the slice length",
         ),
         (
-            source.replace("&mut buffer, 2, worker", "buffer, 2, worker"),
+            source.replace("OnWorkers(&mut buffer", "OnWorkers(buffer"),
             "borrow the buffer",
         ),
         (
@@ -594,7 +665,7 @@ fn check_worker_loan(source: &str) {
         (
             source
                 .replace("worker(index:", "worker(tag: Bytes, index:")
-                .replace("2, worker)", r#"2, bind(worker, b"tag"))"#),
+                .replace(", worker)", r#", bind(worker, b"tag"))"#),
             "require an unbound callback",
         ),
         (

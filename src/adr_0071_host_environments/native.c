@@ -340,6 +340,27 @@ static intptr_t partition_workers(void *ptr, size_t count, Array data) {
 }
 #endif
 
+#ifdef ALU_CUT_WORKERS
+typedef struct {
+  void *context;
+  intptr_t (*invoke)(void *, size_t, Array);
+  WorkerCuts cuts;
+  Array data;
+} CutJob;
+static intptr_t run_cut(void *ptr, size_t index, size_t count) {
+  CutJob *job = ptr;
+  size_t start = index ? job->cuts.data[index - 1].f0 : 0;
+  size_t end = index < job->cuts.len ? job->cuts.data[index].f0 : job->data.len;
+  Array part = {job->data.data + start, end - start};
+  return job->invoke(job->context, index, part);
+}
+static intptr_t cut_workers(void *ptr, size_t count, Array data) {
+  CutJob *job = ptr;
+  job->data = data;
+  return run_sized_group(count, job, run_cut);
+}
+#endif
+
 #ifdef ALU_SPLIT_WORKERS
 typedef struct {
   void *context;

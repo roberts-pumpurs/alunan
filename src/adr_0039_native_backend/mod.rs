@@ -1745,6 +1745,7 @@ static {result} alu_rust_{index}({view}) {{
             let (method, job) = match sig.name.as_str() {
                 crate::host::SPLIT => ("splitOnWorkers", "SplitJob"),
                 crate::host::PARTITION => ("partitionOnWorkers", "PartitionJob"),
+                crate::host::CUT => ("cutOnWorkers", "CutJob"),
                 crate::host::MUTATE => ("mutateOnWorker", "MutableByteJob"),
                 _ => ("consumeOnWorker", "ByteJob"),
             };
@@ -1754,6 +1755,9 @@ static {result} alu_rust_{index}({view}) {{
                 "    {job} job = {{.context=s{slot}.ctx0, .invoke=s{slot}.op0}};"
             )
             .unwrap();
+            if sig.name == crate::host::CUT {
+                c.push_str("    job.cuts = v1;\n");
+            }
             writeln!(c, "    s{slot}.ctx0 = &job; s{slot}.op0 = {action};").unwrap();
         }
         let captures = sig.captures.len();

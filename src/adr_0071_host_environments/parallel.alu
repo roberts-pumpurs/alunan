@@ -35,3 +35,21 @@ fn zzAluHostPartitionOnWorkers<A, E: NoRaise>(
     if count > zzAluHostThreads.count() { return 2; }
     worker(count, input.bytesMut())
 }
+
+struct zzAluHostWorkerCut implements Copy { pub at: usize }
+
+fn zzAluHostCutOnWorkers<A, E: NoRaise>(
+    input: &mut Buffer<A>, cuts: &[zzAluHostWorkerCut],
+    worker: fn(usize, &mut [u8]) -> Int needs E
+) -> Int needs zzAluHostThreads, Stall, E {
+    if cuts.len() >= zzAluHostThreads.count() { return 2; }
+    let mut start = 0;
+    let mut i = 0;
+    while i < cuts.len() {
+        let cut = cuts[i];
+        if cut.at < start || cut.at > input.len() { return 2; }
+        start = cut.at;
+        i += 1;
+    }
+    worker(cuts.len() + 1, input.bytesMut())
+}

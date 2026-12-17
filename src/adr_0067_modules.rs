@@ -1081,6 +1081,7 @@ pub fn readable(message: &str) -> String {
                 "Parallel",
                 "SplitOnWorkers",
                 "PartitionOnWorkers",
+                "CutOnWorkers",
                 "WithLine",
                 "WithConnection",
                 "Serve",
