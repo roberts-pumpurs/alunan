@@ -58,5 +58,11 @@ Run these commands at the repository root with Alunan on your path.
     alunan check --locked
     alunan run --locked
 )
-python3 -B examples/byte-fields/verify.py /path/to/alunan
+python3 -B examples/byte-fields/verify.py "$(command -v alunan)"
 ```
+
+The [verifier](verify.py) copies the caller and library to a temporary
+directory. It compares all five functions with Python byte operations
+in the interpreter and native code. It also checks that the compiler
+rejects an invalid start, a write to a buffer while a view is still
+in use, a missing caller lock and a missing library manifest.

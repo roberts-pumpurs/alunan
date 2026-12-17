@@ -43,3 +43,30 @@ see why a missing delimiter yields the input length.
 
 The [package checks](../../examples/byte-fields/README.md#verify-the-package)
 exercise the locked caller in the interpreter and as a native executable.
+
+## What changes in HTTP and search?
+
+```sh
+rg -n 'trimAscii|locationStart|locationEnd' examples/http-codec/src/head.alu
+rg -n 'fieldEnd|splitField' examples/search/src/{scanner.alu,bin/parallel/batch.alu}
+```
+
+The [HTTP decoder](../../examples/http-codec/src/head.alu) keeps offsets
+for `Location`. It trims each item in a `Connection` header before it
+checks for `close`. The [scanner](../../examples/search/src/scanner.alu)
+uses `fieldEnd` to find LF and includes it in the piece when present.
+[Parallel search](../../examples/search/src/bin/parallel/batch.alu)
+uses `splitField` to exclude LF from each worker's match flags.
+
+In private copies of `daf2bd8b`, changing the imports and adding a path
+dependency left those calls intact. Search and its glob filter shared
+one locked copy of `byte_fields` after the filter replaced its local
+slash scan with `fieldEnd`. The HTTP test caller needed an updated lock
+because it depends on the decoder.
+
+Before and after the change, native output, diagnostics and exit status
+matched for all 26 [HTTP cases](../../examples/http-codec/verify.py)
+with block and single-byte reads. Search preserved NUL and `0xff` in
+matching lines and found the last line without a final LF. Recursive
+search and parallel search with one and two workers agreed on the
+files selected by `src/**/main.alu`.
