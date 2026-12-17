@@ -3,4 +3,5 @@ name = "caller"
 version = "0.1.0"
 
 [dependencies]
+byte_fields = { path = "../../../byte-fields" }
 task_graph = { path = "../.." }

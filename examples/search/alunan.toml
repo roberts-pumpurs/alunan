@@ -3,5 +3,6 @@ name = "search"
 version = "0.1.0"
 
 [dependencies]
+byte_fields = { path = "../byte-fields" }
 file_reader = { path = "../file-reader" }
 search_filters = { path = "../search-filters" }

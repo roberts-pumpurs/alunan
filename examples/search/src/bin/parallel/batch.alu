@@ -1,5 +1,6 @@
 use alloc::*;
-use core::bytes::{find, splitField};
+use byte_fields::splitField;
+use core::bytes::find;
 use search::matches;
 use std::thread::{Threads, partitionOnWorkers, splitOnWorkers};
 

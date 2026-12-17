@@ -1,5 +1,5 @@
 use alloc::*;
-use core::bytes::fieldEnd;
+use byte_fields::fieldEnd;
 use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend, EntryKind, walkTree};
 
 effect Collect {

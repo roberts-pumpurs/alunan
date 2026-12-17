@@ -1,4 +1,5 @@
-use core::bytes::{equal, fieldEnd};
+use byte_fields::fieldEnd;
+use core::bytes::equal;
 use std::fs::*;
 use task_config::{Span, item};
 use task_key::{Field, Sha256, addField, addFile, finish, sha256, update};

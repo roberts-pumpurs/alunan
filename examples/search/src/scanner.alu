@@ -1,5 +1,6 @@
 use alloc::*;
-use core::bytes::{fieldEnd, find};
+use byte_fields::fieldEnd;
+use core::bytes::find;
 use crate::output::{Output, writeMatch};
 use crate::matches;
 use std::fs::*;

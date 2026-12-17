@@ -1,4 +1,5 @@
-use core::bytes::{equal, fieldEnd};
+use byte_fields::fieldEnd;
+use core::bytes::equal;
 use task_graph::{GraphError, Launch, Lookup, Outcome, Problem, Span, cancel, claim, finish, validate};
 
 fn reference(data: Bytes, task: usize, slot: usize) -> Result<Span, Lookup> {

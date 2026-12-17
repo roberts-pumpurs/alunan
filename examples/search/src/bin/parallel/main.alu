@@ -1,6 +1,7 @@
 mod batch;
 use alloc::*;
-use core::bytes::{equal, fieldEnd};
+use byte_fields::fieldEnd;
+use core::bytes::equal;
 use crate::batch::matchBatch;
 use search::{fail, failAt, flags, searchPaths, Output, ScanError, scanStatus, writeMatch};
 use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend};
