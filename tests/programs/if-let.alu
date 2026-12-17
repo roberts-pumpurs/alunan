@@ -1,0 +1,30 @@
+use std::io::*;
+
+fn byte(data: Bytes, index: Result<usize, Overflow>) -> u8 {
+    if let Ok(i) = &index && i < data.len() { data[i] } else { 0u8 }
+}
+
+fn probe(label: Bytes, pass: Bool) -> Bool needs Stdout {
+    discard Stdout.line(label);
+    pass
+}
+
+fn choose(n: usize) -> Result<usize, Overflow> {
+    if n == 1 { Err(Overflow) } else { Ok(n) }
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    if byte(b"xy", Ok(1)) != b'y' { return 1; }
+    if byte(b"xy", Ok(2)) != 0u8 { return 2; }
+    if byte(b"xy", Err(Overflow)) != 0u8 { return 3; }
+    let result = choose(args.len());
+    let mut seen = 0;
+    let label: Bytes = if let Ok(i) = &result
+        && -> Bool { seen = i; probe(b"A", i > 2) }
+        && (probe(b"B", i == 3) || probe(b"C", false)) { b"hit" }
+        else if let Err(_) = &result { b"error" }
+        else if probe(b"D", seen == args.len()) { b"miss" }
+        else { b"unused" };
+    discard Stdout.line(label);
+    0
+}

@@ -2433,3 +2433,13 @@ fn check_chained_cleanup(source: &str) {
         }
     }
 }
+
+#[path = "../../tests/support/if_let.rs"]
+mod if_let;
+
+#[test]
+fn if_let_and_match_release_both_buffers_on_every_guard_exit() {
+    for source in if_let::attempts() {
+        check_attempts(&source, 3);
+    }
+}

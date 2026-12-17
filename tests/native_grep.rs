@@ -4656,3 +4656,25 @@ fn ownership_model_growth_reuses_the_original_address_for_request_four() {
         }
     }
 }
+
+#[path = "support/if_let.rs"]
+mod if_let;
+
+#[test]
+fn if_let_and_match_release_the_same_native_buffers_before_resuming() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("attempt.alu");
+    for source in if_let::attempts() {
+        fs::write(&file, source).unwrap();
+        check_attempts(file.to_str().unwrap(), "if-let-attempt", 3);
+    }
+}
+
+#[test]
+fn if_let_runs_only_reached_guards_and_reuses_the_proved_index() {
+    check_guarded_output(
+        "if-let",
+        12,
+        &["error", "A\nD\nmiss", "A\nB\nhit", "A\nB\nC\nD\nmiss"],
+    );
+}

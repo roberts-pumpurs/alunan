@@ -273,9 +273,16 @@ fn live_views(body: &Body) -> ArenaMap<BlockId, BTreeSet<LocalId>> {
                 if let Op::CheckEscape(view, _) = inst.op {
                     needed.insert(view);
                 }
+                if let Op::CheckLive(alias) = inst.op
+                    && body.borrowed_buffers.get(alias).is_some()
+                {
+                    needed.remove(&alias);
+                    continue;
+                }
                 needed.extend(view_inputs(body, &inst.op).filter(|&x| {
                     let ty = body.locals[x].0;
                     ty.borrowed_view()
+                        || body.borrowed_buffers.get(x).is_some()
                         || matches!(
                             ty,
                             Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(_) | Ty::SelectedField(..)
@@ -403,6 +410,10 @@ fn transfer(
         );
     };
     match &inst.op {
+        // The shared binding can cross a guard before its first .bytes() call.
+        Op::CheckLive(alias) if let Some(&owner) = body.borrowed_buffers.get(*alias) => {
+            lend(Place::whole(owner), Place::whole(*alias));
+        }
         Op::Payload(src) | Op::UnwrapError(src, 0) if matches!(ty, Ty::SelfRef(..)) => {
             lend(Place::whole(*src), Place::whole(inst.dest))
         }
@@ -501,8 +512,9 @@ fn transfer(
         let reads = match &inst.op {
             Op::LendFields(_, indices) => place.field.is_none_or(|i| indices.contains(&i)),
             Op::FieldAddress(_, i) => place.field.is_none_or(|f| f == *i),
-            Op::Field(_, i) | Op::FieldView(_, i) => {
-                ty.borrowed_view() && place.field.is_none_or(|f| f == *i)
+            Op::Field(src, i) | Op::FieldView(src, i) => {
+                (ty.borrowed_view() || matches!(body.locals[*src].0, Ty::SelfRef(..)))
+                    && place.field.is_none_or(|f| f == *i)
             }
             Op::Take(src) => body.locals[*src].0.borrowed_view(),
             _ => true,
@@ -535,7 +547,12 @@ fn transfer(
                 Op::Take(id) if body.locals[*id].0.borrowed_view() => false,
                 // Binding another immutable name reads the view. A handler
                 // capture or exclusive match still reserves its owner.
-                Op::CheckLive(id) if body.locals[*id].0 == Ty::Bytes => false,
+                Op::CheckLive(id)
+                    if body.locals[*id].0 == Ty::Bytes
+                        || body.borrowed_buffers.get(*id).is_some() =>
+                {
+                    false
+                }
                 // Field writes only invalidate views of owned storage,
                 // handled above. A sibling can hold an external input.
                 Op::Append {
@@ -579,7 +596,8 @@ fn transfer(
             );
         }
         if reads {
-            loan.use_at(&body.sites[inst.site], body, proofs, None, aliases)?;
+            let record = matches!(body.locals[view].0, Ty::SelfRef(..)).then_some(origin.owner);
+            loan.use_at(&body.sites[inst.site], body, proofs, record, aliases)?;
             let inherited = match &inst.op {
                 Op::FindText(source, _) => *source == view,
                 Op::Call(_, args, _) => from.iter().any(|source| {

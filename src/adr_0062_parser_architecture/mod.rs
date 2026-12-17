@@ -249,7 +249,7 @@ pub struct FieldInit {
 
 pub enum Kind {
     Array(u8, usize),
-    If(Box<Expr>, Vec<Stmt>, Vec<Stmt>),
+    If(Box<Branch>, Vec<Stmt>),
     GrantScope {
         directory: (String, crate::data::Span),
         handle: (String, crate::data::Span),
@@ -320,6 +320,25 @@ impl LetElse {
     }
 }
 
+pub enum Branch {
+    Bool(Expr, Vec<Stmt>),
+    Let {
+        name: String,
+        input: Span,
+        guard: Option<Expr>,
+        arm: Box<Arm>,
+    },
+}
+
+impl Branch {
+    pub fn body(&self) -> &[Stmt] {
+        match self {
+            Self::Bool(_, body) => body,
+            Self::Let { arm, .. } => &arm.body,
+        }
+    }
+}
+
 pub enum Statement {
     LetElse(Box<LetElse>),
     Split(
@@ -331,7 +350,7 @@ pub enum Statement {
     Let(String, bool, Option<TypeName>, Expr),
     Defer(crate::defer::Timing, Expr),
     Store(Expr, Option<Binary>, Expr),
-    If(Expr, Vec<Stmt>, Option<Vec<Stmt>>),
+    If(Branch, Option<Vec<Stmt>>),
     While(Expr, Vec<Stmt>),
     Break,
     Loop(Vec<Stmt>),
@@ -401,6 +420,17 @@ fn diagnostic(issue: Issue<'_>, tokens: &[Spanned<'_>]) -> Error {
     };
     let wants = |s: &str| expected.iter().any(|e| e.trim_matches('"') == s);
     let preceding = tokens.partition_point(|(_, _, end)| *end <= span.start);
+    if let Some((_, Token::Fixed("let"), _)) = tokens.get(preceding)
+        && matches!(
+            tokens[..preceding].last(),
+            Some((_, Token::Fixed("&&" | "||" | "!"), _))
+        )
+    {
+        return Error::new(
+            span,
+            "put one pattern first in `if let`, use a nested test for another pattern",
+        );
+    }
     if wants("number")
         && !wants("identifier")
         && let [.., (_, Token::Fixed(".." | "..="), _)] = &tokens[..preceding]
