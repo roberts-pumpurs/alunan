@@ -1,0 +1,12 @@
+use std::net::{TcpStream, NetAccept, NetClose, serve};
+use std::process::{Spawn, ChildWait, SignalSend, runTool};
+
+fn connection(stream: &TcpStream) -> Unit needs Spawn, ChildWait, SignalSend, Stall {
+    let mut out = [0u8; 1];
+    let mut err = [0u8; 1];
+    discard runTool(b"probe", b"", b"", &mut out, &mut err);
+}
+
+fn main() -> Int needs NetAccept, NetClose, Spawn, ChildWait, SignalSend, Stall, Suspend {
+    serve(connection)
+}

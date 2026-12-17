@@ -1,0 +1,25 @@
+version = 1
+
+[[package]]
+name = "issue_server"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+issue_api = "../../issue-api"
+issue_http = ".."
+
+[[package]]
+name = "issue_http"
+version = "0.1.0"
+source = ".."
+
+[package.dependencies]
+issue_api = "../../issue-api"
+
+[[package]]
+name = "issue_api"
+version = "0.1.0"
+source = "../../issue-api"
+
+[package.dependencies]

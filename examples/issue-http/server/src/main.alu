@@ -1,0 +1,44 @@
+mod fixture;
+use crate::fixture::reply;
+use issue_http::{Status, Step, header, parse, route};
+use std::net::{NetAccept, NetClose, NetReceive, NetSend, TcpStream, sendAllBefore, serve};
+
+fn send(stream: &TcpStream, status: Status, body: Bytes) -> Unit needs NetSend, Stall, Suspend {
+    let mut head = [0u8; 128];
+    let Ok(n) = header(status, body.len(), &mut head) else { return (); };
+    let Ok(deadline) = NetSend.deadline(stream, 2000u32) else { return (); };
+    match sendAllBefore(stream, &deadline, &head[0..n]) { Ok(_) => {}, Err(_) => { return (); }, };
+    discard sendAllBefore(stream, &deadline, body);
+}
+
+fn connection(stream: &TcpStream) -> Unit needs NetReceive, NetSend, Stall, Suspend {
+    let Ok(deadline) = NetReceive.deadline(stream, 2000u32) else { return (); };
+    // One header block of up to 4096 bytes and a title of up to 1024 bytes.
+    let mut data = [0u8; 5120];
+    let mut used = 0;
+    while used < data.len() {
+        let Ok(n) = NetReceive.readBefore(stream, &deadline, &mut data[used..data.len()]) else { return (); };
+        if n == 0 { break; }
+        used += n;
+        let input = &data[0..used];
+        match parse(input) {
+            Err(Step.More) => {},
+            Err(Step.Bad) => { break; },
+            Ok(request) => {
+                let body = request.body;
+                if body > used { return (); }
+                let mut json = [0u8; 6254];
+                let decoded = route(input, &request);
+                let Ok(response) = reply(move decoded, &data[body..used], &mut json) else { break; };
+                let size = response.size;
+                if size > json.len() { return (); }
+                return send(stream, response.status, &json[0..size]);
+            },
+        };
+    }
+    send(stream, Status.Bad, b"{\"error\":\"bad request\"}")
+}
+
+fn main() -> Int needs NetAccept, NetClose, NetReceive, NetSend, Stall, Suspend {
+    serve(connection)
+}

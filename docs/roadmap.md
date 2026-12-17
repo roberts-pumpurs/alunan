@@ -225,6 +225,9 @@ keeps the proof of the decoder for arbitrary inputs open.
 
 ### Issue tracker and developer tools
 
+The [HTTP fixture](adr/0730-issue-http.md) rejects duplicate fields
+and handles a second request while another connection stalls. Its
+replies use fixture data. Connection callbacks cannot launch tools.
 The [route decoder](adr/0720-issue-routes.md) requires a quoted
 `If-Match` version on edits. The [JSON writer](../examples/issue-api/src/json.alu)
 uses the committed version and event ID.

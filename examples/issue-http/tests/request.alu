@@ -1,0 +1,196 @@
+use core::bytes::{copyBytes, equal};
+use issue_http::{RequestError, Route, Step, parse, route};
+
+fn more(data: Bytes) -> Bool {
+    match parse(data) { Err(Step.More) => true, Err(Step.Bad) => false, Ok(_) => false, }
+}
+
+fn bad(data: Bytes) -> Bool {
+    match parse(data) { Err(Step.Bad) => true, Err(Step.More) => false, Ok(_) => false, }
+}
+
+fn prefixes(data: Bytes) -> Bool {
+    let mut i = 0;
+    while i < data.len() {
+        if !more(&data[0..i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn testFetch() -> Bool {
+    let data = b"GET /issues/9223372036854775807 HTTP/1.1\r\nhOsT:LOCALHOST:65535\r\nConnection: Close\r\nContent-Length: 0\r\n\r\n";
+    if !prefixes(data) { return false; }
+    let Ok(req) = parse(data) else { return false; };
+    if req.body != data.len() || req.authStart != 0 || req.authEnd != 0 { return false; }
+    let Ok(found) = route(data, &req) else { return false; };
+    match move found {
+        Route.Fetch(id) => id == 9223372036854775807,
+        Route.Create(_) => false,
+        Route.Edit(_) => false,
+    }
+}
+
+fn testCreate() -> Bool {
+    let data = b"POST /issues HTTP/1.1\r\nHost: 127.0.0.1:1\r\nAuthorization:   Bearer a:!  b~   \r\nIssue-Open: true\r\nContent-Length: 8\r\nContent-Type: text/plain; charset=utf-8\r\n\r\na\0\r\n\r\n\xc3\xa9";
+    if !prefixes(data) { return false; }
+    let Ok(req) = parse(data) else { return false; };
+    if req.authStart > req.authEnd || req.authEnd > data.len() || req.body > data.len() { return false; }
+    if !equal(&data[req.authStart..req.authEnd], b"Bearer a:!  b~") ||
+        !equal(&data[req.body..data.len()], b"a\0\r\n\r\n\xc3\xa9") { return false; }
+    let Ok(found) = route(data, &req) else { return false; };
+    match move found {
+        Route.Create(open) => open,
+        Route.Fetch(_) => false,
+        Route.Edit(_) => false,
+    }
+}
+
+fn testEdit() -> Bool {
+    let data = b"PUT /issues/7000000000000000051 HTTP/1.1\r\nHost: localhost\r\niF-Match: \"9223372036854775807\" \r\nissue-OPEN:false\r\nContent-Type: text/plain\r\nContent-Length: 0\r\n\r\n";
+    if !prefixes(data) { return false; }
+    let Ok(req) = parse(data) else { return false; };
+    if req.body != data.len() { return false; }
+    let Ok(found) = route(data, &req) else { return false; };
+    match move found {
+        Route.Edit(edit) => edit.id == 7000000000000000051 && edit.expected == 9223372036854775807 && !edit.open,
+        Route.Create(_) => false,
+        Route.Fetch(_) => false,
+    }
+}
+
+fn testFetchWithoutLength() -> Bool {
+    let data = b"GET /issues/1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization:!\r\n\r\n";
+    let Ok(req) = parse(data) else { return false; };
+    if req.authStart >= data.len() { return false; }
+    req.body == data.len() && req.authEnd == req.authStart + 1 && data[req.authStart] == b'!'
+}
+
+fn testLimits() -> Bool {
+    let first = b"POST /issues HTTP/1.1\r\nHost: localhost\r\nIssue-Open: false\r\nContent-Length: 1024\r\nContent-Type: text/plain\r\nAuthorization: ";
+    let mut buffer = [b'x'; 5121];
+    copyBytes(first, &mut buffer);
+    copyBytes(b"\r\n\r\n", &mut buffer[4092..4096]);
+    if !more(&buffer[0..4095]) || !more(&buffer[0..5119]) || !bad(&buffer[0..5121]) { return false; }
+    let data = &buffer[0..5120];
+    let Ok(req) = parse(data) else { return false; };
+    if req.body != 4096 || req.authStart != first.len() || req.authEnd != 4092 { return false; }
+    let Ok(found) = route(data, &req) else { return false; };
+    match move found {
+        Route.Create(open) => !open,
+        Route.Fetch(_) => false,
+        Route.Edit(_) => false,
+    }
+}
+
+fn testHeaderTooLong() -> Bool {
+    let mut buffer = [b'x'; 4097];
+    copyBytes(b"GET /issues/1 HTTP/1.1\r\nHost: localhost\r\nAuthorization: ", &mut buffer);
+    copyBytes(b"\r\n\r\n", &mut buffer[4093..4097]);
+    bad(&buffer[0..4096]) && bad(&buffer[0..4097])
+}
+
+fn testRequestLine() -> Bool {
+    bad(b"GET /issues/1 HTTP/1.0\r\nHost: localhost\r\n\r\n") &&
+        bad(b"PATCH /issues/1 HTTP/1.1\r\nHost: localhost\r\n\r\n") &&
+        bad(b"get /issues/1 HTTP/1.1\r\nHost: localhost\r\n\r\n") &&
+        bad(b"GET  /issues/1 HTTP/1.1\r\nHost: localhost\r\n\r\n") &&
+        bad(b"GET /issues/1 HTTP/1.1 \r\nHost: localhost\r\n\r\n") &&
+        bad(b"GET /issues/1 HTTP/1.1\nHost: localhost\n\n") &&
+        bad(b"GET /issues/1 HTTP/1.1\rHost: localhost\r\n\r\n")
+}
+
+fn testHost() -> Bool {
+    bad(b"GET /issues/1 HTTP/1.1\r\n\r\n") &&
+        bad(b"GET /issues/1 HTTP/1.1\r\nHost: localhost.example\r\n\r\n") &&
+        bad(b"GET /issues/1 HTTP/1.1\r\nHost: 127.0.0.2\r\n\r\n") &&
+        bad(b"GET /issues/1 HTTP/1.1\r\nHost: localhost:\r\n\r\n") &&
+        bad(b"GET /issues/1 HTTP/1.1\r\nHost: localhost:0\r\n\r\n") &&
+        bad(b"GET /issues/1 HTTP/1.1\r\nHost: localhost:65536\r\n\r\n") &&
+        bad(b"GET /issues/1 HTTP/1.1\r\nHost: localhost:1:2\r\n\r\n")
+}
+
+fn badSuffix(prefix: Bytes, suffix: Bytes) -> Bool {
+    let mut buffer = [0u8; 256];
+    if prefix.len() > buffer.len() || suffix.len() > buffer.len() - prefix.len() { return false; }
+    let end = prefix.len() + suffix.len();
+    copyBytes(prefix, &mut buffer);
+    copyBytes(suffix, &mut buffer[prefix.len()..end]);
+    bad(&buffer[0..end])
+}
+
+fn badGet(suffix: Bytes) -> Bool {
+    badSuffix(b"GET /issues/1 HTTP/1.1\r\nHost: localhost\r\n", suffix)
+}
+
+fn badPost(suffix: Bytes) -> Bool {
+    badSuffix(b"POST /issues HTTP/1.1\r\nHost: localhost\r\nIssue-Open: true\r\n", suffix)
+}
+
+fn testInvalidFields() -> Bool {
+    bad(b"GET /issues/1 HTTP/1.1\r\nHost : localhost\r\n\r\n") &&
+        badGet(b" Connection: close\r\n\r\n") &&
+        badGet(b"Connection: keep-alive\r\n\r\n") &&
+        badGet(b"Transfer-Encoding: chunked\r\n\r\n") &&
+        badGet(b"Accept: */*\r\n\r\n") &&
+        badGet(b"Issue-Open:\r\n\r\n") &&
+        badGet(b"If-Match:   \r\n\r\n")
+}
+
+fn testAuthBytes() -> Bool {
+    badGet(b"Authorization: \r\n\r\n") &&
+        badGet(b"Authorization:\ta\r\n\r\n") &&
+        badGet(b"Authorization: a\0b\r\n\r\n") &&
+        badGet(b"Authorization: a\x7f\r\n\r\n") &&
+        badGet(b"Authorization: \xc3\xa9\r\n\r\n")
+}
+
+fn testDuplicates() -> Bool {
+    badGet(b"HOST: localhost\r\n\r\n") &&
+        badGet(b"Authorization: a\r\nauthorization: b\r\n\r\n") &&
+        badGet(b"Connection: close\r\nConnection: close\r\n\r\n") &&
+        badGet(b"Content-Length: 0\r\ncontent-length: 0\r\n\r\n") &&
+        badPost(b"Issue-Open: false\r\nContent-Type: text/plain\r\nContent-Length: 0\r\n\r\n") &&
+        badPost(b"Content-Type: text/plain\r\nContent-Type: text/plain\r\nContent-Length: 0\r\n\r\n") &&
+        bad(b"PUT /issues/1 HTTP/1.1\r\nHost: localhost\r\nIssue-Open: true\r\nIf-Match: \"1\"\r\nif-match: \"1\"\r\nContent-Type: text/plain\r\nContent-Length: 0\r\n\r\n")
+}
+
+fn testFetchBody() -> Bool {
+    badGet(b"Content-Type: text/plain\r\n\r\n") &&
+        badGet(b"Content-Length: 1\r\n\r\nx") &&
+        badGet(b"\r\nGET /issues/2 HTTP/1.1\r\nHost: localhost\r\n\r\n")
+}
+
+fn testWriteFraming() -> Bool {
+    badPost(b"Content-Type: text/plain\r\n\r\n") &&
+        badPost(b"Content-Length: 0\r\n\r\n") &&
+        badPost(b"Content-Type: text/plain; charset=ascii\r\nContent-Length: 0\r\n\r\n") &&
+        badPost(b"Content-Type: text/plain\r\nContent-Length: 1\r\n\r\nxy")
+}
+
+fn testContentLength() -> Bool {
+    badPost(b"Content-Type: text/plain\r\nContent-Length: 1025\r\n\r\n") &&
+        badPost(b"Content-Type: text/plain\r\nContent-Length: 18446744073709551616\r\n\r\n") &&
+        badGet(b"Content-Length: 0, 0\r\n\r\n") &&
+        badGet(b"Content-Length: 00\r\n\r\n") &&
+        badGet(b"Content-Length: +0\r\n\r\n")
+}
+
+fn testRouteErrors() -> Bool {
+    let invalid = b"POST /issues HTTP/1.1\r\nHost: localhost\r\nIssue-Open: true\r\nContent-Type: text/plain\r\nContent-Length: 1\r\n\r\n\xff";
+    let Ok(write) = parse(invalid) else { return false; };
+    match route(invalid, &write) {
+        Err(RequestError.InvalidUtf8) => {},
+        Err(_) => { return false; },
+        Ok(_) => { return false; },
+    };
+    let overflow = b"GET /issues/9223372036854775808 HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let Ok(fetch) = parse(overflow) else { return false; };
+    match route(overflow, &fetch) { Err(RequestError.InvalidId) => true, Err(_) => false, Ok(_) => false, }
+}
+
+fn testMismatchedBuffer() -> Bool {
+    let data = b"GET /issues/1 HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let Ok(req) = parse(data) else { return false; };
+    match route(b"", &req) { Err(_) => true, Ok(_) => false, }
+}

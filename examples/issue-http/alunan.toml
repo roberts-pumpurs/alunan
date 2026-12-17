@@ -1,0 +1,6 @@
+[package]
+name = "issue_http"
+version = "0.1.0"
+
+[dependencies]
+issue_api = { path = "../issue-api" }

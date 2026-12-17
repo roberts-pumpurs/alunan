@@ -382,6 +382,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0700. Report compiler errors at original source ranges](adr/0700-check-diagnostics.md) | Implemented for check | Find the source bytes for a compiler error after a module rewrite. |
 | [0710. Commit each issue edit and its event together](adr/0710-issue-storage.md) | Implemented for native tools | One of two edits with the same prior version succeeds. A failed event insert rolls back the edit. |
 | [0720. Require a version before dispatching an issue edit](adr/0720-issue-routes.md) | Implemented for request fields | Decode a quoted version and format an edit for both the writer and live readers. |
+| [0730. Read one issue request per connection](adr/0730-issue-http.md) | Implemented for loopback tests | Split the request, stall another peer and cancel a pending read. |
 | [0800. Measure application builds by phase](adr/0800-application-build-phases.md) | Measured on arm64 macOS | Compare clean builds, unchanged sources and one edit. Check the program and replay failures after cache removal. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).

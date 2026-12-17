@@ -180,7 +180,10 @@ needs one observable result across the service, database and live clients.
 
 - [x] [Decode create, read and edit requests](adr/0720-issue-routes.md).
       Reject missing versions at decoding and stale versions in storage.
-- [ ] Verify both refusals through HTTP and check the event count.
+- [x] [Frame a request](adr/0730-issue-http.md) over loopback. Reject
+      duplicate fields and incomplete bodies. Serve a second peer while
+      the first waits for a timeout.
+- [ ] Verify missing and stale versions through HTTP and check the event count.
 - [x] [Save an edit and its notification](adr/0710-issue-storage.md) in one SQLite transaction. Reopen
       after interruption and verify that both changes survived or neither did.
 - [ ] Authenticate callers and enforce permissions on reads, writes and live
