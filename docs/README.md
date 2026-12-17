@@ -223,6 +223,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0174. Directory listing](adr/0174-directory-listing.md) | Accepted for macOS and Linux | Close the directory before visiting complete names. |
 | [0175. File publication](adr/0175-file-publication.md) | Accepted for macOS and Linux | Distinguish failed replacement, uncertain rename and failed sync after publication. |
 | [0176. WASI input](adr/0176-wasi-input.md) | Accepted for wasm32-wasip2 | Read one component relative to a single granted directory. |
+| [0177. Solver work](adr/0177-proof-work.md) | Accepted | Share a Z3 resource limit across borrow and arithmetic queries. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

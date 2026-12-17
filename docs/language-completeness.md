@@ -80,6 +80,7 @@ subset leaves the rest of a proposal open.
 | 0174 | [Directory listing](adr/0174-directory-listing.md) returns complete names in caller storage. The visitor runs after successful close. | Native, one managed directory per command. No recursion or continuation. |
 | 0175 | [File publication](adr/0175-file-publication.md) writes and syncs a fresh sibling, renames once and syncs the directory. | One managed local directory and one destination component. The launcher must control temporary names. |
 | 0176 | [WASI file input](adr/0176-wasi-input.md) checks one preopen, handles short reads and drops its descriptors. | WASI 0.2.12 only. One UTF-8 component. No checked close, writes or traversal. |
+| 0177 | [Proof work](adr/0177-proof-work.md) charges solver units across borrow and arithmetic checks. | No wall clock guarantee. Inconclusive checks still reject the program. |
 
 ### What changed after writing the WebSocket pair
 

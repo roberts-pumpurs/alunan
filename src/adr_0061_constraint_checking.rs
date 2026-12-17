@@ -6,7 +6,7 @@ use crate::{
     diagnostic::{Error, Result},
 };
 use la_arena::ArenaMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use z3::{
     Fixedpoint, FuncDecl, Params, SatResult, Sort,
     ast::{Ast, Bool, Int, forall_const},
@@ -392,14 +392,23 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
     }
 }
 
-pub const BUDGET: Duration = Duration::from_secs(5);
+pub const BUDGET: u32 = 16_000_000;
+
+// Z3 omits zero counters. The count belongs to the context, not the query.
+pub fn work(stats: z3::Statistics) -> u32 {
+    match stats.value("rlimit count") {
+        Some(z3::StatisticsValue::UInt(count)) => count,
+        None => 0,
+        _ => unreachable!("expected an integer Z3 resource counter"),
+    }
+}
 
 pub fn check(
     body: &Body,
     declaration: &Span,
     trace: Option<&str>,
     cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
-    remaining: Duration,
+    remaining: u32,
 ) -> Result<Vec<(usize, Span)>> {
     // A cached arithmetic proof says nothing about reachability of a
     // loop exit. Only event loops carrying owners need this extra query.
@@ -536,9 +545,8 @@ fn check_with_budget(
     body: &Body,
     declaration: &Span,
     trace: Option<&str>,
-    budget: Duration,
+    budget: u32,
 ) -> Result<Vec<bool>> {
-    let started = Instant::now();
     let fp = Fixedpoint::new();
     let mut params = Params::new();
     params.set_symbol("engine", "spacer");
@@ -954,21 +962,24 @@ fn check_with_budget(
             Exit::Diverge | Exit::Return(_) => {}
         }
     }
+    // All queries for this graph use one fresh context.
+    let remaining = || budget.saturating_sub(work(fp.get_statistics()));
     let mut query = |goal: &Bool, span: &Span, mode: &str| -> Result<SatResult> {
-        let remaining = budget.saturating_sub(started.elapsed()).as_millis();
-        // Z3 interprets a zero timeout as unlimited.
+        let remaining = remaining();
+        // Z3 interprets a zero resource limit as unlimited.
         if remaining == 0 {
             return Ok(SatResult::Unknown);
         }
-        params.set_u32("timeout", remaining.try_into().unwrap_or(u32::MAX));
+        params.set_u32("rlimit", remaining);
         fp.set_params(&params)
             .map_err(|e| Error::new(span.clone(), e.to_string()))?;
         let start = Instant::now();
         let result = fp.query(goal);
         if let Some(name) = trace {
             eprintln!(
-                "proof {name} bytes {span:?} {mode} {result:?} {:?}",
-                start.elapsed()
+                "proof {name} bytes {span:?} {mode} {result:?} {:?} work {}",
+                start.elapsed(),
+                work(fp.get_statistics())
             );
         }
         Ok(result)
@@ -1079,7 +1090,7 @@ fn check_with_budget(
             SatResult::Unsat => continue,
             SatResult::Sat => Error::new(span, message),
             SatResult::Unknown => {
-                let reason = if budget.saturating_sub(started.elapsed()).as_millis() == 0 {
+                let reason = if remaining() == 0 {
                     "function proof budget exhausted"
                 } else {
                     "solver returned unknown"
@@ -1197,16 +1208,11 @@ mod tests {
     }
 
     #[test]
-    fn loop_progress_timeout_does_not_report_a_proven_cycle() {
+    fn loop_progress_exhaustion_does_not_report_a_proven_cycle() {
         let source = include_str!("../tests/programs/loop-progress.alu");
         let graph = crate::compiler::lower_source(source).unwrap();
-        let err = check_with_budget(
-            &graph.functions[0].body,
-            &graph.signatures[0].span,
-            None,
-            Duration::ZERO,
-        )
-        .unwrap_err();
+        let err = check_with_budget(&graph.functions[0].body, &graph.signatures[0].span, None, 0)
+            .unwrap_err();
         assert_eq!(&source[err.span], "i < line.len()");
         assert!(err.message.contains("inconclusive safety check"));
         assert!(err.message.contains("loop progress"));
@@ -1216,16 +1222,23 @@ mod tests {
     fn exhausted_budget_identifies_the_unproved_operation() {
         let source = "fn sum() -> usize { 1 + 2 + 3 }";
         let program = crate::compiler::compile(source).unwrap();
-        let error = check_with_budget(
-            &program.bodies[0],
-            &program.signatures[0].span,
-            None,
-            Duration::ZERO,
-        )
-        .unwrap_err();
-        assert_eq!(&source[error.span], "1 + 2");
-        assert!(error.message.contains("inconclusive safety check"));
-        assert!(error.message.contains("function proof budget exhausted"));
-        assert!(error.message.contains("cannot prove the sum fits usize"));
+        for budget in [0, 1] {
+            let error = z3::with_z3_config(&z3::Config::new(), || {
+                check_with_budget(
+                    &program.bodies[0],
+                    &program.signatures[0].span,
+                    None,
+                    budget,
+                )
+            })
+            .unwrap_err();
+            assert_eq!(&source[error.span.clone()], "1 + 2");
+            assert!(error.message.contains("inconclusive safety check"));
+            assert!(
+                error.message.contains("function proof budget exhausted"),
+                "{error:?}"
+            );
+            assert!(error.message.contains("cannot prove the sum fits usize"));
+        }
     }
 }

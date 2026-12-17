@@ -115,9 +115,9 @@ The same graph passed on retry with earlier checks cached.
 
 Each uncached function now gets a fresh Z3 context. Earlier queries
 can no longer change the allocation of solver symbols for this graph.
-This costs one context setup per uncached function. It leaves the
-five-second budget and rejection of inconclusive results in place.
-Elapsed time still depends on host load.
+This costs one context setup per uncached function. The initial fix kept the
+five-second budget. [ADR 0177](0177-proof-work.md) replaces elapsed
+time with a solver work limit. Both reject inconclusive results.
 
 In a cold x86-64 Linux target check, the four copies of the IPv6 loop
 took 657 to 723 ms each. Search the trace for `ipv6` and

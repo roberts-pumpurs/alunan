@@ -6,7 +6,6 @@ use std::{
     hash::{Hash, Hasher},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 pub struct Cache(PathBuf);
@@ -28,11 +27,11 @@ impl Cache {
         ))
     }
 
-    pub fn arithmetic(&self, body: &Body, budget: Duration) -> Proof {
+    pub fn arithmetic(&self, body: &Body, budget: u32) -> Proof {
         self.proof(arithmetic_key(body, budget, env!("ALUNAN_CHECKER")))
     }
 
-    pub fn borrow(&self, inputs: impl Hash, budget: Duration) -> Proof {
+    pub fn borrow(&self, inputs: impl Hash, budget: u32) -> Proof {
         let mut hash = Digest::default();
         (
             "borrow",
@@ -81,7 +80,7 @@ impl Hasher for Digest {
 // are erased. Calls are unknown integers with an optional result bound in
 // Op::Call. No declaration index is used to retrieve a saved definition.
 // If a proof starts inspecting a callee, include that dependency here.
-fn arithmetic_key(body: &Body, budget: Duration, checker: &str) -> blake3::Hash {
+fn arithmetic_key(body: &Body, budget: u32, checker: &str) -> blake3::Hash {
     let mut hash = Digest::default();
     (
         "arithmetic",
@@ -257,7 +256,7 @@ mod tests {
     fn disk_cache_separates_checker_versions_and_limits() {
         let p = crate::compiler::compile("fn sum() -> usize { 1 + 1 }").unwrap();
         let body = &p.bodies[0];
-        let key = |seconds, version| arithmetic_key(body, Duration::from_secs(seconds), version);
+        let key = |units, version| arithmetic_key(body, units, version);
         assert_ne!(key(5, "old"), key(5, "new"));
         assert_ne!(key(5, "old"), key(1, "old"));
     }

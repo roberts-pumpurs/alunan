@@ -42,7 +42,7 @@ fn websocket_package_proves_decimal_ports_with_and_without_cached_binaries() {
         let out = Command::new(env!("CARGO_BIN_EXE_alunan"))
             .current_dir("examples/websocket")
             .env("HOME", home.path())
-            .args(["check", "--locked"])
+            .args(["check", "--locked", "--trace"])
             .args(args)
             .output()
             .unwrap();
@@ -51,9 +51,26 @@ fn websocket_package_proves_decimal_ports_with_and_without_cached_binaries() {
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
+        String::from_utf8(out.stderr).unwrap()
     };
-    check(&[]);
-    check(&["--bin", "named"]);
+    let cold = check(&[]);
+    for suffix in ["_ipv6 ", "_decimal "] {
+        let work: Vec<_> = cold
+            .lines()
+            .filter(|line| line.starts_with("proof ") && line.contains(suffix))
+            .map(|line| line.split_once(" work ").unwrap().1.parse::<u32>().unwrap())
+            .collect();
+        assert_eq!(work.len(), 4, "{suffix}: {work:?}");
+        assert!(
+            work[0] > 0 && work.iter().all(|n| *n == work[0]),
+            "{work:?}"
+        );
+    }
+    let warm = check(&["--bin", "named"]);
+    assert!(
+        warm.lines()
+            .any(|line| line.starts_with("reuse arithmetic(") && line.contains("_ipv6)"))
+    );
 }
 
 #[test]

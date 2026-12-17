@@ -6,14 +6,11 @@ use crate::{
     data::*,
     diagnostic::{Error, Result},
 };
-use std::{
-    collections::BTreeMap,
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, time::Instant};
 use z3::{Params, SatResult, Solver, ast::Int};
 
 pub struct Proofs<'a> {
-    pub remaining: Duration,
+    pub remaining: u32,
     pub trace: bool,
     pub signature: &'a Signature,
     pub cache: Option<&'a crate::adr_0038_cache_lifetime::Cache>,
@@ -326,18 +323,20 @@ impl Proofs<'_> {
                 .message
                 .push_str(", cannot prove the byte ranges are disjoint");
         }
-        let ms = self.remaining.saturating_sub(start.elapsed()).as_millis();
-        let result = if ms == 0 {
+        // Borrow queries share the thread context with earlier functions.
+        let before = crate::constraints::work(solver.get_statistics());
+        let result = if self.remaining == 0 {
             SatResult::Unknown
         } else {
             let mut params = Params::new();
-            params.set_u32("timeout", ms.try_into().unwrap_or(u32::MAX));
+            params.set_u32("rlimit", self.remaining);
             solver
                 .set_params(&params)
                 .map_err(|e| Error::new(error.span.clone(), e.to_string()))?;
             solver.check()
         };
-        self.remaining = self.remaining.saturating_sub(start.elapsed());
+        let after = crate::constraints::work(solver.get_statistics());
+        self.remaining = self.remaining.saturating_sub(after.wrapping_sub(before));
         if self.trace {
             eprintln!(
                 "borrow proof {} bytes {:?} {result:?} {:?}",
@@ -466,27 +465,30 @@ mod tests {
     }
 
     #[test]
-    fn a_budget_exhausted_before_the_query_cannot_authorize_a_write() {
+    fn exhausting_the_budget_cannot_authorize_a_write() {
         let program = compile(SAFE).unwrap();
-        let mut proofs = Proofs {
-            signature: &program.signatures[0],
-            cache: None,
-            remaining: Duration::ZERO,
-            trace: false,
-        };
-        let error = crate::adr_0060_loan_analysis::check(
-            &program.bodies[0],
-            &mut proofs,
-            &program.signatures,
-            &[],
-            &program.aliases,
-        )
-        .unwrap_err();
-        assert_eq!(&SAFE[error.span.clone()], "left[0]");
-        assert!(
-            error.message.contains("inconclusive safety check"),
-            "{error:?}"
-        );
+        for remaining in [0, 1] {
+            let mut proofs = Proofs {
+                signature: &program.signatures[0],
+                cache: None,
+                remaining,
+                trace: false,
+            };
+            let error = crate::adr_0060_loan_analysis::check(
+                &program.bodies[0],
+                &mut proofs,
+                &program.signatures,
+                &[],
+                &program.aliases,
+            )
+            .unwrap_err();
+            assert_eq!(&SAFE[error.span.clone()], "left[0]");
+            assert!(
+                error.message.contains("inconclusive safety check"),
+                "{error:?}"
+            );
+            assert_eq!(proofs.remaining, 0);
+        }
     }
 }
 
