@@ -276,12 +276,18 @@ driver and interrupt APIs to the rules they depend on.
 | [0227. Bind a payload with let-else when failure leaves the block](adr/0227-let-else.md) | Proposed | Bind a successful payload after a failure path that cannot fall through. Account for every owner. |
 | [0228. Shorten same-name fields and allow trailing commas in signatures and calls](adr/0228-syntax-conveniences.md) | Proposed | Shorten same-name initializers while preserving explicit moves. Allow trailing commas in parameters and calls. |
 | [0229. Run built-in and project lints on checked Alunan source](adr/0229-extensible-lints.md) | Proposed | Run advisory built-ins and pinned project rules separately from required checks. Give extensions only versioned facts. |
+| [0231. Warn when a copied operand hides a mistake](adr/0231-default-lints.md) | Proposed | Report self-comparisons, self-assignments and adjacent writes to one byte. Label both sites and leave the repair to the author. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
 for current coverage.
 
 ## Language research
+
+How can a broken cursor update pass its own check? The
+[Clippy and Dylint research](research/clippy-and-dylint.md) reproduces
+a faulty check that conceals a bad assignment. It traces how Rust
+lints locate both operands.
 
 Can grep reuse the pattern while a match still borrows the input buffer?
 The [Rust experiment](research/borrowing.md) tests four edits and measures

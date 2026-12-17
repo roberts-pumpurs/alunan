@@ -2,6 +2,8 @@
 
 Status: Proposed
 
+Primary scope: [Compiler and tooling](README.md#compiler-and-tooling).
+
 ## Question
 
 Does the WebSocket server overwrite the frame length before sending it?
@@ -19,14 +21,16 @@ but cannot tell which ones execute together.
 ## Decision
 
 Add three default warnings to the `alunan lint` command proposed in
-ADR 0229. Keep its `alunan/redundant_discard` warning and opt-in
-`alunan/discarded_result`. The [research and mutation results](../research/clippy-and-dylint.md)
-show why a checked program can return success after two copy errors.
+[ADR 0229](0229-extensible-lints.md). Keep `alunan/redundant_discard`
+at `warn` and `alunan/discarded_result` at `off`. The
+[research and mutation results](../research/clippy-and-dylint.md) show
+why a checked program can return success after two copy errors.
 
 1. Ship `alunan/self_comparison` and `alunan/self_assignment` together.
-   For a built-in comparison of two bare names for the same integer or
-   Boolean binding, label both reads. Say that `end != end` is always
-   false and ask which bound was intended. For plain `end = end;` on a
+   For a built-in comparison of two bare names for the same integer
+   binding, label both reads. Include Boolean equality and inequality.
+   Say that `end != end` is always false and ask which bound was
+   intended. For plain `end = end;` on a
    mutable integer or Boolean local, label the source and destination.
    Say that `end` keeps its old value. Skip calls, fields, indices,
    floats and compound assignments.

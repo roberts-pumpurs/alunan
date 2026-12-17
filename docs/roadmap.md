@@ -138,7 +138,7 @@ the remaining P2 extensions.
 
 ## Language and tooling proposals
 
-These six proposals await design review. The examples describe future
+These seven proposals await design review. The examples describe future
 syntax and commands. The order below lets each change use checks that
 already exist or that an earlier step introduces. The lint work can run
 independently. Keep mandatory checks in `check`, `build` and `run`.
@@ -151,3 +151,4 @@ independently. Keep mandatory checks in `check`, `build` and `run`.
 | [Let-else](adr/0227-let-else.md) | Bind `Ok(name)` or `Some(name)` once. Reject failure paths that reach the next statement or abandon a resource. | Compare cleanup order with the equivalent consuming match, including an early return and loop exit. |
 | [Iterators](adr/0224-iterators.md) | Stop a byte cursor at zero, then resume at the next byte. Reject a cursor that returns an item forever without progress. | Test bounded adapters, then fallible reads. Lending a view must prevent a new step until the last use. |
 | [Extensible lints](adr/0229-extensible-lints.md) | Run advisory built-ins only on checked code. An exception must identify one finding and give a reason. | Execute the pinned WebAssembly example over compiler facts. Reject a stale pin, forbidden import or exhausted budget without reporting a clean run. |
+| [Default lints](adr/0231-default-lints.md) | In the [header example](research/clippy-and-dylint.md#a-passing-program-can-hide-two-mistakes), require separate warnings for `end = end` and `end != end` even when the program exits 0. Repair one and require the other to remain. | Warn on adjacent literal stores to one byte. Keep separate branches quiet. A bad index must fail the compiler check before linting. |

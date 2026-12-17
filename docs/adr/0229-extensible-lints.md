@@ -55,6 +55,10 @@ uses only built-ins and ignores nearby projects.
 
 ### Built-ins and exceptions
 
+[ADR 0231](0231-default-lints.md) proposes default warnings for
+copy errors. These rules use compiler facts that the extension
+interface does not expose.
+
 Start with `alunan/redundant_discard` at `warn`. In a terminated statement
 such as `discard log();` where `log` returns `Unit`, suggest removing
 `discard`. Keep the call and every effect. Offer that edit only for a

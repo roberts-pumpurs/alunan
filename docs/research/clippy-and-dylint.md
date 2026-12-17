@@ -2,18 +2,13 @@
 
 17 December 2026
 
-Ship three warnings for likely copy errors alongside ADR 0229's
+Ship three warnings for likely copy errors alongside [ADR 0229](../adr/0229-extensible-lints.md)'s
 `alunan/redundant_discard`. Start with a comparison against the same
 binding and an assignment back to itself. Then catch consecutive writes
 to the same byte. All three can point to the two places an agent should
 compare. None can recover the intended operand or index.
 
 [Proposed ADR 0231](../adr/0231-default-lints.md) gives the defaults.
-I used the following revision of the separate lint proposal.
-
-```sh
-git show c3fe169a2993d4c2f38a52e151c5a844bf7ff024:docs/adr/0229-extensible-lints.md
-```
 
 ## A passing program can hide two mistakes
 
@@ -37,11 +32,10 @@ fn main(argv: &[Bytes]) -> Int {
 }
 ```
 
-I ran `alunan check header.alu` and, on success, `alunan run header.alu -- example`
-on two local debug builds. Both gave the results below. Their SHA-256
-prefixes were `eb12bd874a56` and `1e98fc8ff481`. I read the Alunan
-source at `920ed6e`. Each row starts with the program above. The last
-column predicts the proposed warnings. No lint command ran.
+Run `alunan check header.alu` and, on success, `alunan run header.alu -- example`.
+Three debug builds agreed on all seven cases, including the combined
+compiler at `f1e7893`. Each row starts with the original program.
+The last column predicts the proposed warnings. No lint command ran.
 
 | Change | Check | Program exit | Expected `alunan/` IDs |
 | --- | --- | --- | --- |
@@ -57,6 +51,14 @@ The combined mutation matters most. An agent can break the cursor update
 and then make the failure disappear by comparing the wrong operands.
 Keep the two warnings independent. A test that checks only exit status
 misses that pair.
+
+Two variants also exited 3 at `f1e7893`. One read `head[0]` into
+`head[1]`. The other wrote to `head[0]` in opposite branches.
+Neither overwrote an unread byte. The same exit status can have a
+different cause, so the warning needs both write sites. Adding
+`end = end;` after the invalid index still produced the bounds error.
+A line comment between `discard` and `log();` compiled and exited 0.
+Removing everything before the call would lose that comment.
 
 ## How Clippy decides what to report
 
@@ -147,6 +149,33 @@ showed that `q < 0.0 || q > 1.0` is false for NaN while negated range
 membership is true. Clippy now [skips that float case](https://github.com/rust-lang/rust-clippy/blob/56931712712139c28551fa8737ee38ffc35f4557/clippy_lints/src/ranges.rs#L259-L265)
 and [tests both polarities](https://github.com/rust-lang/rust-clippy/blob/56931712712139c28551fa8737ee38ffc35f4557/tests/ui/range_contains.rs#L99-L115).
 Exclude floats from Alunan's first comparison rule.
+
+### Reproduce the two diagnostics in Rust
+
+Save this as `cursor.rs`.
+
+```rust
+pub fn wrong(mut end: usize) -> bool {
+    end = end;
+    end != end
+}
+
+pub fn next(it: &mut impl Iterator<Item = u8>) -> bool {
+    it.next() != it.next()
+}
+```
+
+Run `clippy-driver --crate-type=lib --emit=metadata --error-format=json cursor.rs`.
+The installed Clippy 0.1.99 with rustc 1.99.1 reported
+`clippy::self_assignment` on line 2 and `clippy::eq_op` on line 3.
+Both were errors. Neither suggested a replacement. Rust also issued a
+`dead_code` warning on the assignment. The two calls to `next` drew
+no finding. Each can advance the iterator.
+
+Changing the assignment to `end = 2;` removed only the first Clippy
+error. Changing the comparison to `end != 0` removed only the second.
+Making both edits produced exit 0. This run used the installed release.
+The source walkthrough above covers the December nightly.
 
 ## What Dylint runs
 
@@ -338,10 +367,25 @@ default rule offers replacement text.
 | Already proposed, `redundant_discard` | Label `discard` on a terminated explicit discard of `Unit`. For `discard log();` show `log();` if deleting the keyword and horizontal space leaves a valid direct call. With a comment in the gap give no edit. | A bare call, a tail expression or `discard Writer.send(data)?;` when the success value is `usize`. |
 | Off, `discarded_result` | Label an explicit discard whose checked value is still a `Result`. In a compatible function, `discard Writer.send(data)?;` propagates failure and can skip the next send. Offer handling advice only. | A matched result or a propagated send whose remaining type is `usize`. |
 
-The [WebSocket command](../../examples/websocket/src/bin/command/mod.alu)
-returns the original failure status even if printing it fails. A project
-can require a reason for that loss. A default warning would also flag
-intentional best-effort writes. Keep the choice local to that project.
+### How often would a discard rule fire?
+
+```sh
+git grep -n -w discard f1e7893 -- 'examples/*.alu' 'src/*.alu'
+```
+
+The search finds 13 statements. Five call `Stderr.line(message)` inside
+`fail`. In the [WebSocket command](../../examples/websocket/src/bin/command/mod.alu),
+the caller gets the original failure status even if printing it fails.
+[Stream](../../examples/stream.alu), [grep](../../examples/grep.alu),
+[capture](../../examples/capture.alu) and [line](../../examples/line.alu)
+return 2 in that case. A blanket warning for discarded results would
+flag all five. A team that needs a reason at each site can enable the
+[diagnostic rule](../adr/0229-extensible-lints.md#write-a-rule).
+
+Text search alone overcounts discarded results. The
+[file reader](../../src/library/readFile.alu) propagates the error from
+`checkedAdd` with `?` and discards the successful sum. The lint needs
+the type after propagation.
 
 ### Tests that distinguish the rules
 
