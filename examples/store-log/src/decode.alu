@@ -14,18 +14,18 @@ pub struct Transaction {
     bodyEnd: usize,
 }
 
-fn readShort(data: { b: Bytes | b.len() == 2 }) -> usize {
-    bitOr(shiftLeft(widenUsize(data[0]), 8), widenUsize(data[1]))
+fn readShort(data: { b: Bytes | b.len() == 2 }) -> { n: usize | n <= 65535 } {
+    256 * widenUsize(data[0]) + widenUsize(data[1])
 }
 
 pub fn nextOperation(data: Bytes, tx: &mut Transaction) -> Result<Operation, Stop> {
+    if tx.cursor == tx.bodyEnd { return Err(Stop.End); }
     let op = operation(data, tx.cursor, tx.bodyEnd)?;
     tx.cursor = op.valueEnd;
     Ok(move op)
 }
 
 fn operation(data: Bytes, at: usize, end: usize) -> Result<Operation, Stop> {
-    if at == end { return Err(Stop.End); }
     if end > data.len() || at > end || end - at < 5 { return Err(Stop.Corrupt); }
     let tag = data[at];
     let keyLen = readShort(&data[at + 1..at + 3]);
@@ -39,7 +39,7 @@ fn operation(data: Bytes, at: usize, end: usize) -> Result<Operation, Stop> {
     if valueLen > end - keyEnd { return Err(Stop.Corrupt); }
     let valueEnd = keyEnd + valueLen;
     Ok(Operation {
-            kind: kind, keyStart: keyStart, keyEnd: keyEnd, valueStart: keyEnd, valueEnd: valueEnd,
+            kind, keyStart, keyEnd, valueStart: keyEnd, valueEnd,
         })
 }
 
@@ -58,7 +58,7 @@ fn frameSize(frame: Bytes) -> Result<{ n: usize | 17 <= n && n <= frame.len() },
     if bitXor(frame[3], frame[5]) != 0xffu8 { return Err(Stop.Corrupt); }
     if frame.len() < 7 { return Err(Stop.Incomplete); }
     if bitXor(frame[4], frame[6]) != 0xffu8 { return Err(Stop.Corrupt); }
-    let Ok(size) = checkedAdd(length, 12) else { return Err(Stop.Corrupt); };
+    let size = length + 12;
     if size > frame.len() { return Err(Stop.Incomplete); }
     Ok(size)
 }
@@ -80,7 +80,7 @@ pub fn readTransaction(data: Bytes, at: usize) -> Result<Transaction, Stop> {
         if op.valueEnd <= cursor { return Err(Stop.Corrupt); }
         cursor = op.valueEnd;
     }
-    Ok(Transaction { next: next, cursor: start, bodyEnd: bodyEnd })
+    Ok(Transaction { next, cursor: start, bodyEnd })
 }
 
 pub fn recover(data: Bytes) -> Recovery {
@@ -88,13 +88,13 @@ pub fn recover(data: Bytes) -> Recovery {
     while end < data.len() {
         match readTransaction(data, end) {
             Ok(tx) => {
-                if tx.next <= end { return Recovery { end: end, stop: Stop.Corrupt }; }
+                if tx.next <= end { return Recovery { end, stop: Stop.Corrupt }; }
                 end = tx.next;
             },
-            Err(Stop.Incomplete) => { return Recovery { end: end, stop: Stop.Incomplete }; },
-            Err(Stop.Corrupt) => { return Recovery { end: end, stop: Stop.Corrupt }; },
+            Err(Stop.Incomplete) => { return Recovery { end, stop: Stop.Incomplete }; },
+            Err(Stop.Corrupt) => { return Recovery { end, stop: Stop.Corrupt }; },
             Err(Stop.End) => { break; },
         };
     }
-    Recovery { end: end, stop: Stop.End }
+    Recovery { end, stop: Stop.End }
 }
