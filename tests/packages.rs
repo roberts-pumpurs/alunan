@@ -5776,3 +5776,6 @@ mod vendored;
 
 #[path = "packages/tree.rs"]
 mod tree;
+
+#[path = "packages/editor.rs"]
+mod editor;
