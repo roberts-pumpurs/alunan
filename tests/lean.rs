@@ -169,3 +169,37 @@ fn an_assumed_reply_cannot_replace_mutations_by_a_helper_or_handler() {
         );
     }
 }
+
+#[test]
+fn installed_read_contract_changes_the_graph_and_rejects_an_overcount() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("reads.alu");
+    let source = include_str!("../verification/reads.alu");
+    let bound = "{ n: usize | n <= into.len() }";
+    let key = |source: &str| {
+        fs::write(&file, source).unwrap();
+        export(&file, "installed")
+            .unwrap()
+            .lines()
+            .find(|line| line.starts_with("-- graph "))
+            .unwrap()
+            .to_owned()
+    };
+    let checked = key(source);
+    assert_ne!(checked, key(&source.replace(bound, "usize")));
+    assert_eq!(checked, key(&source.replace("into", "dest")));
+
+    fs::write(&file, source.replace("Ok(1)", "Ok(3)")).unwrap();
+    let error = export(&file, "installed").unwrap_err();
+    assert!(
+        error.contains("cannot prove the read count fits the destination"),
+        "{error}"
+    );
+
+    fs::write(&file, source.replace(bound, "{ n: usize | n <= 1 }")).unwrap();
+    let error = export(&file, "installed").unwrap_err();
+    assert!(
+        error.contains("Lean export") && error.contains("result bound"),
+        "{error}"
+    );
+}

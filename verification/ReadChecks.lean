@@ -16,6 +16,21 @@ theorem observed (short : Bool) :
     (run short).map Prod.snd = some (.returned (.scalar .u8 81) (events short)) := by
   cases short <;> decide +kernel
 
+theorem acceptsCount (bytes : List Nat) (first past n : Nat)
+    (size : first + bytes.length = past) :
+    readReplyFits bytes (.ok (.scalar .usize n)) = true ↔ n ≤ past - first := by
+  simp only [readReplyFits, decide_eq_true_eq]
+  omega
+
+theorem countFits (short : Bool) (value : Value) (origin : Site) (bytes : List Nat) (n : Nat)
+    (success : (run short).map Prod.snd = some (.returned value
+      [.request origin [.bytes bytes], .reply origin (.ok (.scalar .usize n))])) :
+    n ≤ bytes.length := by
+  rw [observed] at success
+  cases short <;> simp [events] at success
+  obtain ⟨_, ⟨_, rfl⟩, _, rfl⟩ := success
+  decide
+
 -- Check the caller immediately after the reply, before any subsequent store.
 private def parents (short : Bool) :=
   ((run short).map Prod.fst).getD [] |>.filterMap fun edge =>

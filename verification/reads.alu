@@ -1,11 +1,13 @@
 use std::io::ReadError;
 
 effect Input {
-    fn read(into: &mut [u8]) -> Result<usize, ReadError>;
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError>;
 }
 
 handler Source implements Input {
-    fn read(into: &mut [u8]) -> Result<usize, ReadError> {
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError> {
         if into.len() == 0 { return Ok(0); }
         into[0] = 81u8;
         if into.len() == 1 { return Err(ReadError.Cancelled); }

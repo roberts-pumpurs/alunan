@@ -267,10 +267,24 @@ fn main() -> Int {
     driver.write_text(source + checks)
     compare_driver(driver, work)
     machine = export("installed", "--machine", LIB / "reads.alu")
-    assert machine.startswith(export("installed", LIB / "reads.alu"))
+    graph = export("installed", LIB / "reads.alu")
+    assert machine.startswith(graph)
     assert identity(machine, "graph") == identity(export("installed", driver), "graph")
     compile_graph(machine, "MachineRoot", work)
-    audit(work, "ReadChecks", "ReadChecks.observed", "ReadChecks.restored")
+    audit(work, "ReadChecks", "ReadChecks.acceptsCount", "ReadChecks.countFits",
+          "ReadChecks.observed", "ReadChecks.restored")
+
+    # Three fits the owner but exceeds the two-byte loan. Corrupt only the returned count.
+    count = "⟨13, .constant 1⟩"
+    assert graph.count(count) == 1
+    overcount = graph.replace(count, "⟨13, .constant 3⟩")
+    check = work / "Overcount.lean"
+    check.write_text(overcount + """
+private def request : Event :=
+  .request ⟨1, 2, 3, "Input.read".toUTF8.data.toList.map UInt8.toNat, 2⟩ [.bytes [7, 7]]
+example : Subject.program.run 64 [.scalar .bool 0] = some (.stuck [request]) := by decide +kernel
+""")
+    execute("lean", check, cwd=work)
 
     # A second store leaves both return values and both event histories intact.
     driver.write_text(source.replace("Ok(1)", "into[1] = 99u8; Ok(1)") + checks)
@@ -442,7 +456,8 @@ def main(work):
     results(work)
     report(work)
     print("Lean, interpreter and native code agree on 69 cases. "
-          "The wasm32 width check passed. Lean rejected nine mutations and stopped four invalid accesses.")
+          "The wasm32 width check passed. Lean rejected nine mutations, stopped four invalid accesses "
+          "and blocked an oversized read reply.")
 
 
 if __name__ == "__main__":

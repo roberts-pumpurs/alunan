@@ -79,9 +79,13 @@ structure Assumption where
   result : Ty
   deriving DecidableEq
 
+inductive ReplyContract where
+  | plain
+  | readCount
+
 inductive Target where
   | body (index : Nat)
-  | handler (operation : List Nat) (index : Nat)
+  | handler (operation : List Nat) (index : Nat) (contract : ReplyContract := .plain)
   | assumed (index : Nat)
 
 inductive Pattern where
@@ -149,7 +153,11 @@ structure Program where
 def Program.lookup (p : Program) (i : Nat) := (p.root :: p.helpers)[i]?
 
 def Target.signature (p : Program) : Target → Option (List Ty × Ty)
-  | .body i | .handler _ i => (p.lookup i).map fun d => (d.params, d.result)
+  | .body i | .handler _ i .plain => (p.lookup i).map fun d => (d.params, d.result)
+  | .handler _ i .readCount => do
+    let d ← p.lookup i
+    guard (d.params == [.array] && d.result == .result .usize .read)
+    return (d.params, d.result)
   | .assumed i => p.assumptions[i]?.map fun a => (a.params, a.result)
 
 -- Each pair identifies a parameter in the child and its slot in the caller.
@@ -431,6 +439,11 @@ private def Frame.restore (f : Frame) (slot : Nat) (bytes : List Nat) : Option F
     return f.store owner (.bytes (restoreRange parent bytes a b))
   | _ => none
 
+def readReplyFits (bytes : List Nat) : Value → Bool
+  | .ok (.scalar .usize n) => n ≤ bytes.length
+  | .error (.read _) => true
+  | _ => false
+
 -- The saved offset is immediately after the call. Recover the exact
 -- parameter mapping from that instruction on every return path.
 private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
@@ -442,12 +455,13 @@ private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
   let call ← block.code[c.frame.offset - 1]?
   let .call target args := call.op | none
   let child ← match target with
-    | .body i | .handler _ i => some i
+    | .body i | .handler _ i _ => some i
     | .assumed _ => none
   guard (child == m.active.function)
   let mut frame := c.frame
   for (param, slot) in loans d.params args do
     let .bytes xs ← m.active.read param | none
+    if let .handler _ _ .readCount := target then guard (readReplyFits xs v)
     frame ← frame.restore slot xs
   return leave ({c with frame} :: rest) v
 
@@ -472,10 +486,10 @@ private def advance (p : Program) (m : Machine) : Option Transition := do
         let a ← p.assumptions[k]?
         let v ← m.answers[k]?
         return .resume (next.store i.dest v) m.callers (some (.assumed a.boundary args v))
-      | .body k | .handler _ k =>
+      | .body k | .handler _ k _ =>
         let child ← p.lookup k
         let site : Option Site := match target with
-          | .handler name _ => some ⟨f.function, f.block, f.offset, name, k⟩
+          | .handler name _ _ => some ⟨f.function, f.block, f.offset, name, k⟩
           | _ => none
         let saved ← suspend next child.params operands
         return .resume (child.start k args) (⟨saved, i.dest, site⟩ :: m.callers)
