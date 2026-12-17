@@ -16,7 +16,7 @@ rg -n 'cover|replay_tcp|emit_replays' src/adr_0110_verification/finite
 The [witness](../../examples/websocket/model/FragmentCases.lean)
 starts with text. Replacing `message.opcode()` with `Opcode.Text` in
 [Echo.deliver](../../examples/websocket/src/bin/server.alu) passed
-all 42 runs of that witness. The model still established its safety
+all 45 runs of that witness. The model still established its safety
 property. It distinguishes text and binary even if the server ignores
 the distinction.
 
@@ -77,11 +77,14 @@ exercises the following paths after the first fragment.
 
 | Remaining actions | Runs per type |
 | --- | ---: |
-| Continue, Finish | 39 |
-| Ping, Continue, Finish | 42 |
-| Ping, Ping, Finish | 39 |
+| Continue, Finish | 42 |
+| Ping, Continue, Finish | 45 |
+| Ping, Ping, Finish | 42 |
 
-The [native comparison](../../tests/stream_replay.py) checks all 240
+These counts include an [upgrade timeout](0151-tcp-read-deadlines.md)
+on each path under each of the three schedules.
+
+The [native comparison](../../tests/stream_replay.py) checks all 258
 replies through EOF. The always-text mutation fails 54 runs. On the
 shortest binary path, step 3 expects byte `0x82` and gets `0x81`.
 Earlier interruptions can end a run before the server sends the echo.

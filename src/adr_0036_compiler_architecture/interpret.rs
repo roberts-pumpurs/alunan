@@ -1244,9 +1244,11 @@ impl Program {
                                                 &body.sites[instr.site],
                                             )?
                                         } else {
-                                            self.services[index].request(args, &scope, stack)
+                                            Value::plain(
+                                                self.services[index].request(args, &scope, stack),
+                                            )
                                         };
-                                        stack[scope.slot(instr.dest)] = Value::plain(result);
+                                        stack[scope.slot(instr.dest)] = result;
                                         continue;
                                     }
                                 }

@@ -107,20 +107,26 @@ static int64_t milliseconds_after(int64_t delay) {
   }
   return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 + delay;
 }
+// A zero timestamp means no deadline. The upper bound lets a thread
+// observe a stop request even when another thread received the signal.
+static int poll_delay(int64_t until) {
+  if (!until)
+    return 100;
+  int64_t now = milliseconds_after(0);
+  if (now < 0)
+    return -1;
+  if (now >= until) {
+    errno = ETIMEDOUT;
+    return 0;
+  }
+  return until - now < 100 ? (int)(until - now) : 100;
+}
 static int can_retry(int64_t until) {
   if (atomic_load(&stopping)) {
     errno = ECANCELED;
     return 0;
   }
-  if (!until)
-    return 1;
-  int64_t now = milliseconds_after(0);
-  if (now < 0)
-    return 0;
-  if (now < until)
-    return 1;
-  errno = ETIMEDOUT;
-  return 0;
+  return poll_delay(until) > 0;
 }
 static uint16_t parse_port(const char *text) {
   unsigned port = 0;
@@ -274,9 +280,14 @@ static int listen_at(const char *text) {
 static int wait_ready(int fd, short events, int64_t until) {
   struct pollfd p = {fd, events, 0};
   for (;;) {
-    if (!can_retry(until))
+    if (atomic_load(&stopping)) {
+      errno = ECANCELED;
       return 0;
-    int rc = poll(&p, 1, 100);
+    }
+    int delay = poll_delay(until);
+    if (delay <= 0)
+      return 0;
+    int rc = poll(&p, 1, delay);
     if (rc > 0)
       return can_retry(until);
     if (rc < 0 && errno != EINTR)
@@ -554,21 +565,25 @@ static intptr_t serve_connections(void *ctx, Visit visit) {
   while (!atomic_load(&stopping) || count) {
     struct pollfd fds[MAX_STREAMS + 1];
     Task *free_slot = NULL;
-    int timeout = 100;
+    _Bool runnable = 0;
+    int64_t nearest = 0;
     for (unsigned i = 0; i < MAX_STREAMS; i++) {
       Task *s = &tasks[i];
       if (s->incoming.fd < 0)
         free_slot = s;
       else if (!s->wait)
-        timeout = 0;
+        runnable = 1;
+      else if (s->until && (!nearest || s->until < nearest))
+        nearest = s->until;
       int fd = s->incoming.fd >= 0 && s->wait ? s->wait_fd : -1;
       fds[i] = (struct pollfd){fd, s->wait, 0};
     }
     fds[MAX_STREAMS] = (struct pollfd){free_slot ? listener : -1, POLLIN, 0};
     // EINTR gives no readiness information. Still run tasks that yielded
     // their budget and check expired deadlines before polling again.
-    int ready = atomic_load(&stopping) ? 0 : poll(fds, MAX_STREAMS + 1, timeout);
-    if (ready < 0 && errno != EINTR) {
+    int timeout = runnable ? 0 : poll_delay(nearest);
+    int ready = timeout < 0 || atomic_load(&stopping) ? 0 : poll(fds, MAX_STREAMS + 1, timeout);
+    if (timeout < 0 || (ready < 0 && errno != EINTR)) {
       status = 2;
       atomic_store(&stopping, 1);
     }
@@ -639,7 +654,7 @@ static Result NetReceive_wait(void *ctx, const TcpStream *stream) {
   }
   return (Result){0};
 }
-static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
+static Result receive_bytes(const TcpStream *stream, Array dest, const int64_t *limit) {
   if (!dest.len)
     return (Result){0};
   Stream *s = resolve_stream(stream);
@@ -647,15 +662,29 @@ static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
     return (Result){.error = READ_ERROR, .value = IO_BINDING};
   if (s->fd < 0)
     return (Result){.error = READ_ERROR, .value = EBADF};
+  if (limit && s->received != s->buffered) {
+    if (atomic_load(&stopping))
+      return (Result){.error = READ_ERROR, .value = ECANCELED};
+    int64_t now = milliseconds_after(0);
+    if (now < 0 || now >= *limit)
+      return (Result){.error = READ_ERROR, .value = now < 0 ? errno : ETIMEDOUT};
+  }
   if (s->received == s->buffered) {
+    int64_t until = s->deadline;
+    if (limit && *limit < until)
+      until = *limit;
     for (;;) {
       fair_turn();
       if (atomic_load(&stopping))
         return (Result){.error = READ_ERROR, .value = ECANCELED};
       // Establish the next deadline before recv can consume any input.
-      int64_t deadline = milliseconds_after(30000);
-      if (deadline < 0)
+      int64_t now = milliseconds_after(0);
+      if (now < 0)
         return (Result){.error = READ_ERROR, .value = errno};
+      if (limit && now >= *limit)
+        return (Result){.error = READ_ERROR, .value = ETIMEDOUT};
+      if (now > INT64_MAX - 30000)
+        return (Result){.error = READ_ERROR, .value = EOVERFLOW};
       ssize_t n = recv(s->fd, s->bytes, sizeof s->bytes, 0);
       if (n >= 0) {
         if ((size_t)n > sizeof s->bytes) {
@@ -664,11 +693,11 @@ static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
         }
         s->received = 0;
         s->buffered = (size_t)n;
-        s->deadline = deadline;
+        s->deadline = now + 30000;
         break;
       }
-      if (errno == EINTR ? can_retry(s->deadline)
-                         : errno == EAGAIN && socket_ready(s->fd, POLLIN, s->deadline))
+      if (errno == EINTR ? can_retry(until)
+                         : errno == EAGAIN && socket_ready(s->fd, POLLIN, until))
         continue;
       return (Result){.error = READ_ERROR, .value = errno};
     }
@@ -681,6 +710,27 @@ static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
   s->received += n;
   return (Result){.value = n};
 }
+static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
+  return receive_bytes(stream, dest, NULL);
+}
+#ifdef ReadDeadlineResult
+static ReadDeadlineResult NetReceive_deadline(void *ctx, const TcpStream *stream,
+                                             uint32_t milliseconds) {
+  if (resolve_stream(stream)->invalid)
+    return (ReadDeadlineResult){.error = READ_ERROR, .value = IO_BINDING};
+  if (atomic_load(&stopping))
+    return (ReadDeadlineResult){.error = READ_ERROR, .value = ECANCELED};
+  int64_t until = milliseconds_after(milliseconds);
+  if (until < 0)
+    return (ReadDeadlineResult){.error = READ_ERROR, .value = errno};
+  return (ReadDeadlineResult){.record = {(uint64_t)until}};
+}
+static Result NetReceive_readBefore(void *ctx, const TcpStream *stream,
+                                    const ReadDeadline *deadline, Array dest) {
+  int64_t until = (int64_t)deadline->f0;
+  return receive_bytes(stream, dest, &until);
+}
+#endif
 static Result NetSend_write(void *ctx, const TcpStream *stream, Bytes bytes) {
   if (!bytes.len)
     return (Result){0};

@@ -75,12 +75,13 @@ and charges the requested write length against its work budget.
 
 ### Evidence
 
-The [tests](../../tests/finite.py) check these 13 alternatives plus
+The [tests](../../tests/finite.py) check these 14 alternatives plus
 the ordinary exchange for each of three transfer schedules.
 
 | Phase | Interruption and confirmed bytes | Expected effect |
 | --- | --- | --- |
 | Upgrade | Cancel read after 5 or EOF after 8 | No HTTP reply |
+| Upgrade | Read timeout after 21 | No HTTP reply |
 | Upgrade | Write timeout after 12 | Only the HTTP prefix |
 | Start text | Cancel read after 1 | Close with 1001 |
 | Ping | Cancel write after 1 | Only the first pong header byte |

@@ -106,6 +106,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
         "std::net",
         &[
             "TcpStream",
+            "ReadDeadline",
             "serve",
             "withConnection",
             "withResolvedConnection",

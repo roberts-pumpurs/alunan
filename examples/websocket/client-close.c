@@ -4,6 +4,24 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <time.h>
+
+// Expire the response deadline with bytes still in the read-ahead buffer.
+static int expire;
+static ssize_t test_recv(int fd, void *buf, size_t n, int flags) {
+  ssize_t received = recv(fd, buf, n, flags);
+  if (received > 0 && getenv("EXPIRE_UPGRADE"))
+    expire = 1;
+  return received;
+}
+static int test_clock(clockid_t id, struct timespec *t) {
+  int rc = clock_gettime(id, t);
+  if (!rc && expire && id == CLOCK_MONOTONIC)
+    t->tv_sec += 11;
+  return rc;
+}
+#define recv test_recv
+#define clock_gettime test_clock
 
 // Fail the first text frame after the HTTP upgrade.
 static ssize_t test_send(int fd, const void *buf, size_t n, int flags) {

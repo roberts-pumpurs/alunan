@@ -123,7 +123,15 @@ The host tries only matching endpoints, in resolver order, and calls
 the visitor at most once. A numeric call always selects the first
 endpoint. Lookup can block, so a serve callback must use numeric TCP.
 
-`NetReceive.wait(stream)` now returns `Result<Unit, ReadError>`.
+To bound a sequence of reads, call `NetReceive.deadline(stream, 10000u32)`
+once. On success, pass the returned [ReadDeadline](../adr/0151-tcp-read-deadlines.md)
+by shared loan to `NetReceive.readBefore(stream, &deadline, &mut dest)`.
+The duration is in milliseconds. Nonempty reads at expiry return
+`ReadError.TimedOut` without consuming buffered bytes. Empty reads
+return zero. The [WebSocket parser](../../examples/websocket/src/handshake.alu)
+uses one deadline for all the lines in a header block.
+
+`NetReceive.wait(stream)` returns `Result<Unit, ReadError>`.
 Match `Ok(_)` before reading. An idle connection can report
 [`ReadError.Cancelled`](../adr/0123-transfer-cancellation.md) during shutdown.
 

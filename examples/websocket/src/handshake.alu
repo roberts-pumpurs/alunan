@@ -2,7 +2,7 @@ use crate::frames::Role;
 use std::net::TcpStream;
 use core::bytes::{find, equal, equalAscii, copyBytes};
 use core::encoding::{base64, sha1};
-use std::net::{NetReceive, NetSend, readExact, sendAll};
+use std::net::{NetReceive, NetSend, ReadDeadline, sendAll};
 use std::random::{Entropy, RandomError};
 use std::net::{SendFailure, ReceiveFailure};
 
@@ -49,11 +49,14 @@ fn validVersion(value: Bytes) -> Bool {
     value[1] < b'5' || (value[1] == b'5' && value[2] <= b'5')
 }
 
-fn line(stream: &TcpStream, into: &mut [u8])
+fn line(stream: &TcpStream, deadline: &ReadDeadline, into: &mut [u8])
     -> Result<{ n: usize | n <= into.len() }, HeaderError | ReceiveFailure> needs NetReceive, Stall, Suspend {
     let mut i = 0;
     while i < into.len() {
-        readExact(stream, &mut into[i..i + 1])?;
+        match NetReceive.readBefore(stream, deadline, &mut into[i..i + 1]) {
+            Ok(n) => { if n == 0 { return Err(ReceiveFailure.UnexpectedEof(i)); } },
+            Err(e) => { return Err(ReceiveFailure.Read(i, move e)); },
+        };
         if into[i] == 10u8 {
             if i == 0 || into[i - 1] != 13u8 { return Err(HeaderError.Invalid); }
             return Ok(i + 1);
@@ -223,8 +226,12 @@ impl UpgradeHeaders {
 
 fn headers(stream: &TcpStream, role: Role, proof: &mut [u8])
     -> Result<Unit, HeaderError | ReceiveFailure> needs NetReceive, Stall, Suspend {
+    let deadline = match NetReceive.deadline(stream, 10000u32) {
+        Ok(value) => move value,
+        Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
+    };
     let mut buf = [0u8; 8192];
-    let first = line(stream, &mut buf)?;
+    let first = line(stream, &deadline, &mut buf)?;
     if first < 2 || !opening(&buf[0..first - 2], role) { return Err(HeaderError.Invalid); }
     let mut fields = UpgradeHeaders {
         role: role, connectionUpgrade: false, websocket: false,
@@ -232,7 +239,7 @@ fn headers(stream: &TcpStream, role: Role, proof: &mut [u8])
     };
     let mut left = 16384;
     while left > 0 {
-        let len = line(stream, &mut buf)?;
+        let len = line(stream, &deadline, &mut buf)?;
         if len < 2 || len > left { return Err(HeaderError.Invalid); }
         if len == 2 { return Ok(fields.finish()?); }
         left -= len;

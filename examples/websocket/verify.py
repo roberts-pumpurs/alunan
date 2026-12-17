@@ -22,7 +22,7 @@ from websockets.asyncio.server import serve
 
 BIN = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "target/aarch64-apple-darwin/websocket"
 BASE = {k: v for k, v in os.environ.items()
-        if not k.startswith("ALUNAN_") and k not in ("FAIL_ADOPTION", "TRACE_WORKERS")}
+        if not k.startswith("ALUNAN_") and k not in ("FAIL_ADOPTION", "TRACE_WORKERS", "EXPIRE_UPGRADE")}
 
 
 def worker_count():
@@ -42,7 +42,8 @@ def unused_port():
 
 
 async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b"", executable=BIN / "client",
-                 fail_send=False, stdout=asyncio.subprocess.PIPE, host_header=None, resolve=None):
+                 fail_send=False, stdout=asyncio.subprocess.PIPE, host_header=None, resolve=None,
+                 expire_upgrade=False):
     address = endpoint(port)
     args = [executable, host_header or address, "/echo", message]
     if binary:
@@ -50,6 +51,8 @@ async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b
     env = dict(BASE, ALUNAN_CONNECT=address)
     if resolve:
         env["ALUNAN_RESOLVE"] = resolve
+    if expire_upgrade:
+        env["EXPIRE_UPGRADE"] = "1"
     if fail_send:
         env["FAIL_SEND"] = "1"
     proc = await asyncio.create_subprocess_exec(*args, env=env,
@@ -118,6 +121,9 @@ async def independent_server(failing_close):
         assert await client(bad.sockets[0].getsockname()[1], "rejected", status=1,
                             diagnostic=b"WebSocket upgrade failed\n") == b""
         if failing_close:
+            assert await client(bad.sockets[0].getsockname()[1], "expired", executable=failing_close,
+                                expire_upgrade=True, status=2,
+                                diagnostic=b"WebSocket upgrade timed out\nTCP close failed\n") == b""
             assert await client(bad.sockets[0].getsockname()[1], "rejected", executable=failing_close, status=2,
                                 diagnostic=b"WebSocket upgrade failed\nTCP close failed\n") == b""
     if failing_close:
@@ -685,6 +691,17 @@ async def worker_storage(binary, mode):
                 assert trace.startswith(b"MII") and trace.endswith(b"U") and b"X" not in trace, trace
             print(f"interrupted poll handled {mode} task, {trace!r}", flush=True)
             return
+        if mode == "upgrade":
+            reader, writer = await first_peer(port, False)
+            peers.append((reader, writer))
+            writer.write(b"GET /echo HTTP/1.1\r\nHost: ")
+            await writer.drain()
+            assert await reader.read() == b""
+            assert await proc.stdout.readexactly(3) == b"MTU"
+            proc.send_signal(signal.SIGTERM)
+            assert await proc.wait() == 0
+            print("partial HTTP request expired and released its task", flush=True)
+            return
         if mode == "guard":
             reader, writer = await first_peer(port, False)
             peers.append((reader, writer))
@@ -728,7 +745,7 @@ async def worker_storage(binary, mode):
 
 
 async def shutdown_faults(binary):
-    for mode in ("runnable", "deadline", "guard"):
+    for mode in ("runnable", "deadline", "upgrade", "guard"):
         await asyncio.wait_for(worker_storage(binary, mode), 5)
     await asyncio.wait_for(worker_storage(binary, "echo"), 15)
     for request, expected, status in [

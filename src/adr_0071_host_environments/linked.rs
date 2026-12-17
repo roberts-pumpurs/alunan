@@ -195,7 +195,11 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                         names.extend(["connect", "getsockopt"]);
                     }
                 }
-                "NetReceive" => names.extend(["recv"]),
+                "NetReceive" => match request.method {
+                    Some("read" | "readBefore") => names.extend(["recv"]),
+                    Some("wait" | "deadline") => {}
+                    _ => return Err("unrecognized NetReceive operation".into()),
+                },
                 "NetSend" => names.extend(["send"]),
                 "NetClose" => names.extend(["close"]),
                 other => return Err(format!("no native import profile for {other}")),

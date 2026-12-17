@@ -97,6 +97,10 @@ class Package:
         return json.loads(result.stdout)
 
 
+def read_operation(phase):
+    return "NetReceive.readBefore" if phase == 0 else "NetReceive.read"
+
+
 def check_interruptions(runs, phases, schedules):
     observed = []
     for run in runs:
@@ -116,7 +120,7 @@ def check_interruptions(runs, phases, schedules):
         after = events[failed["occurrence"] :]
         assert all(e["phase"] == index for e in after)
         writing = cause in ("cancelWrite", "writeZero", "timeoutWrite")
-        operation = "NetSend.write" if writing else "NetReceive.read"
+        operation = "NetSend.write" if writing else read_operation(index)
         assert failed["operation"] == (
             "NetReceive.wait" if cause == "cancelWait" else operation
         )
@@ -180,7 +184,7 @@ def fragments(work):
                 path["concrete"],
             )
         )
-    assert sum(len(results) for _, results in cases) == 240
+    assert sum(len(results) for _, results in cases) == 258
     for exchanges, results in cases:
         assert [r["schedule"] for r in results if r["interruption"] is None] == record[
             "stream"
@@ -191,11 +195,13 @@ def fragments(work):
     for run in runs:
         assert run["outcome"] == "matched", run["diagnostic"]
         events = run["events"]
+        assert events[0]["operation"] == "NetReceive.deadline"
+        assert sum(e["operation"] == "NetReceive.deadline" for e in events) == 1
         assert [e["occurrence"] for e in events] == list(range(1, len(events) + 1))
         for index, phase in enumerate(phases):
             requests = [e for e in events if e["phase"] == index]
             for op, key, limit in [
-                ("NetReceive.read", "input", "read"),
+                (read_operation(index), "input", "read"),
                 ("NetSend.write", "output", "write"),
             ]:
                 transfers = [e for e in requests if e["operation"] == op]
@@ -205,7 +211,10 @@ def fragments(work):
                     for e in transfers
                 )
     assert len(runs[0]["events"]) < len(runs[1]["events"]) < len(runs[2]["events"])
-    print("Replayed upgrade, pong, fragmented echo and close with partial transfers")
+    print(
+        "Replayed upgrade, pong, fragmented echo and close with partial transfers",
+        [len(r["events"]) for r in runs],
+    )
     source = pkg.run("dump-c", "--locked", "--bin", "server").stdout
     compare_native(work, source, cases)
     proof = pkg.graph("evidence")
@@ -371,7 +380,7 @@ def shutdown(work):
     ]:
         failure = pkg.run(*cmd, "--locked", status=1)
         assert "established on finite model" in failure.stderr
-        assert "matched 186 of 240 runs" in failure.stderr
+        assert "matched 204 of 258 runs" in failure.stderr
         assert "write after terminal write failure" in failure.stderr
         assert binary.stat() == old
     print("A close after a partial echo blocked check, client launch and installation")
@@ -449,6 +458,20 @@ def stream_limits(work):
         "Rejected a launch root and kept the model result at the stream request limit"
     )
     server.write_text(original)
+    handshake = work / "src/handshake.alu"
+    headers = handshake.read_text()
+    handshake.write_text(headers.replace("deadline(stream, 10000u32)", "deadline(stream, 0u32)"))
+    expired = json.loads(pkg.run("verify", "--locked", "--json", status=1).stdout)
+    assert expired["outcome"] == "established"
+    for run in expired["concrete"]:
+        assert run["outcome"] == "mismatch"
+        assert "returned before finishing the exchange" in run["diagnostic"]
+        assert [(e["operation"], e["transferred"]) for e in run["events"]] == [
+            ("NetReceive.deadline", 0),
+            ("NetReceive.readBefore", 0),
+        ]
+    print("Expired upgrade deadline stopped replay before the first byte")
+    handshake.write_text(headers)
     model = work / "model/Fragments.lean"
     cases = work / "model/FragmentCases.lean"
     # Safety still holds. The text witness can finish, but the binary

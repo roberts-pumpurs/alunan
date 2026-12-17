@@ -52,17 +52,41 @@ static ssize_t signal_send(int fd, const void *buf, size_t n, int flags) {
 // and releasing thread before reporting a successful unmap.
 static _Thread_local void *task;
 static _Thread_local size_t task_size;
-// Fail a poll at the dispatch boundary. A ready task must resume, or an
-// expired read must close, before the next poll on this worker.
+// A partial upgrade crosses a line boundary at 9.979 seconds. The
+// scheduler must give the incomplete second line only the last 21 ms.
+static _Thread_local int upgrade_ms;
+static ssize_t trace_recv(int fd, void *buf, size_t n, int flags) {
+  ssize_t received = recv(fd, buf, n, flags);
+  const char *mode = getenv("TRACE_WORKERS");
+  if (received > 0 && mode && !strcmp(mode, "upgrade"))
+    upgrade_ms = 9979;
+  return received;
+}
+#define recv trace_recv
+
 static _Thread_local int interrupted, previous_sends;
 static int test_clock(clockid_t id, struct timespec *t) {
+  const char *mode = getenv("TRACE_WORKERS");
+  if (mode && !strcmp(mode, "upgrade") && id == CLOCK_MONOTONIC) {
+    t->tv_sec = 1 + upgrade_ms / 1000;
+    t->tv_nsec = (upgrade_ms % 1000) * 1000000;
+    return 0;
+  }
   int rc = clock_gettime(id, t);
   if (!rc && id == CLOCK_MONOTONIC && interrupted)
     t->tv_sec += 11;
   return rc;
 }
+// Fail a poll at the dispatch boundary. A ready task must resume, or an
+// expired read must close, before the next poll on this worker.
 static int test_poll(struct pollfd *fds, nfds_t n, int timeout) {
   const char *mode = getenv("TRACE_WORKERS");
+  if (task && upgrade_ms) {
+    report(timeout == 21 ? 'T' : 'X');
+    upgrade_ms = 10000;
+    errno = EINTR;
+    return -1;
+  }
   if (task && mode && ((!strcmp(mode, "runnable") && !timeout) ||
                        !strcmp(mode, "deadline"))) {
     if (previous_sends == sends && (interrupted || sends)) {

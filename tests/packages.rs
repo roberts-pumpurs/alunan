@@ -835,6 +835,39 @@ fn tcp_visitor_preserves_nominal_types_and_rejects_escaping_results() {
 }
 
 #[test]
+fn absolute_read_deadlines_survive_buffering_and_interrupted_poll() {
+    let tmp = tempfile::tempdir().unwrap();
+    let status = with_faults(
+        tmp.path(),
+        include_str!("library/read-deadline.alu"),
+        include_str!("library/read-deadline.c"),
+    )
+    .env("ALUNAN_CONNECT", "127.0.0.1:1")
+    .status()
+    .unwrap();
+    assert!(status.success(), "{status}");
+}
+
+#[test]
+fn read_deadlines_neither_expose_nor_accept_clock_ticks() {
+    let tmp = tempfile::tempdir().unwrap();
+    for body in [
+        "fn forge() -> ReadDeadline { ReadDeadline { until: 1u64 } }",
+        "fn ticks(d: &ReadDeadline) -> u64 { d.until }",
+    ] {
+        let src = format!("use std::net::ReadDeadline; {body} fn main() -> Int {{ 0 }}");
+        write(tmp.path(), "clock.alu", &src);
+        for action in ["check", "build", "run"] {
+            err(
+                tmp.path(),
+                &[action, "clock.alu"],
+                "field `until` is private",
+            );
+        }
+    }
+}
+
+#[test]
 fn tcp_clock_failure_preserves_confirmed_bytes_and_stops_before_the_next_transfer() {
     let tmp = tempfile::tempdir().unwrap();
     let status = with_faults(

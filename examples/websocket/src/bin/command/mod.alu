@@ -1,7 +1,7 @@
 use core::bytes::{equal, validUtf8};
 use std::net::{TcpStream, ConnectError, SocketCloseError};
-use std::net::{NetReceive, NetSend};
-use std::io::{Stdin, Stdout, Stderr, writeAll};
+use std::net::{NetReceive, NetSend, ReceiveFailure};
+use std::io::{Stdin, Stdout, Stderr, ReadError, writeAll};
 use std::random::Entropy;
 use websocket::{Peer, Message, Role, Opcode, Outcome, SessionError, requestUpgrade, receive, sendClient};
 
@@ -15,7 +15,7 @@ handler Client implements Peer {
 }
 
 pub enum Exchange {
-    Complete, UpgradeFailed, SendFailed, ReadFailed, OutputFailed,
+    Complete, UpgradeFailed, UpgradeTimedOut, SendFailed, ReadFailed, OutputFailed,
     EarlyClose, Disconnected, Protocol, InvalidText, TooLarge,
 }
 
@@ -24,6 +24,7 @@ impl Exchange {
         match self {
             Exchange.Complete => 0,
             Exchange.UpgradeFailed => fail(b"WebSocket upgrade failed", 1),
+            Exchange.UpgradeTimedOut => fail(b"WebSocket upgrade timed out", 1),
             Exchange.SendFailed => fail(b"Could not send WebSocket frame", 1),
             Exchange.ReadFailed => fail(b"Could not read WebSocket frame", 1),
             Exchange.OutputFailed => fail(b"Could not write reply to standard output", 1),
@@ -40,6 +41,10 @@ pub fn connected(host: Bytes, path: Bytes, message: Bytes, opcode: Opcode, strea
     needs Entropy, NetSend, NetReceive, Stdout, Stall, Suspend {
     match requestUpgrade(stream, host, path) {
         Ok(_) => {},
+        Err(ReceiveFailure.Read(_, cause)) => match move cause {
+            ReadError.TimedOut => { return Exchange.UpgradeTimedOut; },
+            _: ReadError => { return Exchange.UpgradeFailed; },
+        },
         Err(_) => { return Exchange.UpgradeFailed; },
     };
     match sendClient(stream, opcode, message) {

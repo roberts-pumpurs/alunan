@@ -47,14 +47,15 @@ subset leaves the rest of a proposal open.
 | 0110, 0111, 0140 | [Required Lean proofs](adr/0140-required-lean-proofs.md) check the selected packages before installation or launch. The [WebSocket test](../tests/verification.py) changes a parser guard and proof imports and checks the resulting failures. | Dependency-free Lean projects on macOS. No evidence reuse. |
 | 0107, 0110, 0111, 0112, 0141 | [Finite Veil jobs](adr/0141-finite-models.md) check nine WebSocket fragment states and replay two charges after a lost reply. Protocol and trace views preserve repeated actions. | Deterministic action labels on macOS. |
 | 0106, 0111, 0142 | [TCP replay](adr/0142-stream-replay.md) runs the checked WebSocket server through upgrade, fragments, ping and close. A changed echo opcode fails at step 4. | One simulated connection with successful transfers. No general refinement proof. |
-| 0106, 0110, 0111, 0143 | [Interrupted TCP transfers](adr/0143-stream-interruptions.md) exercise 42 cases on the original text witness. A close after a partial echo blocks check, build and run. | One fault per run at a declared byte offset. The native comparison runs outside the verifier. |
+| 0106, 0110, 0111, 0143 | [Interrupted TCP transfers](adr/0143-stream-interruptions.md) exercise 45 cases on the original text witness. A close after a partial echo blocks check, build and run. | One fault per run at a declared byte offset. The native comparison runs outside the verifier. |
 | 0107, 0109, 0111, 0112, 0144 | [Progress checks](adr/0144-progress.md) replay starvation and check fragment delivery and retry settlement under explicit weak fairness. | Model only. Transferring fairness to native runs remains open. |
 | 0126, 0127, 0145 | [Typed TCP results](adr/0145-typed-tcp-results.md) preserve a fieldless enum through a failed close. The WebSocket client distinguishes rejected upgrades, truncated frames and broken stdout. | Scoped visitors return scalars, scalar unions or fieldless enums. General callback result polymorphism remains open. |
 | 0110, 0111, 0112, 0146 | [Evidence graphs](adr/0146-evidence-graphs.md) trace the request bound through the installed handlers. The version graph separates specification dependencies from proof lemmas. | Locked Lean and Veil jobs on macOS. The fragment model lacks a proof linking it to every server run. |
 | 0063, 0083, 0089, 0147 | The [WebSocket relay](../examples/websocket-relay/README.md) borrows a downstream stream in a handler. One worker serves a ninth client during eight pending upstream reads. | [Outbound calls](adr/0147-outbound-task-streams.md) require Suspend. Each launch grants one destination. |
-| 0106, 0111, 0148 | [TCP replay](adr/0148-tcp-transition-coverage.md) covers all 14 transitions in six paths. The interpreter and native server agree on 240 runs. An always-text handler fails 54 binary cases. | Transition coverage leaves other paths and concurrent schedules open. |
+| 0106, 0111, 0148 | [TCP replay](adr/0148-tcp-transition-coverage.md) covers all 14 transitions in six paths. The interpreter and native server agree on 258 runs. An always-text handler fails 54 binary cases. | Transition coverage leaves other paths and concurrent schedules open. |
 | 0071, 0083, 0149 | [Numeric TCP grants](adr/0149-numeric-tcp-grants.md) cover IPv4 and IPv6. The relay uses independent families for the two sockets. | Numeric calls select one endpoint and skip resolution. No zone identifiers or IPv4-mapped IPv6 addresses. |
 | 0071, 0083, 0150 | The [named client](../examples/websocket/src/bin/named.alu) requires [separate lookup and connect grants](adr/0150-resolved-tcp.md). It can try eight distinct endpoints before the first WebSocket write. | One host per launch. System lookup can block and cannot run in a serve callback. |
+| 0089, 0116, 0151 | An [absolute read deadline](adr/0151-tcp-read-deadlines.md) bounds the WebSocket request and response headers. Poll uses the nearest deadline across connection tasks. | Millisecond clock resolution. Completion can run late. An upgraded connection may remain idle. |
 
 ### What changed after writing the WebSocket pair
 
@@ -147,7 +148,8 @@ Run `sh examples/websocket/verify-all.sh` on arm64 macOS for the
 Run `python3 tests/native-imports.py` with Zig on PATH for both Linux
 targets. On arm64 macOS it also uses Xcode's command line tools. The
 [test](../tests/native-imports.py) substitutes executables that write
-to stdout or sync a file and checks that the original file survives.
+to stdout, sync a file, resolve a host name or receive socket data.
+It checks that the original file survives.
 
 | Target | Evidence |
 | --- | --- |

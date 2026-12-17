@@ -256,7 +256,7 @@ impl Tcp<'_> {
         scope: &Scope<'_>,
         stack: &mut [Value<'_>],
         span: &Span,
-    ) -> Result<Result<usize, Failure>, Aborted> {
+    ) -> Result<Value<'static>, Aborted> {
         if self.run.events.len() >= REQUESTS {
             self.run.outcome = Outcome::Unknown;
             return Err(Aborted);
@@ -293,11 +293,29 @@ impl Tcp<'_> {
             site,
         };
         let result = match (op, args) {
-            ("read", [_, dest]) => {
+            ("deadline", [_, millis]) => {
+                // Model time stays at zero. The trace selects timeouts at
+                // byte offsets. A zero-duration deadline is already due.
+                self.run.events.push(event);
+                let until = stack[scope.slot(*millis)].scalar();
+                return Ok(Value::Record(Box::new([Value::Scalar(until)])));
+            }
+            ("read", [_, dest]) | ("readBefore", [_, _, dest]) => {
+                let expired = if let [_, deadline, _] = args {
+                    let (slot, field) = field_slot(stack, scope.slot(*deadline), 0);
+                    let Value::Record(fields) = &stack[slot] else {
+                        return Err(Aborted);
+                    };
+                    fields[field].scalar() == 0
+                } else {
+                    false
+                };
                 let dest = writable(stack, scope.slot(*dest));
                 event.requested = dest.len();
                 if dest.is_empty() {
                     Ok(Ok(0))
+                } else if expired {
+                    Ok(Err(Failure::Read(io::ErrorKind::TimedOut)))
                 } else {
                     self.receive(Some(dest), &mut event)
                 }
@@ -318,7 +336,7 @@ impl Tcp<'_> {
             event.transferred = n;
         }
         self.run.events.push(event);
-        result
+        result.map(Value::plain)
     }
 
     fn inject(&mut self, stop: Stop, event: &mut Event) -> Result<usize, Failure> {

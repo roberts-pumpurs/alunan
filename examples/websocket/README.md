@@ -63,12 +63,12 @@ the four steps and render the full nine-state graph.
 [ADR 0142](../../docs/adr/0142-stream-replay.md) explains how replay
 calls [connection](src/bin/server.alu) with a simulated stream.
 The one-byte schedule checks the upgrade, pong, text echo and close
-in 325 requests. The [interruption tests](../../docs/adr/0143-stream-interruptions.md)
+in 326 requests. The [interruption tests](../../docs/adr/0143-stream-interruptions.md)
 repeat the exchange with cancellation, timeouts, EOF and zero writes.
 Run `python3 tests/finite.py` from the repository root after the
 [Veil setup](../../docs/adr/0141-finite-models.md#running-the-checks).
 The test builds a native server with a socket wrapper and compares
-all 240 exchanges through EOF on macOS. [ADR 0148](../../docs/adr/0148-tcp-transition-coverage.md)
+all 258 exchanges through EOF on macOS. [ADR 0148](../../docs/adr/0148-tcp-transition-coverage.md)
 adds five paths to the text witness. They exercise binary messages,
 repeated pings and continuations with no preceding ping.
 
@@ -161,6 +161,12 @@ reassembles fragments, answers pings and checks masks, lengths, close
 codes and UTF-8. It accepts up to 16 KiB of headers with an 8 KiB line
 limit. Neither endpoint negotiates extensions, subprotocols or TLS.
 Use this example on a trusted local network. It has no authentication.
+
+The server gives the request headers [ten seconds](../../docs/adr/0151-tcp-read-deadlines.md)
+in total. A peer that keeps sending partial lines still loses its slot
+at expiry. The client gives the response headers the same limit and
+reports `WebSocket upgrade timed out` on stderr. Once upgraded, a
+server connection can stay idle between messages.
 
 The server accepts WebSocket version 13. A well-formed request for
 another version gets HTTP 426 with `Sec-WebSocket-Version: 13`, as

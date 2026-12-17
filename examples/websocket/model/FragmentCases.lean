@@ -52,7 +52,8 @@ private def session : StreamPlan := {
       "Sec-WebSocket-Version: 13\r\n\r\n")
     output := ascii ("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n" ++
       "Upgrade: websocket\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n")
-    interruptions := [⟨.cancelRead, 5, []⟩, ⟨.eof, 8, []⟩, ⟨.timeoutWrite, 12, []⟩]
+    interruptions := [⟨.cancelRead, 5, []⟩, ⟨.eof, 8, []⟩,
+                      ⟨.timeoutRead, 21, []⟩, ⟨.timeoutWrite, 12, []⟩]
   }
   finish := ⟨masked 136 [3, 232], [136, 2, 3, 232],
     [⟨.cancelWait, 0, goingAway⟩, ⟨.cancelWrite, 2, []⟩]⟩

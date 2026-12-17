@@ -1,0 +1,43 @@
+use std::net::{TcpStream, NetReceive, NetConnect, NetClose, withConnection};
+use std::io::ReadError;
+
+fn exchange(stream: &TcpStream) -> Int needs NetReceive, Suspend {
+    let mut dst = [0u8; 1];
+    let limit = match NetReceive.deadline(stream, 25u32) {
+        Ok(value) => move value, Err(_) => { return 1; },
+    };
+    match NetReceive.readBefore(stream, &limit, &mut dst) {
+        Ok(n) => { if n != 1 || dst[0] != b'a' { return 2; } },
+        Err(_) => { return 3; },
+    };
+    // The second byte arrived with the first. Expiry preserves it.
+    match NetReceive.readBefore(stream, &limit, &mut dst) {
+        Err(ReadError.TimedOut) => {}, Err(_) => { return 4; }, Ok(_) => { return 5; },
+    };
+    match NetReceive.read(stream, &mut dst) {
+        Ok(n) => { if n != 1 || dst[0] != b'b' { return 6; } },
+        Err(_) => { return 7; },
+    };
+    let next = match NetReceive.deadline(stream, 25u32) {
+        Ok(value) => move value, Err(_) => { return 8; },
+    };
+    match NetReceive.readBefore(stream, &next, &mut dst) {
+        Err(ReadError.TimedOut) => {}, Err(_) => { return 9; }, Ok(_) => { return 10; },
+    };
+    match NetReceive.deadline(stream, 100u32) {
+        Err(ReadError.Denied) => {}, Err(_) => { return 11; }, Ok(_) => { return 12; },
+    };
+    let expired = match NetReceive.deadline(stream, 0u32) {
+        Ok(value) => move value, Err(_) => { return 13; },
+    };
+    match NetReceive.readBefore(stream, &expired, &mut dst[0..0]) {
+        Ok(_) => {}, Err(_) => { return 14; },
+    };
+    match NetReceive.readBefore(stream, &expired, &mut dst) {
+        Err(ReadError.TimedOut) => 0, Err(_) => 15, Ok(_) => 16,
+    }
+}
+
+fn main() -> Int needs NetReceive, NetConnect, NetClose, Stall, Suspend {
+    match withConnection(exchange) { Ok(status) => status, Err(_) => 17, }
+}

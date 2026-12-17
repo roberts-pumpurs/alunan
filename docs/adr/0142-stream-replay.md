@@ -56,9 +56,10 @@ containing `b`. The last phase supplies a normal close. The live
 continuation instead. Together they check that an empty first or
 middle fragment preserves the message type.
 
-Only the root's read, wait and write requests reach the simulated stream.
-Installed handlers execute in Alunan. Replay opens no sockets and
-supplies no host grants.
+The root sends read, deadline, wait and write requests to the simulated
+stream. A [deadline](0151-tcp-read-deadlines.md) request consumes no
+bytes. Installed handlers execute in Alunan. Replay opens no sockets
+and supplies no host grants.
 
 A read stops at the phase boundary. A wait succeeds while input is
 available. The program must consume the phase input before writing and
@@ -75,11 +76,11 @@ counts and original file with a half-open byte range. The phase
 identifies the model action even when every write points to
 [sendAll](../../src/library/sendAll.alu).
 
-| Max read | Max write | Requests including waits | Result |
+| Max read | Max write | Requests including waits and deadlines | Result |
 | ---: | ---: | ---: | --- |
-| 4096 | 4096 | 173 | Matched |
-| 2 | 3 | 220 | Matched |
-| 1 | 1 | 325 | Matched |
+| 4096 | 4096 | 174 | Matched |
+| 2 | 3 | 221 | Matched |
+| 1 | 1 | 326 | Matched |
 
 The [tests](../../tests/finite.py) change the handler to echo binary.
 The finite claim still holds. Each uninterrupted replay reports step 4, output byte
