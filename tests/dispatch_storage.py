@@ -87,7 +87,7 @@ def observation(row):
     return f".{kind} " + " ".join(args)
 
 
-def run(work, name, source, *, split=False, parallel=False):
+def run(work, name, source, *, split=False, replacement=None):
     log, storage = [], []
     records = trace(
         work / name,
@@ -95,9 +95,9 @@ def run(work, name, source, *, split=False, parallel=False):
         admission=log,
         storage=storage,
         split=split,
-        parallel=parallel,
+        replacement=replacement,
     )
-    observed = accounting(log, parallel=parallel)
+    observed = accounting(log, parallel=replacement is not None)
     bindings = {}
     definitions = []
     for i, record in enumerate(records):
@@ -141,6 +141,73 @@ def run(work, name, source, *, split=False, parallel=False):
     return "\n".join(definitions), records, (observed[:2], counters)
 
 
+def replacement_run(work, source, text, worker):
+    if worker == "retired":
+        name, placement = "SplitReuse", "replaces b0 b1 b2"
+    else:
+        name, placement = "SplitLive", "b2.worker = b1.worker ∧ b2.slot ≠ b1.slot"
+    dual, peers, _ = run(work, name, source, replacement=worker)
+    assert [r[2:] for r in peers[:9]] == [r[2:] for r in text[:9]]
+    assert peers[10][4] == text[10][4]
+    assert peers[14][4] == list(b"\x81\x05" + "bc€".encode())
+    assert peers[15][4] == list(b"\x81\x08" + "new🌍!".encode())
+    assert peers[17][4] == text[11][4]
+    inherited, stale_offset, _ = run(
+        work,
+        name + "-inherited",
+        forget_offset(source, inherit=True),
+        replacement=worker,
+    )
+    assert stale_offset[11][6] == [1, 4, 1]
+    assert [(r[4], r[-1]) for r in stale_offset] == [(r[4], r[-1]) for r in peers]
+    return f"""
+namespace {name}
+{dual}
+theorem nativeRun : Storage.accepts native log actions = true := by decide +kernel
+theorem execution : Storage.Verified native log actions ∧
+    Storage.Isolated (actions.take 12) b0 b1 b2 (some (s10, 0)) s11 none ∧
+    b0.worker ≠ b1.worker ∧ b0.slot = b1.slot ∧ {placement} ∧
+    s10.result.validated = 1 ∧ s10.result.used = 2 ∧
+    s9.result.validated = 2 ∧ s12.entry.validated = 2 ∧ s14.entry.validated = 2 ∧
+    s11.result.validated = 3 ∧ s13.result.validated = 3 ∧ s15.entry.validated = 3 := by
+  have ok := Storage.refines nativeRun
+  exact ⟨ok, ok.replacement (after := actions.drop 15) rfl (by decide +kernel)
+    (by decide +kernel) rfl rfl, by decide +kernel⟩
+
+-- Check dispatch directly so a mismatched log cannot explain rejection.
+def admit (b : Binding) := Live.runs (actions.take 13 ++ [.admit b])
+example : admit b2 = true ∧ admit {{b2 with admission := b0.admission}} = false ∧
+    admit {{b2 with worker := b1.worker, slot := b1.slot}} = false := by decide +kernel
+example : Live.runs (actions.take 15 ++ [.retire b0]) = false := by decide +kernel
+example : Live.runs (actions.take 12 ++ [.retire b0 (some (s10, 1))]) = false := by decide +kernel
+
+-- Change one observation at a time, keeping the entire scheduler and storage logs.
+def change (i : Nat) (s : Sample) (dest : Option Nat) :=
+  Storage.accepts native log (actions.set i (.frame s dest))
+example : change 14 {{s11 with entry := {{s11.entry with validated := s10.result.validated}}}}
+    none = false := by decide +kernel
+example : change 15 {{s12 with entry := {{s12.entry with validated := s11.result.validated}}}}
+    (some 1) = false := by decide +kernel
+example : change 16 {{s13 with result := {{s13.result with validated := s12.result.validated}}}}
+    none = false := by decide +kernel
+example : change 18 {{s15 with output := s7.output}} (some 2) = false := by decide +kernel
+example : change 15 s12 (some 2) = false := by decide +kernel
+example : change 17 s14 (some 2) = false := by decide +kernel
+example : change 18 s15 (some 1) = false := by decide +kernel
+
+namespace Inherited
+{inherited}
+example : Storage.accepts native log actions = false := by decide +kernel
+def restore (p : Progress) := {{p with validated := 3}}
+def repaired := ((actions.set 14 (.frame {{s11 with result := restore s11.result}} none)).set 16
+  (.frame {{s13 with entry := restore s13.entry, result := restore s13.result}} none)).set 18
+  (.frame {{s15 with entry := restore s15.entry}} (some 2))
+example : Storage.accepts native log repaired = true := by decide +kernel
+end Inherited
+end {name}
+"""
+
+
 def check(work):
     raw = subprocess.check_output(
         [ROOT / "target/debug/alunan", "dump-c", "--locked", "--bin", "server"],
@@ -170,17 +237,6 @@ def check(work):
     assert text[7][4] == list(b"\x81\x08" + "a🌍€".encode())
     assert text[10][4] == text[11][4] == list(b"\x88\x02\x03\xef")
     assert [r[4] for r in text] == [r[4] for r in reset]
-    dual, peers, _ = run(work, "split-reuse", source, split=True, parallel=True)
-    assert [r[2:] for r in peers[:9]] == [r[2:] for r in text[:9]]
-    assert peers[10][4] == text[10][4]
-    assert peers[14][4] == list(b"\x81\x05" + "bc€".encode())
-    assert peers[15][4] == list(b"\x81\x08" + "new🌍!".encode())
-    assert peers[17][4] == text[11][4]
-    inherited, stale_offset, _ = run(
-        work, "inherited", forget_offset(source, inherit=True), split=True, parallel=True
-    )
-    assert stale_offset[11][6] == [1, 4, 1]
-    assert [(r[4], r[-1]) for r in stale_offset] == [(r[4], r[-1]) for r in peers]
     (work / "ObservedStorage.lean").write_text(f"""import Storage
 open Dispatch Scheduler
 set_option maxHeartbeats 4000000
@@ -276,42 +332,13 @@ example : Storage.accepts native log
     (repaired.set 7 (.frame {{s5 with entry := restore s5.entry}} none)) = true := by decide +kernel
 end LostOffset
 
-namespace SplitReuse
-{dual}
-theorem nativeRun : Storage.accepts native log actions = true := by decide +kernel
-theorem execution : Storage.Verified native log actions ∧
-    replaces b0 b1 b2 ∧ b0.worker ≠ b1.worker ∧ b0.slot = b1.slot ∧
-    s10.result.validated = 1 ∧ s10.result.used = 2 ∧
-    s9.result.validated = 2 ∧ s12.entry.validated = 2 ∧ s14.entry.validated = 2 ∧
-    s11.entry.used = 0 ∧ s11.entry.validated = 0 ∧
-    s11.result.validated = 3 ∧ s15.entry.validated = 3 :=
-  ⟨Storage.refines nativeRun, by decide +kernel⟩
-
--- Change one observation at a time, keeping the entire scheduler and storage logs.
-def change (i : Nat) (s : Sample) (dest : Option Nat) :=
-  Storage.accepts native log (actions.set i (.frame s dest))
-example : change 14 {{s11 with entry := {{s11.entry with validated := s10.result.validated}}}}
-    none = false := by decide +kernel
-example : change 15 {{s12 with entry := {{s12.entry with validated := s11.result.validated}}}}
-    (some 1) = false := by decide +kernel
-example : change 16 {{s13 with result := {{s13.result with validated := s12.result.validated}}}}
-    none = false := by decide +kernel
-example : change 18 {{s15 with output := s7.output}} (some 2) = false := by decide +kernel
-example : change 18 s15 (some 1) = false := by decide +kernel
-end SplitReuse
-
-namespace Inherited
-{inherited}
-example : Storage.accepts native log actions = false := by decide +kernel
-def restore (p : Progress) := {{p with validated := 3}}
-def repaired := ((actions.set 14 (.frame {{s11 with result := restore s11.result}} none)).set 16
-  (.frame {{s13 with entry := restore s13.entry, result := restore s13.result}} none)).set 18
-  (.frame {{s15 with entry := restore s15.entry}} (some 2))
-example : Storage.accepts native log repaired = true := by decide +kernel
-end Inherited
+{replacement_run(work, source, text, "retired")}
+{replacement_run(work, source, text, "live")}
 
 #print axioms Storage.firstText
+#print axioms Storage.Verified.replacement
 #print axioms SplitReuse.execution
+#print axioms SplitLive.execution
 #print axioms Dispatch.validPrefix
 #print axioms Dispatch.textProgress
 #print axioms Dispatch.textFinish
@@ -340,13 +367,13 @@ def main(work):
     )
     result = observations(work, env, "ObservedStorage.lean")
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 18
+    assert len(audits) == 20
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
         "Checked live storage, slot reuse and consecutive binary and text echoes. "
         "Checked split UTF-8, invalid continuation and truncated final closes. "
-        "Checked independent offsets on two workers and fresh text after slot reuse. "
+        "Checked fresh text in the retired slot and beside the live peer on its worker. "
         "Rejected a lost offset, stale bytes, opcode, frame and wrong recipient."
     )
 
