@@ -9,12 +9,14 @@ from pathlib import Path
 import platform
 import re
 import resource
+from statistics import median
 import subprocess as sp
 import sys
 import time
 
 
 HERE = Path("scripts/masking")
+MASK = HERE / "mask.alu"
 LENGTHS = (16383, 16384, 16385)
 CLANG = ["clang", "-O2"]
 REMARKS = ["-Rpass=loop-vectorize", "-Rpass-analysis=loop-vectorize",
@@ -72,18 +74,18 @@ def main():
     parser.add_argument("alunan", type=Path)
     parser.add_argument("--output", type=Path, required=True, help="Fresh results directory")
     parser.add_argument("--mlir", type=Path, help="Prebuilt object exporting alunan_xor4")
-    parser.add_argument("--source", type=Path, default=HERE / "mask.alu",
-                        help="Input to dump-c only. The verifier uses its own fixture.")
     args = parser.parse_args()
     out = args.output
+    if out.exists() and any(out.iterdir()):
+        parser.error("--output must be a new or empty directory")
     out.mkdir(parents=True, exist_ok=True)
-    os.environ.update(TMPDIR=str(out.resolve()),
+    os.environ.update(HOME=str(out.resolve()), TMPDIR=str(out.resolve()),
                       CLANG_MODULE_CACHE_PATH=str(out.resolve() / "modules"))
     alu = args.alunan.resolve()
     dump = out / "dump.c"
     checked = out / "checked.c"
     with dump.open("wb") as stream:
-        emission = build([alu, "dump-c", args.source], stdout=stream)
+        emission = build([alu, "dump-c", MASK], stdout=stream)
     checked.write_text(adapter(dump.read_text()))
 
     sources = {"checked": checked, "scalar": HERE / "scalar.c",
@@ -101,9 +103,9 @@ def main():
     if args.mlir:
         objects["mlir"] = args.mlir
 
-    verify = ["python3", "-B", HERE / "verify.py", alu, *objects.values()]
-    with (out / "verify.log").open("wb") as stream:
-        sp.run(verify, stdout=stream, check=True)
+    verify = [sys.executable, "-B", HERE / "verify.py", alu, *objects.values()]
+    verification = sp.check_output(verify, text=True)
+    print(verification, end="", flush=True)
 
     disassembly = {}
     links = {}
@@ -116,7 +118,7 @@ def main():
         links[name] = build([*CLANG, driver, obj, "-o", exe])
         executables[name] = exe
 
-    files = [HERE / "bench.py", alu, args.source, HERE / "verify.py", HERE / "verify.c",
+    files = [HERE / "bench.py", alu, MASK, HERE / "verify.py", HERE / "verify.c",
              Path("src/library/bytes.alu"), dump, *sources.values(), driver,
              *objects.values(), *executables.values()]
     report = dict(
@@ -135,12 +137,23 @@ def main():
         build_method="One invocation per step. CPU includes child user and system time. "
                      "dump-c includes checking. Compilation includes optimization and "
                      "object emission. Any MLIR object is supplied separately.",
-        dump=emission, compile=compilation, verify=verify, disassemble=disassembly,
+        dump=emission, compile=compilation, verify=verify, verification=verification,
+        disassemble=disassembly,
         link=links, samples=list(measure(executables)),
     )
     result = out / "results.json"
     result.write_text(json.dumps(report, indent=2, default=str) + "\n")
     print(result)
+    print("bytes  variant       median [min, max] GB/s, wall then process CPU")
+    for length in LENGTHS:
+        for name in objects:
+            rows = [s for s in report["samples"]
+                    if s["length"] == length and s["variant"] == name]
+            print(f"{length}  {name:12}", end="")
+            for clock in ("wall_GB_s", "cpu_GB_s"):
+                rates = [s[clock] for s in rows]
+                print(f"  {median(rates):6.2f} [{min(rates):.2f}, {max(rates):.2f}]", end="")
+            print()
 
 
 if __name__ == "__main__":

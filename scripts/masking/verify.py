@@ -89,7 +89,7 @@ def main():
         four = batch([call for call in calls if len(call[0]) == 4])
         for obj in args.objects:
             subprocess.run(
-                ["cc", "-std=c11", "-O2", HERE / "verify.c", obj, "-o", exe],
+                ["clang", "-std=c11", "-O2", HERE / "verify.c", obj, "-o", exe],
                 check=True, env=env,
             )
             verify(obj, [exe], env, four)
