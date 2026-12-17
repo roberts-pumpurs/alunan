@@ -18,13 +18,9 @@ theorem replacementFailure :
 
 -- A failed read must not flush the pending suffix as EOF would.
 theorem readFailure :
-    let events : List Event := [.input 8192 (.bytes [97]), .growth 1 true none,
-      .input 8192 (.error .Cancelled), .cleanup (some ⟨1, 1, [97]⟩)]
-    observe events = some (.error (.read .Cancelled), events) := by decide +kernel
+    observe cancelled = some (.error (.read .Cancelled), cancelled) := by decide +kernel
 
 theorem writeFailure :
-    let events : List Event := [.input 8192 (.bytes [97]), .growth 1 true none,
-      .input 8192 (.bytes []), .output [97] (some .BrokenPipe), .cleanup (some ⟨1, 1, [97]⟩)]
-    observe events = some (.error (.write .BrokenPipe), events) := by decide +kernel
+    observe brokenPipe = some (.error (.write .BrokenPipe), brokenPipe) := by decide +kernel
 
 end StreamChecks

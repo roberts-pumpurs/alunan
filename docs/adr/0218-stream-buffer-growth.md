@@ -11,7 +11,7 @@ refuses the replacement, which bytes does `defer` release?
 rg -n 'fn run|Input.read|pending|Output.line' examples/stream.alu
 target/debug/alunan dump-lean --machine --item run examples/stream.alu
 rg -n 'growBuffer|\.free |\.stdin |hostEntry' verification/Alunan.lean
-rg -n 'refusal|observe|replacementFailure' verification/Stream*.lean
+rg -n 'refusal|cancelled|brokenPipe|observe' verification/Stream*.lean
 ```
 
 Follow `run` through the two installed handlers into `search`. The first
@@ -61,19 +61,28 @@ block one with `ab` and cleanup releases block two with `a`. Refusing
 request one releases nothing. Refusing request two releases only block
 one with `ab`. Both failures return `OutOfMemory` before any write.
 
-[tests/lean.py](../../tests/lean.py) compares those seven results and
-ordered host events with the [interpreter](../../src/adr_0102_lean/stream.rs)
-and [generated C probe](../../verification/stream.c). Both probes track
-live pointers by request number. The C probe reads the initialized length
-at the two release sites because the callback receives only a pointer.
-The comparison omits internal handler requests and replies. The full
-machine path retains them.
+Two more runs start with a single `a` in block one. If the next read
+returns `ReadError.Cancelled`, `run` returns that error without calling
+`Output.line`. If the next read returns EOF, `run` tries to write `a` once.
+The writer rejects it with `WriteError.BrokenPipe`, which `run` returns.
+Neither run delivers a line. Both release block one exactly once with
+`a` still in it.
 
-Skipping clear joins the suffix onto the first line. Clearing on a failed
-replacement destroys the prefix before cleanup. Each source change keeps
-the return value and changes the observed bytes. Lean separately checks
-that a cancelled read skips the suffix and a broken pipe at EOF propagates.
-Both paths release the pending block.
+[tests/lean.py](../../tests/lean.py) compares all nine results and ordered
+host events with the [interpreter](../../src/adr_0102_lean/stream.rs)
+and [generated C probe](../../verification/stream.c). Each write records
+the attempted bytes and whether the writer accepted them. Both probes
+track live pointers by request number and check that none remain after
+`run`. The C probe reads the initialized length at the two release sites
+because the callback receives only a pointer. The comparison omits
+internal handler requests and replies. The full machine path retains them.
+
+The script changes the source four ways. Skipping clear joins the suffix
+onto the first line. Clearing on a failed replacement loses `ab`. Clearing
+before the cancelled read loses `a`. All three changes preserve the result.
+Discarding the write error preserves the events but returns `Ok(true)`.
+For each change, all three engines must agree on the counterexample and
+Lean must reject the original claim.
 
 ## Limits
 
@@ -86,6 +95,6 @@ append, strings and multiple allocators remain outside this subset.
 
 The checks assume exact requested capacities and synchronous host replies.
 They omit command arguments, diagnostics, OS retries, partial writes and
-terminal delivery. The two I/O error checks run only in Lean. Agreement
-on these inputs does not prove equivalence of the backends or correctness
-for arbitrary streams, patterns, schedules or allocation failures.
+terminal delivery. The probes inject the two errors at the host callbacks.
+Agreement on these inputs does not prove that the backends agree for
+arbitrary streams, patterns, schedules or allocation failures.

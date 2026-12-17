@@ -11,10 +11,15 @@ use std::io::{self, Read};
 struct Chunks<'a> {
     remaining: &'a [u8],
     first: usize,
+    cancelled: bool,
 }
 
 impl Read for Chunks<'_> {
     fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        if self.remaining.is_empty() && self.cancelled {
+            print!(" read {} Cancelled", into.len());
+            return Err(rustix::io::Errno::CANCELED.into());
+        }
         let n = self.first.min(self.remaining.len()).min(into.len());
         self.first = usize::MAX;
         let (chunk, rest) = self.remaining.split_at(n);
@@ -25,11 +30,17 @@ impl Read for Chunks<'_> {
     }
 }
 
-struct Lines;
+struct Lines {
+    broken_pipe: bool,
+}
 
 impl HostOutput for Lines {
     fn line(&mut self, bytes: &[u8]) -> io::Result<()> {
         print!(" write {bytes:?}");
+        if self.broken_pipe {
+            print!(" BrokenPipe");
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
         Ok(())
     }
 }
@@ -61,24 +72,38 @@ impl Allocator for Blocks {
 }
 
 #[test]
-#[ignore = "tests/lean.py supplies the source and compares the trace with Lean and C"]
+#[ignore = "tests/lean.py compares the trace with Lean and C"]
 fn interpreter_trace() {
-    let source = std::fs::read_to_string(std::env::var_os("ALUNAN_TEST_STREAM").unwrap()).unwrap();
+    let path =
+        std::env::var_os("ALUNAN_TEST_STREAM").unwrap_or_else(|| "examples/stream.alu".into());
+    let source = std::fs::read_to_string(path).unwrap();
     let program = compile(&source).unwrap();
-    for (first, fail) in [(1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (2, 1), (2, 2)] {
+    let trace = |case: &str, remaining: &[u8], first, fail| {
         let mut input = Chunks {
-            remaining: b"abc\na",
+            remaining,
             first,
+            cancelled: case == "cancelled",
+        };
+        let mut output = Lines {
+            broken_pipe: case == "brokenPipe",
         };
         let mut blocks = Blocks {
             requests: 0,
             fail,
             live: Default::default(),
         };
-        print!("\ntrace {first} {fail}");
+        print!("\ntrace {case}");
         let result =
-            program.stream_with_allocators(b"a", &mut input, &mut Lines, &mut [&mut blocks]);
+            program.stream_with_allocators(b"a", &mut input, &mut output, &mut [&mut blocks]);
         println!(" {result:?}");
         assert!(blocks.live.is_empty());
+    };
+    for cut in 1..=5 {
+        trace(&format!("success {cut}"), b"abc\na", cut, 0);
     }
+    for request in 1..=2 {
+        trace(&format!("refusal {request}"), b"abc\na", 2, request);
+    }
+    trace("cancelled", b"a", 1, 0);
+    trace("brokenPipe", b"a", 1, 0);
 }

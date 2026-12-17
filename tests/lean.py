@@ -298,8 +298,8 @@ def stream_traces(work, source, cases):
     compile_graph(export("run", "--machine", source), "MachineRoot", work)
     compile_graph((LIB / "StreamSpec.lean").read_text(), "StreamSpec", work)
     probe = work / "Trace.lean"
-    probe.write_text("import StreamSpec\n" + "".join(
-        f"#eval IO.println (StreamChecks.trace {cut} {fail})\n" for cut, fail in cases))
+    probe.write_text("import StreamSpec\nopen StreamChecks\n" + "".join(
+        f'#eval IO.println ("trace {case}" ++ trace ({case}))\n' for case in cases))
     observed = execute("lean", probe, cwd=work).splitlines()
 
     # The release callback gets only a pointer. Capture the initialized length
@@ -313,7 +313,7 @@ def stream_traces(work, source, cases):
                  + code + "\n" + (LIB / "stream.c").read_text())
     binary = work / "stream"
     execute("cc", "-std=c11", c, "-o", binary)
-    native = [execute(binary, str(cut), str(fail)).strip() for cut, fail in cases]
+    native = [execute(binary, case).strip() for case in cases]
     assert observed == native, (observed, native)
 
     output = execute("cargo", "test", "--locked", "--bin", "alunan",
@@ -327,33 +327,39 @@ def stream_traces(work, source, cases):
 
 def stream(work):
     file = ROOT / "examples/stream.alu"
-    cases = [(i, 0) for i in range(1, 6)] + [(2, 1), (2, 2)]
+    cases = [f"success {i}" for i in range(1, 6)] + [
+        "refusal 1", "refusal 2", "cancelled", "brokenPipe"]
     traces = stream_traces(work, file, cases)
     audit(work, "StreamChecks", "StreamChecks.allSplits", "StreamChecks.firstFailure",
           "StreamChecks.replacementFailure", "StreamChecks.readFailure",
           "StreamChecks.writeFailure", "Subject.MachineView.agrees")
 
-    # Skipping clear joins the suffix onto the previous line. Clearing on
-    # failed growth destroys the prefix before defer runs. Neither changes
-    # the result at cut two.
+    # Require the exact counterexample in all three engines before checking
+    # that Lean rejects the original claim on the regenerated graph.
     source = file.read_text()
     mutant = work / "stream.alu"
     append = "appendGrowing(&mut pending, &chunk[start..i], alloc)"
-    for old, new, fail, claim in [
-        ("pending.clear();", "", 0, "observe (success 2) = some (hit, success 2)"),
+    read = "let n = Input.read(&mut chunk)?;"
+    for old, new, case, result, before, after in [
+        ("pending.clear();", "", "success 2", "hit",
+         "write [97] free 2 [97]", "write [97, 98, 99, 97] free 2 [97, 98, 99, 97]"),
         (append + "?;", "match " + append + """ {
                         Ok(_) => {},
                         Err(_) => { pending.clear(); return Err(OutOfMemory); },
-                    };""", 2, "observe (refusal 2) = some (.error .memory, refusal 2)"),
+                    };""", "refusal 2", ".error .memory", "free 1 [97, 98]", "free 1 []"),
+        (read, "pending.clear(); " + read, "cancelled", ".error (.read .Cancelled)",
+         "free 1 [97]", "free 1 []"),
+        ("Output.line(line)?;", "discard Output.line(line);", "brokenPipe",
+         ".error (.write .BrokenPipe)", "Some(Err(Write(BrokenPipe)))", "Some(Ok(true))"),
     ]:
         assert source.count(old) == 1
         mutant.write_text(source.replace(old, new))
-        changed, = stream_traces(work, mutant, [(2, fail)])
-        original = traces[cases.index((2, fail))]
-        assert changed != original and changed.split()[-1] == original.split()[-1], changed
+        changed, = stream_traces(work, mutant, [case])
+        original = traces[cases.index(case)]
+        assert before in original and changed == original.replace(before, after), changed
         check = work / "Mutation.lean"
         check.write_text("import StreamSpec\nopen StreamChecks\n"
-                         f"example : ¬ ({claim}) := by decide +kernel\n")
+                         f"example : observe ({case}) ≠ some ({result}, {case}) := by decide +kernel\n")
         execute("lean", check, cwd=work)
 
 
@@ -571,8 +577,8 @@ def main(work):
     stream(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 88 cases. "
-          "The wasm32 width check passed. Lean rejected 15 mutations, stopped four invalid accesses "
+    print("Lean, interpreter and native code agree on 90 cases. "
+          "The wasm32 width check passed. Lean rejected 17 mutations, stopped four invalid accesses "
           "and blocked two oversized read replies.")
 
 
