@@ -195,6 +195,7 @@ subset leaves the rest of a proposal open.
 | 0380 | [Record sequences](adr/0380-typed-sequences.md) preserve the earlier matches if growth fails. An indexed read copies a value. A live slice prevents the next append. | Elements must be Copy records without owners or borrowed views. Storage still requires an allocator identity. |
 | 0400 | [Task manifest decoder](adr/0400-task-manifests.md) validates named tasks and returns byte ranges into the source. Three manifests agree with Python’s TOML reader. | This subset rejects escapes. The example caller accepts at most 16,384 input bytes. A tool name grants no execution authority. |
 | 0401 | [Task graph](adr/0401-task-graph.md) detects cycles and duplicate edges. Both engines match an independent scheduler on 194 cases. | The caller must validate unique names and keep the source stable. Claims run on one coordinator. |
+| 0402 | [Granted tools](adr/0402-granted-tools.md) take explicit argument and environment lists and drain stdout and stderr independently. The launch thread reaps the direct child. | The caller trusts the executable and working directory. Descendants can keep pipe writers open. There is no timeout. |
 
 ### What changed after writing the WebSocket pair
 

@@ -89,6 +89,8 @@ fn shared_service(symbol: &str) -> bool {
         .strip_prefix(PREFIX)
         .is_some_and(|s| s == "SharedRead" || SHARED.iter().any(|&(service, _)| service == s))
 }
+pub const APPEND_TOOL_ENTRY: &str = "zzAluHostAppendToolEntry";
+pub const RUN_TOOL: &str = "zzAluHostRunTool";
 pub const RUN_CHILD: &str = "zzAluHostRunChild";
 const WORKER_SCOPES: &[&str] = &[PARALLEL, CONSUME, MUTATE, SPLIT, PARTITION, CUT];
 pub const CUT: &str = "zzAluHostCutOnWorkers";
@@ -170,6 +172,10 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
         matches!(
             s.as_str(),
             RUN_CHILD
+                | RUN_TOOL
+                | APPEND_TOOL_ENTRY
+                | "zzAluHostToolError"
+                | "zzAluHostToolOutput"
                 | "zzAluHostSpawn"
                 | "zzAluHostChildWait"
                 | "zzAluHostSignalSend"
@@ -306,9 +312,18 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         "zzAluHostFsInspect" | "zzAluHostFsOpenRead" => items.contains(WALK_ENTRIES),
         "zzAluHostSharedError" => any(&[READ_SHARED, "zzAluHostSharedRead"]),
         s if shared_service(s) => items.contains(READ_SHARED),
-        "zzAluHostChildError" => any(&[RUN_CHILD, "zzAluHostSpawn"]),
+        "zzAluHostEncodeToolEntry" => items.contains(APPEND_TOOL_ENTRY),
+        "zzAluHostChildError" => any(&[
+            RUN_CHILD,
+            RUN_TOOL,
+            APPEND_TOOL_ENTRY,
+            "zzAluHostSpawn",
+            "zzAluHostToolError",
+        ]),
+        "zzAluHostToolError" => any(&[RUN_CHILD, RUN_TOOL, APPEND_TOOL_ENTRY, "zzAluHostSpawn"]),
+        "zzAluHostToolOutput" => any(&[RUN_CHILD, RUN_TOOL, "zzAluHostSpawn"]),
         "zzAluHostSpawn" | "zzAluHostChildWait" | "zzAluHostSignalSend" => {
-            items.contains(RUN_CHILD)
+            any(&[RUN_CHILD, RUN_TOOL])
         }
         "zzAluHostThreads" => any(WORKER_SCOPES),
         WORKER_CUT => items.contains(CUT),
@@ -504,11 +519,12 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 }
                 if matches!(name(&svc.name), "Spawn" | "ChildWait" | "SignalSend")
                     && visibility.toolchain(&svc.operations[0].span)
-                    && !(sig.name == RUN_CHILD && visibility.toolchain(&sig.span))
+                    && !(matches!(sig.name.as_str(), RUN_CHILD | RUN_TOOL)
+                        && visibility.toolchain(&sig.span))
                 {
                     return Err(crate::diagnostic::Error::new(
                         body.sites[inst.site].clone(),
-                        "child operations require runChild",
+                        "child operations require runChild or runTool",
                     ));
                 }
                 if matches!(name(&svc.name), "ProbeRead" | "ProbeWrite")
@@ -614,7 +630,9 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         "a connection callback cannot block its worker on directory enumeration",
                     ));
                 }
-                if callee.name == RUN_CHILD && visibility.toolchain(&callee.span) {
+                if matches!(callee.name.as_str(), RUN_CHILD | RUN_TOOL)
+                    && visibility.toolchain(&callee.span)
+                {
                     return Err(fail("a worker cannot supervise a child process"));
                 }
                 if trusted(callee, visibility) {
@@ -744,6 +762,7 @@ pub fn emit(
                 | "zzAluHostWasiTcpError"
                 | "zzAluHostListError"
                 | "zzAluHostChildError"
+                | "zzAluHostToolError"
                 | "zzAluHostClockError"
                 | "zzAluHostConnectError"
                 | "zzAluHostSocketCloseError"
@@ -852,6 +871,15 @@ pub fn emit(
                 "\n#define {record}Result RecordResult{id}\ntypedef R{id} {record};\n"
             ));
         }
+    }
+    if bindings.values().any(|entry| *entry == "Spawn_run") {
+        c.push_str("\n#define ALU_RUN_CHILD\n");
+    }
+    if bindings.values().any(|entry| *entry == "Spawn_capture") {
+        let id = program.aliases.record("zzAluHostToolOutput").unwrap().id;
+        c.push_str(&format!(
+            "\n#define ALU_TOOL\ntypedef RecordResult{id} ToolResult;\n"
+        ));
     }
     if bindings
         .values()

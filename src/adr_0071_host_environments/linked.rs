@@ -301,6 +301,18 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                 "ChildWait" => names.extend(["waitpid", "poll"]),
                 "SignalSend" => names.extend(["kill"]),
                 "Spawn" => {
+                    if request.method == Some("capture") {
+                        names.extend(["strcmp", "strncmp", "strlen"]);
+                        if darwin {
+                            names.extend([
+                                "pipe",
+                                "fcntl",
+                                "close",
+                                "read",
+                                "posix_spawn_file_actions_adddup2",
+                            ]);
+                        }
+                    }
                     names.extend([
                         "getenv",
                         "sigaction",

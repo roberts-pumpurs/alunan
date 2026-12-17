@@ -342,6 +342,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0380. Grow a sequence of record values](adr/0380-typed-sequences.md) | Implemented for Copy records | Trace a failed append from the match list to the allocator and the deferred release. |
 | [0400. Decode task manifests as byte ranges](adr/0400-task-manifests.md) | Implemented for task manifests | Find a dependency name and the byte offset of a malformed field. |
 | [0401. Claim a task only after its prerequisites succeed](adr/0401-task-graph.md) | Implemented for task graphs | Check which jobs can start after a failure or cancellation. |
+| [0402. Run a granted tool and capture both streams](adr/0402-granted-tools.md) | Implemented on native launch threads | Trace executable, argument and environment grants separately. Check both captured prefixes and truncation flags. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

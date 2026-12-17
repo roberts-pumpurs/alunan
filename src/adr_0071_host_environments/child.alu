@@ -1,8 +1,17 @@
 enum zzAluHostChildError {
     Start(usize), Signalled(usize), Cancelled, Wait(usize), Signal(usize)
 }
+enum zzAluHostToolError {
+    Child(zzAluHostChildError), Denied, Invalid, Capture(usize)
+}
+struct zzAluHostToolOutput implements Copy {
+    pub status: usize, pub outLen: usize, pub errLen: usize,
+    pub outTruncated: Bool, pub errTruncated: Bool
+}
 effect zzAluHostSpawn {
     fn run() -> Result<usize, zzAluHostChildError>;
+    fn capture(tool: Bytes, args: Bytes, env: Bytes, out: &mut [u8], err: &mut [u8])
+        -> Result<zzAluHostToolOutput, zzAluHostToolError>;
 }
 effect zzAluHostChildWait {
     fn wait() -> Unit;
@@ -14,4 +23,35 @@ effect zzAluHostSignalSend {
 fn zzAluHostRunChild() -> Result<usize, zzAluHostChildError>
     needs zzAluHostSpawn, zzAluHostChildWait, zzAluHostSignalSend, Stall {
     zzAluHostSpawn.run()
+}
+
+fn zzAluHostRunTool(tool: Bytes, args: Bytes, env: Bytes, out: &mut [u8], err: &mut [u8])
+    -> Result<zzAluHostToolOutput, zzAluHostToolError>
+    needs zzAluHostSpawn, zzAluHostChildWait, zzAluHostSignalSend, Stall {
+    zzAluHostSpawn.capture(tool, args, env, &mut out, &mut err)
+}
+
+fn zzAluHostAppendToolEntry(dest: &mut [u8], used: usize, entry: Bytes)
+    -> Result<{ n: usize | n <= dest.len() }, zzAluHostToolError> {
+    let mut at = 0;
+    while at < entry.len() {
+        if entry[at] == 0u8 { return Err(zzAluHostToolError.Invalid); }
+        at += 1;
+    }
+    zzAluHostEncodeToolEntry(&mut dest, used, entry)
+}
+
+fn zzAluHostEncodeToolEntry(dest: &mut [u8], used: usize, entry: Bytes)
+    -> Result<{ n: usize | n <= dest.len() }, zzAluHostToolError> {
+    if used > 16384 || entry.len() > 16384 { return Err(zzAluHostToolError.Invalid); }
+    let end = used + 2 + entry.len();
+    if end > dest.len() || end > 16384 { return Err(zzAluHostToolError.Invalid); }
+    dest[used] = lowByte(entry.len());
+    dest[used + 1] = lowByte(shiftRight(entry.len(), 8));
+    let mut i = 0;
+    while i < entry.len() {
+        dest[used + 2 + i] = entry[i];
+        i += 1;
+    }
+    Ok(end)
 }

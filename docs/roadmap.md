@@ -91,8 +91,9 @@ The [manifest parser](adr/0400-task-manifests.md) and
 [dependency graph](adr/0401-task-graph.md) pass separate interpreter and
 native comparisons. Connect the parser's name spans to the graph and
 check the launch order of [the package tasks](../examples/task-config/tasks.toml).
-The [implementation checklist](implementation.md#task-runner) tracks process
-authority, output capture, cancellation and invalidation.
+[Granted tools](adr/0402-granted-tools.md) capture both output streams and
+return the direct child's status. The [implementation checklist](implementation.md#task-runner)
+tracks the remaining work on scheduling and invalidation.
 
 ## Implementation order
 

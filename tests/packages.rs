@@ -5038,6 +5038,69 @@ fn a_model_requires_a_registered_case_and_a_resolvable_coverage_root() {
 }
 
 #[test]
+fn supervised_child_entries_reject_nul_and_short_storage_before_writing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "entries.alu", include_str!("library/tool-entries.alu"));
+    ok(dir, &["run", "entries.alu"]);
+    ok(dir, &["build", "entries.alu", "-o", "entries"]);
+    assert!(
+        Command::new(dir.join("entries"))
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+fn supervised_child_captures_granted_tools() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "tool.alu", include_str!("library/tool.alu"));
+    let report = String::from_utf8(ok(dir, &["explain", "--host", "tool.alu"]).stdout).unwrap();
+    for grant in ["ALUNAN_TOOL_", "ALUNAN_ARGV_", "ALUNAN_ENV_"] {
+        assert!(report.contains(grant), "{report}");
+    }
+    assert!(!report.contains("ALUNAN_SPAWN"), "{report}");
+    fs::write(dir.join("tool.c"), ok(dir, &["dump-c", "tool.alu"]).stdout).unwrap();
+    for bin in ["tool-probe", "tool-provider"] {
+        assert!(
+            Command::new("cc")
+                .args(["-std=c11", "-O2", "-UNDEBUG", "-I"])
+                .arg(dir)
+                .arg(format!("tests/library/{bin}.c"))
+                .arg("-o")
+                .arg(dir.join(bin))
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let probe = dir.join("tool-probe");
+    assert!(
+        Command::new(dir.join("tool-provider"))
+            .arg(&probe)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    ok(dir, &["build", "tool.alu", "-o", "tool"]);
+    let mut run = Command::new(dir.join("tool"));
+    run.env_clear().env("ALUNAN_SPAWN", &probe);
+    assert_eq!(run.status().unwrap().code(), Some(2));
+    run.env_remove("ALUNAN_SPAWN").env("ALUNAN_TOOLS", "1");
+    assert_eq!(run.status().unwrap().code(), Some(10));
+    run.env("ALUNAN_TOOL_probe", &probe)
+        .env("ALUNAN_ARGV_probe", "all");
+    assert_eq!(run.status().unwrap().code(), Some(10));
+    run.env("ALUNAN_ENV_probe", "all");
+    assert_eq!(run.status().unwrap().code(), Some(0));
+    run.env("ALUNAN_TOOL_probe", dir.join("missing"));
+    assert_eq!(run.status().unwrap().code(), Some(12));
+}
+
+#[test]
 fn supervised_child_has_no_inherited_grants_and_one_terminal_wait() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
@@ -5097,17 +5160,6 @@ fn supervised_child_needs_all_permissions_and_the_launch_thread() {
             .contains("ALUNAN_SPAWN")
     );
     ok(dir, &["check", "--target", "wasm32-wasip2", "unused.alu"]);
-    for effect in ["Spawn", "ChildWait", "SignalSend", "Stall"] {
-        let needs = "Spawn, ChildWait, SignalSend, Stall";
-        let remaining = needs
-            .split(", ")
-            .filter(|name| *name != effect)
-            .collect::<Vec<_>>()
-            .join(", ");
-        let missing = source.replace(needs, &remaining);
-        write(dir, "child.alu", &missing);
-        err(dir, &["check", "child.alu"], effect);
-    }
     for op in ["Spawn.run()", "ChildWait.wait()", "SignalSend.cancel()"] {
         write(
             dir,
@@ -5123,10 +5175,60 @@ fn supervised_child_needs_all_permissions_and_the_launch_thread() {
             "child operations require runChild",
         );
     }
+    check_child_permissions(dir, source);
+}
+
+#[test]
+fn supervised_child_capture_needs_all_permissions_and_the_launch_thread() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/tool.alu");
+    write(dir, "child.alu", source);
+    ok(dir, &["check", "child.alu"]);
+    err(
+        dir,
+        &["check", "child.alu", "--target", "wasm32-wasip2"],
+        "has no binding",
+    );
+    write(
+        dir,
+        "child.alu",
+        &source.replace("match runTool(", "match Spawn.capture("),
+    );
+    err(
+        dir,
+        &["check", "child.alu"],
+        "child operations require runChild or runTool",
+    );
+    write(
+        dir,
+        "child.alu",
+        &source.replace("&mut out, &mut err", "&mut out, &mut out"),
+    );
+    err(dir, &["check", "child.alu"], "already borrowed");
+    check_child_permissions(dir, source);
+}
+
+fn check_child_permissions(dir: &Path, source: &str) {
+    for effect in ["Spawn", "ChildWait", "SignalSend", "Stall"] {
+        let needs = "Spawn, ChildWait, SignalSend, Stall";
+        let remaining = needs
+            .split(", ")
+            .filter(|name| *name != effect)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let missing = source.replace(needs, &remaining);
+        write(dir, "child.alu", &missing);
+        err(dir, &["check", "child.alu"], &format!("requires {effect}"));
+    }
     let worker = source.replace("fn main()", "fn helper()");
     write(dir, "child.alu", &format!("use std::thread::{{Threads,parallel}};\n{worker}
         fn work(i: usize, total: usize) -> Int needs Spawn, ChildWait, SignalSend, Stall {{ helper() }}
         fn main() -> Int needs Threads, Spawn, ChildWait, SignalSend, Stall {{ parallel(work) }}"));
+    err(dir, &["check", "child.alu"], "worker cannot supervise");
+    write(dir, "child.alu", &format!("use std::net::{{TcpStream, NetAccept, NetClose, serve}};\n{worker}
+        fn connection(stream: &TcpStream) -> Unit needs Spawn, ChildWait, SignalSend, Stall {{ discard helper(); }}
+        fn main() -> Int needs NetAccept, NetClose, Spawn, ChildWait, SignalSend, Stall, Suspend {{ serve(connection) }}"));
     err(dir, &["check", "child.alu"], "worker cannot supervise");
 }
 

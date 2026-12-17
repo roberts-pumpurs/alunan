@@ -69,7 +69,7 @@ first caller. Each step below can fail independently.
       and run a diamond graph with either sibling finishing first.
       Failed prerequisites and cancellation must prevent launch.
 - [ ] Connect both libraries and plan the [example manifest](../examples/task-config/tasks.toml).
-- [ ] Run a granted executable with arguments and a bounded output
+- [x] Run a [granted executable](adr/0402-granted-tools.md) with arguments and a bounded output
       capture. Fill both pipes beyond capacity, cancel the job and
       check that the child was reaped and the descriptors closed.
 - [ ] Run this repository's actual build and tests from the manifest.

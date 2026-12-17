@@ -24,6 +24,10 @@ for cpu in aarch64 x86_64; do
     "$alu" dump-c --target "$target" tests/library/child.alu > "$dir/child.c"
     compile -include "$PWD/tests/library/child-wait.c" "$dir/child.c" -o "$dir/observed"
     compile tests/library/child-probe.c -o "$dir/probe"
+    "$alu" build --target "$target" tests/library/tool.alu -o "$dir/tool"
+    compile tests/library/tool-probe.c -o "$dir/tool-probe"
+    "$alu" dump-c --target "$target" tests/library/tool.alu > "$dir/tool.c"
+    compile -I "$dir" tests/library/tool-provider.c -o "$dir/tool-provider"
     "$alu" build --target "$target" tests/library/list.alu -o "$dir/list"
     "$alu" dump-c --target "$target" tests/library/list.alu > "$dir/list.c"
     compile -include "$PWD/tests/library/list-errors.c" "$dir/list.c" -o "$dir/list-errors"
@@ -83,6 +87,9 @@ for cpu in aarch64 x86_64; do
             python3 tree.py ./tree ./tree-read
             (cd /tmp && mkdir -p tree/a/b && touch tree/a/b/leaf && /checks/tree-provider)
             python3 child.py ./child ./observed ./probe
+            ./tool-provider ./tool-probe
+            ALUNAN_TOOLS=1 ALUNAN_TOOL_probe=/checks/tool-probe \
+                ALUNAN_ARGV_probe=all ALUNAN_ENV_probe=all ./tool
             ./signed
             ./i2c
             ./spi
