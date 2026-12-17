@@ -3,7 +3,7 @@
     rw [Nat.ble_eq] at inside
 {compare}
     cases equal : Nat.beq _ _ <;> cbv
-    case true =>
+    case' true =>
 {next_byte}
   all_goals
     apply resume {check}
