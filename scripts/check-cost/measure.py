@@ -49,7 +49,8 @@ def check(compiler, package, home, trace=False):
         err.seek(0)
         output = proc.returncode, out.read(), err.read()
     rss = usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
-    return output, {"wall_ns": wall, "peak_rss_bytes": rss}
+    cpu = round((usage.ru_utime + usage.ru_stime) * 1_000_000_000)
+    return output, {"wall_ns": wall, "cpu_ns": cpu, "peak_rss_bytes": rss}
 
 
 def arithmetic(stderr):
