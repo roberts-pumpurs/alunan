@@ -1,0 +1,60 @@
+struct ByteCursor { data: Bytes, at: usize, calls: usize }
+
+fn byteIter(data: Bytes) -> ByteCursor from data {
+    ByteCursor { data, at: 0, calls: 0 }
+}
+
+impl ByteCursor {
+    fn next(&mut self) -> Option<u8> {
+        if self.calls < 10 { self.calls += 1; }
+        let i = self.at;
+        if i >= self.data.len() { return None; }
+        self.at = i + 1;
+        Some(self.data[i])
+    }
+}
+
+fn indexed(data: Bytes) -> Bool {
+    let mut i = 0;
+    while i < data.len() {
+        if data[i] == 0u8 { return true; }
+        i += 1;
+    }
+    false
+}
+
+fn skipZero(cur: &mut ByteCursor) -> Bool {
+    for byte from cur.next() {
+        if byte == 0u8 { return true; }
+    }
+    false
+}
+
+fn scan(data: Bytes, calls: usize) -> Bool {
+    let mut cur = byteIter(data);
+    let found = skipZero(&mut cur);
+    found == indexed(data) && cur.calls == calls
+}
+
+fn isB(value: Option<u8>) -> Bool {
+    match move value { Some(byte) => byte == b'b', None => false }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !scan(b"", 1) { return 1; }
+    if !scan(b"\0", 1) { return 2; }
+    if !scan(b"a\0b", 2) { return 3; }
+    if !scan(b"ab", 3) { return 4; }
+    let mut cur = byteIter(b"a\0b");
+    for byte from cur.next() {
+        if byte == 0u8 { break; }
+    }
+    if cur.calls != 2 { return 5; }
+    let saved = cur.next();
+    if !isB(move saved) { return 6; }
+    loop {
+        match cur.next() { Some(_) => {}, None => { break; } };
+    }
+    if cur.calls != 4 { return 7; }
+    match Some(255u8) { Some(byte) => { if byte == 255u8 { return 0; } 8 }, None => 9 }
+}

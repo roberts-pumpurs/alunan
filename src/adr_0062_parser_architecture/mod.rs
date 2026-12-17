@@ -319,9 +319,38 @@ pub enum Statement {
     While(Expr, Vec<Stmt>),
     Break,
     Loop(Vec<Stmt>),
+    For(Vec<Stmt>),
     Return(Expr),
     Eval(Expr, bool),
     Tail(Expr),
+}
+
+fn cursor_loop(item: String, step: Expr, body: Vec<Stmt>, span: Span) -> Statement {
+    let arms = vec![
+        Arm {
+            variant: Some("Some".into()),
+            pattern: Pattern::Binding(item, None),
+            body,
+            span: span.clone(),
+        },
+        Arm {
+            variant: Some("None".into()),
+            pattern: Pattern::Empty,
+            body: vec![Stmt {
+                kind: Statement::Break,
+                span: span.clone(),
+            }],
+            span: span.clone(),
+        },
+    ];
+    let pull = Expr {
+        kind: Kind::Match(Box::new(step), arms),
+        span: span.clone(),
+    };
+    Statement::For(vec![Stmt {
+        kind: Statement::Eval(pull, false),
+        span,
+    }])
 }
 
 fn binary(left: Expr, op: Binary, right: Expr) -> Expr {

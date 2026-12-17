@@ -83,6 +83,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Usize => "size_t",
         Ty::Int => "intptr_t",
         Ty::Float => "double",
+        Ty::Optional(OptionItem::U8) => "uint16_t",
         Ty::Optional(_) | Ty::Text | Ty::Bytes => "Bytes",
         Ty::TextParts => "TextParts",
         Ty::RecordSlice(r) => return format!("Parts{}", r.id).into(),
@@ -543,6 +544,10 @@ fn statement(
         Op::Payload(x) if body.locals[*x].0.record_result() => format!("{}.record", local(*x)),
         Op::Payload(x) if body.locals[*x].0.buffer_result() => format!("&{}.buffer", local(*x)),
         Op::Payload(x) if body.locals[*x].0.text_result() => format!("{}.text", local(*x)),
+        Op::NoView if body.locals[inst.dest].0 == Ty::Optional(OptionItem::U8) => "256".into(),
+        Op::IsSome(x) if body.locals[*x].0 == Ty::Optional(OptionItem::U8) => {
+            format!("{} != 256", local(*x))
+        }
         Op::NoView => "(Bytes){NULL, 0}".into(),
         Op::IsSome(x) => format!("{}.data != NULL", local(*x)),
         Op::Payload(x) if matches!(body.locals[*x].0, Ty::Optional(_)) => local(*x),

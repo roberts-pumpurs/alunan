@@ -61,7 +61,7 @@ fn calls<'a>(tree: &'a [Stmt], sites: &mut Sites<'a>) {
                 expression(test, sites);
                 calls(body, sites);
             }
-            Statement::Loop(body) => calls(body, sites),
+            Statement::Loop(body) | Statement::For(body) => calls(body, sites),
             Statement::Break => {}
         }
     }

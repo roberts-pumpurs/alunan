@@ -409,10 +409,12 @@ pub fn check(
     trace: Option<&str>,
     cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
     remaining: u32,
+    cursors: &[crate::termination::CursorLoop],
 ) -> Result<Vec<(usize, Span)>> {
-    // A cached arithmetic proof says nothing about reachability of a
-    // loop exit. Only event loops carrying owners need this extra query.
-    let check_exit = body.event_loops.values().any(|event| event.owner.is_some());
+    // Arithmetic cache entries omit event-loop exits and the cursor
+    // fields that each caller preserves on its back edge.
+    let check_exit =
+        !cursors.is_empty() || body.event_loops.values().any(|event| event.owner.is_some());
     if !check_exit
         && !body.blocks.values().any(|b| {
             b.instructions
@@ -450,7 +452,7 @@ pub fn check(
         // Keep the solver's choice of loop invariants independent of which
         // earlier proofs happened to miss the cache.
         let flags = z3::with_z3_config(&z3::Config::new(), || {
-            check_with_budget(body, declaration, trace, remaining)
+            check_with_budget(body, declaration, trace, remaining, cursors)
         })?;
         assert_eq!(flags.len(), tails.len());
         if let Some(proof) = proof
@@ -541,11 +543,36 @@ struct Obligation<'a> {
     alternative: Option<Alternative>,
 }
 
+struct CursorField {
+    receiver: LocalId,
+    entry: usize,
+    returns: Vec<(SiteId, [Bool; 2])>,
+}
+
+impl CursorField {
+    fn stalled_return(
+        &self,
+        mut impossible: impl FnMut(&Bool, SiteId) -> Result<bool>,
+    ) -> Result<Option<SiteId>> {
+        let mut increasing = true;
+        let mut decreasing = true;
+        for (site, [non_increase, non_decrease]) in &self.returns {
+            increasing = increasing && impossible(non_increase, *site)?;
+            decreasing = decreasing && impossible(non_decrease, *site)?;
+            if !increasing && !decreasing {
+                return Ok(Some(*site));
+            }
+        }
+        Ok(None)
+    }
+}
+
 fn check_with_budget(
     body: &Body,
     declaration: &Span,
     trace: Option<&str>,
     budget: u32,
+    cursors: &[crate::termination::CursorLoop],
 ) -> Result<Vec<bool>> {
     let fp = Fixedpoint::new();
     let mut params = Params::new();
@@ -553,7 +580,23 @@ fn check_with_budget(
     let int = Sort::int();
     let observations = Observations::new(body);
     let initial = State::initial(body);
-    let domain = vec![&int; initial.values().count() + observations.width + 1];
+    let mut entry_history = vec![Int::from_i64(-1); observations.width];
+    let mut steps = std::collections::BTreeMap::new();
+    for cursor in cursors {
+        let (receiver, _) = body.locals.iter().next().unwrap();
+        for &(index, _) in &cursor.counters {
+            steps.entry(index).or_insert_with(|| {
+                let slot = entry_history.len();
+                entry_history.push(initial.fields[receiver][index].clone());
+                CursorField {
+                    receiver,
+                    entry: slot,
+                    returns: Vec::new(),
+                }
+            });
+        }
+    }
+    let domain = vec![&int; initial.values().count() + entry_history.len() + 1];
     let mut blocks = ArenaMap::new();
     for (n, (id, _)) in body.blocks.iter().enumerate() {
         let block = FuncDecl::new(format!("block{n}"), &domain, &Sort::bool());
@@ -656,15 +699,10 @@ fn check_with_budget(
         &fp,
         &locals,
         &inputs,
-        &at(
-            &blocks[body.entry],
-            &initial,
-            &vec![Int::from_i64(-1); observations.width],
-            &max,
-        ),
+        &at(&blocks[body.entry], &initial, &entry_history, &max),
     );
 
-    let prior = (0..observations.width)
+    let prior = (0..entry_history.len())
         .map(|_| Int::fresh_const("observed"))
         .collect::<Vec<_>>();
     locals.extend_from_slice(&prior);
@@ -908,6 +946,22 @@ fn check_with_budget(
         // execute after every operation in this block succeeded.
         valid.push(path);
         let path = Bool::and(&valid);
+        // A single field must move in one direction on every Some return.
+        // None is -1. Zero is a byte and must prove progress too.
+        if let Exit::Return(Some(value)) = block.exit {
+            for (&index, field) in &mut steps {
+                let before = &prior[field.entry];
+                let after = &state.fields[field.receiver][index];
+                let stalled = [after.le(before), after.ge(before)].map(|wrong| {
+                    let goal = Bool::fresh_const("stalled");
+                    fp.register_relation(&goal.decl());
+                    let bad = Bool::and(&[&path, &target_bounds, &state[value].ne(-1), &wrong]);
+                    rule(&fp, &vars, &bad, &goal);
+                    goal
+                });
+                field.returns.push((block.site, stalled));
+            }
+        }
         // A successful ? can extract a different record on each iteration.
         // Its fields have no relation to the previous contents of this slot.
         if let Exit::Propagate { dest, .. } = block.exit
@@ -984,6 +1038,27 @@ fn check_with_budget(
         }
         Ok(result)
     };
+    let mut results = std::collections::BTreeMap::new();
+    'caller: for cursor in cursors {
+        let mut failure = None;
+        for (index, field) in &cursor.counters {
+            if let std::collections::btree_map::Entry::Vacant(slot) = results.entry(*index) {
+                slot.insert(steps[index].stalled_return(|goal, site| {
+                    Ok(query(goal, &body.sites[site], "cursor progress")? == SatResult::Unsat)
+                })?);
+            }
+            let Some(site) = results[index] else {
+                continue 'caller;
+            };
+            failure = Some((site, field));
+        }
+        let (site, field) = failure.unwrap();
+        return Err(Error::new(
+            body.sites[site].clone(),
+            format!("cannot prove cursor progress for `{field}` on every Some return"),
+        )
+        .related(cursor.header.clone(), "this loop can request another byte"));
+    }
     for (head, event) in body.event_loops.iter() {
         let Some((id, owner)) = &event.owner else {
             continue;
@@ -1211,8 +1286,14 @@ mod tests {
     fn loop_progress_exhaustion_does_not_report_a_proven_cycle() {
         let source = include_str!("../tests/programs/loop-progress.alu");
         let graph = crate::compiler::lower_source(source).unwrap();
-        let err = check_with_budget(&graph.functions[0].body, &graph.signatures[0].span, None, 0)
-            .unwrap_err();
+        let err = check_with_budget(
+            &graph.functions[0].body,
+            &graph.signatures[0].span,
+            None,
+            0,
+            &[],
+        )
+        .unwrap_err();
         assert_eq!(&source[err.span], "i < line.len()");
         assert!(err.message.contains("inconclusive safety check"));
         assert!(err.message.contains("loop progress"));
@@ -1229,6 +1310,7 @@ mod tests {
                     &program.signatures[0].span,
                     None,
                     budget,
+                    &[],
                 )
             })
             .unwrap_err();

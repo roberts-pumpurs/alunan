@@ -83,7 +83,7 @@ pub enum Ty {
     Float,
     I64,
     Unit,
-    Optional(View),
+    Optional(OptionItem),
     Result(ResultShape, Errors),
     Arena,
     AppendFile(FileScope),
@@ -98,6 +98,30 @@ pub enum Ty {
 pub use crate::adr_0026_owned_strings::Storage;
 pub use crate::adr_0049_typed_raise::InfoExit;
 pub use crate::unions::Errors;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OptionItem {
+    U8,
+    View(View),
+}
+
+impl OptionItem {
+    pub fn from_ty(ty: Ty) -> Option<Self> {
+        match ty {
+            Ty::U8 => Some(Self::U8),
+            Ty::Bytes => Some(Self::View(View::Bytes)),
+            Ty::Text => Some(Self::View(View::Text)),
+            _ => None,
+        }
+    }
+
+    pub fn ty(self) -> Ty {
+        match self {
+            Self::U8 => Ty::U8,
+            Self::View(view) => view.ty(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum View {
@@ -288,7 +312,7 @@ impl Ty {
                 | Self::Arguments
                 | Self::TextParts
                 | Self::RecordSlice(_)
-                | Self::Optional(_)
+                | Self::Optional(OptionItem::View(_))
         ) || self.text_result()
             || matches!(self, Self::Record(record) | Self::Result(ResultShape::Record(record), _) if record.borrowed)
     }

@@ -87,6 +87,7 @@ struct Builder<'a> {
     current: BlockId,
     attempt: Option<Attempt>,
     loop_exit: Option<(BlockId, usize)>,
+    cursor_loops: Vec<(usize, crate::termination::CursorLoop)>,
     stream_loops: Vec<(BlockId, Span)>,
 }
 
@@ -96,6 +97,7 @@ pub struct Lowered {
     pub directory_callbacks: Vec<(usize, Vec<Ty>)>,
     pub library: Vec<LibraryBody>,
     pub body: Body,
+    pub cursor_loops: Vec<(usize, crate::termination::CursorLoop)>,
     pub stream_loops: Vec<(BlockId, Span)>,
 }
 
@@ -153,6 +155,7 @@ pub fn lower(
         current: entry,
         attempt: None,
         loop_exit: None,
+        cursor_loops: vec![],
         stream_loops: vec![],
     };
     for (name, ty) in &function.captures {
@@ -222,6 +225,7 @@ pub fn lower(
         directory_callbacks: b.directory_callbacks,
         library: b.library,
         body: b.body,
+        cursor_loops: b.cursor_loops,
         stream_loops: b.stream_loops,
     })
 }
@@ -547,6 +551,28 @@ impl Builder<'_> {
         }))
     }
 
+    fn cursor_step(&self, body: &[Stmt]) -> Result<Option<(usize, LocalId)>> {
+        let Some(Statement::Eval(expr, _) | Statement::Tail(expr)) = body.first().map(|s| &s.kind)
+        else {
+            return Ok(None);
+        };
+        if let Kind::Match(input, _) = &expr.kind
+            && let Kind::Method(base, method, args) = &input.kind
+            && method == "next"
+            && args.is_empty()
+            && let Kind::Name(name) = &base.kind
+            && let Some(&(receiver, _)) = self.names.get(name)
+            && matches!(self.ty(receiver), Ty::Record(_) | Ty::SelfRef(_, Some(_)))
+            && let Some((function, Some(_))) = self.inherent_method(base, method)?
+            && let sig = &self.signatures[function]
+            && matches!(sig.params.as_slice(), [(_, Ty::SelfRef(_, Some(_)))])
+            && sig.result == Ty::Optional(OptionItem::U8)
+        {
+            return Ok(Some((function, receiver)));
+        }
+        Ok(None)
+    }
+
     fn statements(&mut self, stmts: &[Stmt], kind: BlockKind) -> Result<(bool, Option<LocalId>)> {
         let mut tail = None;
         let scope_start = self.releases.len();
@@ -864,7 +890,14 @@ impl Builder<'_> {
                     self.exit(Exit::Jump(target), &s.span);
                     returned = true;
                 }
-                Statement::Loop(body) => {
+                Statement::Loop(body) | Statement::For(body) => {
+                    let cursor = self.cursor_step(body)?;
+                    if matches!(s.kind, Statement::For(_)) && cursor.is_none() {
+                        return Err(Error::new(
+                            body[0].span.clone(),
+                            "expected a named cursor with next(&mut self) -> Option<u8>",
+                        ));
+                    }
                     let after = self.new_block(&s.span);
                     let outer = self.loop_exit.replace((after, self.releases.len()));
                     let head = self.new_block(&s.span);
@@ -872,7 +905,18 @@ impl Builder<'_> {
                     self.current = head;
                     let repeats = !self.statements(body, BlockKind::Statement)?.0;
                     if repeats {
-                        if self.function.result == Ty::Never {
+                        if let Some((function, receiver)) = cursor {
+                            let proof = crate::termination::cursor_loop(
+                                &self.body,
+                                head,
+                                self.current,
+                                receiver,
+                                &self.held,
+                                &self.defs.aliases,
+                                &body[0].span,
+                            )?;
+                            self.cursor_loops.push((function, proof));
+                        } else if self.function.result == Ty::Never {
                             crate::adr_0046_never::event_loop(
                                 &self.body,
                                 head,
@@ -883,7 +927,12 @@ impl Builder<'_> {
                             self.stream_loops.push((head, s.span.clone()));
                             self.require(&[Effect::Stall], &s.span, "stream loop")?;
                         }
-                        self.exit(Exit::Jump(head), &s.span);
+                        let site = if cursor.is_some() {
+                            &body[0].span
+                        } else {
+                            &s.span
+                        };
+                        self.exit(Exit::Jump(head), site);
                     }
                     self.loop_exit = outer;
                     // Only a break in this loop can reach its continuation.
@@ -892,7 +941,7 @@ impl Builder<'_> {
                         .blocks
                         .values()
                         .any(|b| matches!(b.exit, Exit::Jump(id) if id == after));
-                    if repeats && self.function.result == Ty::Never {
+                    if repeats && cursor.is_none() && self.function.result == Ty::Never {
                         self.body.event_loops.insert(
                             head,
                             crate::adr_0046_never::EventLoop {
@@ -2599,15 +2648,12 @@ impl Builder<'_> {
         }
         if name == "Some" {
             let [item] = args else {
-                return Err(Error::new(span.clone(), "Some expects one borrowed view"));
+                return Err(Error::new(span.clone(), "Some expects one value"));
             };
             let id = self.expr(item)?;
-            let view = match self.ty(id) {
-                Ty::Text => View::Text,
-                Ty::Bytes => View::Bytes,
-                _ => return Err(Error::new(item.span.clone(), "Some expects &str or Bytes")),
-            };
-            return Ok((Ty::Optional(view), Op::Copy(id)));
+            let payload = OptionItem::from_ty(self.ty(id))
+                .ok_or_else(|| Error::new(item.span.clone(), "Some expects u8, &str or Bytes"))?;
+            return Ok((Ty::Optional(payload), Op::Copy(id)));
         }
         if name == "sliceText" || name == "findText" {
             let op = match (name, args) {
@@ -2628,7 +2674,7 @@ impl Builder<'_> {
                 }
                 _ => return Err(Error::new(span.clone(), "expected findText(text, pattern)")),
             };
-            return Ok((Ty::Optional(View::Text), op));
+            return Ok((Ty::Optional(OptionItem::View(View::Text)), op));
         }
         if name == "utf8" {
             let [source] = args else {
