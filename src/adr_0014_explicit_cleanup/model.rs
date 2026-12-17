@@ -1,6 +1,6 @@
-//! One allocation, two bindings and two shared views. The allocation and
-//! the ownership bits are independent so the invariant can detect a leak
-//! or duplicate owner. A view records its owner and the version of the bytes it saw.
+//! Two blocks, two bindings and two shared views. Block liveness and
+//! the owner slots are independent so the invariant can detect a leak
+//! or duplicate owner. A view records its owner, block and the version of the bytes it saw.
 use crate::{
     compiler::{compile, lower_source},
     data::{Body, Exit, Op},
@@ -12,6 +12,7 @@ enum Step {
     LastUse(usize),
     Clear(usize),
     Move,
+    Swap,
     Free(usize),
     Return,
 }
@@ -29,53 +30,63 @@ const SINGLE_VIEW: [Step; 7] = [
 
 #[derive(Clone, Copy, Debug)]
 struct State {
-    live: bool,
-    owners: [bool; 2],
-    version: bool,
-    views: [Option<(usize, bool)>; 2],
+    live: [bool; 2],
+    owners: [Option<usize>; 2],
+    version: [bool; 2],
+    views: [Option<(usize, usize, bool)>; 2],
     returned: bool,
 }
 
 const ENTRY: State = State {
-    live: true,
-    owners: [true, false],
-    version: false,
+    live: [true, false],
+    owners: [Some(0), None],
+    version: [false; 2],
     views: [None; 2],
     returned: false,
+};
+const PAIR: State = State {
+    live: [true; 2],
+    owners: [Some(0), Some(1)],
+    ..ENTRY
 };
 
 impl State {
     fn valid(self) -> bool {
-        self.owners.iter().filter(|&&owns| owns).count() == usize::from(self.live)
-            && self
-                .views
-                .iter()
-                .flatten()
-                .all(|&(i, version)| self.live && self.owners[i] && version == self.version)
-            && !(self.returned && self.live)
+        self.live.iter().enumerate().all(|(block, &live)| {
+            self.owners.iter().filter(|&&b| b == Some(block)).count() == usize::from(live)
+        }) && self.views.iter().flatten().all(|&(i, block, version)| {
+            self.owners[i] == Some(block) && self.version[block] == version
+        }) && !(self.returned && self.live.contains(&true))
     }
 
     fn permits(self, step: Step) -> bool {
+        let exclusive = |i: usize| {
+            self.owners[i].is_some() && self.views.iter().flatten().all(|&(owner, _, _)| owner != i)
+        };
         !self.returned
             && match step {
-                Borrow { owner, slot } => self.owners[owner] && self.views[slot].is_none(),
+                Borrow { owner, slot } => {
+                    self.owners[owner].is_some() && self.views[slot].is_none()
+                }
                 LastUse(slot) => self.views[slot].is_some(),
-                Move => self.owners[0] && self.views == [None; 2],
-                Clear(i) | Free(i) => self.owners[i] && self.views == [None; 2],
-                Return => !self.owners.contains(&true),
+                Move => exclusive(0) && self.owners[1].is_none(),
+                Swap => exclusive(0) && exclusive(1),
+                Clear(i) | Free(i) => exclusive(i),
+                Return => self.owners == [None; 2],
             }
     }
 
     fn apply(mut self, step: Step) -> Self {
         match step {
-            Borrow { owner, slot } => self.views[slot] = Some((owner, self.version)),
-            LastUse(slot) => self.views[slot] = None,
-            Clear(_) => self.version = !self.version,
-            Move => self.owners = [false, true],
-            Free(i) => {
-                self.owners[i] = false;
-                self.live = false;
+            Borrow { owner, slot } => {
+                let block = self.owners[owner].unwrap();
+                self.views[slot] = Some((owner, block, self.version[block]));
             }
+            LastUse(slot) => self.views[slot] = None,
+            Clear(i) => self.version[self.owners[i].unwrap()] ^= true,
+            Move => self.owners[1] = self.owners[0].take(),
+            Swap => self.owners.swap(0, 1),
+            Free(i) => self.live[self.owners[i].take().unwrap()] = false,
             Return => self.returned = true,
         }
         self
@@ -92,6 +103,7 @@ fn check_steps(state: State) {
         LastUse(1),
         Clear(0),
         Clear(1),
+        Swap,
     ]) {
         if state.permits(step) {
             assert!(state.apply(step).valid(), "{state:?} {step:?}");
@@ -102,18 +114,22 @@ fn check_steps(state: State) {
 #[test]
 fn ownership_model_each_permitted_step_preserves_unique_ownership_and_live_views() {
     assert!(ENTRY.valid());
-    let views = [
-        None,
-        Some((0, false)),
-        Some((1, false)),
-        Some((0, true)),
-        Some((1, true)),
-    ];
-    for live in [false, true] {
-        for owners in [[false, false], [true, false], [false, true], [true, true]] {
+    assert!(PAIR.valid());
+    let bits = [[false, false], [true, false], [false, true], [true, true]];
+    let mut views = vec![None];
+    for owner in 0..2 {
+        for block in 0..2 {
             for version in [false, true] {
-                for first in views {
-                    for second in views {
+                views.push(Some((owner, block, version)));
+            }
+        }
+    }
+    let slots = [None, Some(0), Some(1)];
+    for live in bits {
+        for owners in slots.into_iter().flat_map(|a| slots.map(|b| [a, b])) {
+            for version in bits {
+                for &first in &views {
+                    for &second in &views {
                         for returned in [false, true] {
                             check_steps(State {
                                 live,
@@ -128,6 +144,10 @@ fn ownership_model_each_permitted_step_preserves_unique_ownership_and_live_views
             }
         }
     }
+    let viewed = PAIR.apply(Borrow { owner: 1, slot: 0 });
+    assert!(viewed.permits(Clear(0)));
+    assert!(!viewed.permits(Swap));
+    assert!(!viewed.apply(Swap).valid());
     // A check of only the first slot would permit all three invalidations.
     let state = ENTRY
         .apply(Borrow { owner: 0, slot: 0 })
@@ -144,9 +164,14 @@ fn ownership_model_each_permitted_step_preserves_unique_ownership_and_live_views
 // Follow the selected arm through the join. The only possible guard
 // is the third parameter. A conditional result moves a temporary into
 // a common slot in each arm, so both instructions implement one move.
-fn steps(body: &Body, mut flag: Option<bool>) -> Vec<Step> {
+fn steps(body: &Body, mut flag: Option<bool>, entry: State) -> Vec<Step> {
     let mut block = body.entry;
-    let mut bindings = vec![body.locals.iter().next().unwrap().0];
+    let mut bindings: Vec<_> = body
+        .locals
+        .iter()
+        .take(entry.owners.iter().flatten().count())
+        .map(|(id, _)| id)
+        .collect();
     let mut views = Vec::new();
     let mut steps = vec![];
     for _ in 0..body.blocks.len() {
@@ -163,6 +188,10 @@ fn steps(body: &Body, mut flag: Option<bool>) -> Vec<Step> {
                     }
                 }
                 Op::Len(id) => LastUse(views.iter().position(|&v| v == id).unwrap()),
+                Op::Swap([a, b]) if a.field.is_none() && b.field.is_none() => {
+                    assert_eq!([binding(a.local), binding(b.local)], [0, 1]);
+                    Swap
+                }
                 Op::Clear(place) if place.field.is_none() => Clear(binding(place.local)),
                 Op::MoveBuffer(owner) if binding(owner) == 1 => {
                     assert_eq!(steps.last(), Some(&Move));
@@ -196,17 +225,17 @@ fn steps(body: &Body, mut flag: Option<bool>) -> Vec<Step> {
     panic!("cycle in a loop-free probe")
 }
 
-fn check(source: &str, paths: &[(Option<bool>, Vec<Step>)]) -> bool {
+fn check(entry: State, source: &str, paths: &[(Option<bool>, Vec<Step>)]) -> bool {
     let graph = lower_source(source).unwrap_or_else(|e| panic!("{source}\n{e:?}"));
     for (flag, expected) in paths {
         assert_eq!(
-            &steps(&graph.functions[0].body, *flag),
+            &steps(&graph.functions[0].body, *flag, entry),
             expected,
             "{source}"
         );
     }
     let legal = paths.iter().all(|(_, path)| {
-        let mut state = ENTRY;
+        let mut state = entry;
         path.iter().all(|&step| {
             if !state.permits(step) {
                 return false;
@@ -219,7 +248,11 @@ fn check(source: &str, paths: &[(Option<bool>, Vec<Step>)]) -> bool {
         Ok(program) => {
             assert!(legal, "accepted {source}");
             for (flag, expected) in paths {
-                assert_eq!(&steps(&program.bodies[0], *flag), expected, "{source}");
+                assert_eq!(
+                    &steps(&program.bodies[0], *flag, entry),
+                    expected,
+                    "{source}"
+                );
             }
         }
         Err(err) => {
@@ -251,6 +284,7 @@ fn statements(path: &[Step]) -> String {
             LastUse(1) => "discard w.len();\n",
             Clear(0) => "a.clear();\n",
             Clear(1) => "b.clear();\n",
+            Swap => "Buffer.swap(&mut a, &mut b);\n",
             Move => "let mut b = move a;\n",
             Free(0) => "Buffer.free(move a, alloc);\n",
             Free(1) => "Buffer.free(move b, alloc);\n",
@@ -276,7 +310,7 @@ fn ownership_model_straight_line_programs_match_before_and_after_erasure() {
             let include = match step {
                 Borrow { owner: i, slot: 0 } => !borrowed && (i == 0 || moved),
                 LastUse(0) => unread,
-                Clear(_) | LastUse(_) | Borrow { .. } => unreachable!(),
+                Swap | Clear(_) | LastUse(_) | Borrow { .. } => unreachable!(),
                 Move => !moved,
                 Free(i) => frees < 2 && (i == 0 || moved),
                 Return => false,
@@ -296,7 +330,7 @@ fn ownership_model_straight_line_programs_match_before_and_after_erasure() {
         );
         let mut expected = path;
         expected.push(Return);
-        counts[usize::from(check(&source, &[(None, expected)]))] += 1;
+        counts[usize::from(check(ENTRY, &source, &[(None, expected)]))] += 1;
     }
     assert_eq!(counts, [149, 5]);
 }
@@ -337,7 +371,7 @@ fn ownership_model_joins_keep_only_the_binding_owned_on_each_reaching_path() {
                     }
                     (Some(flag), path)
                 });
-                counts[usize::from(check(&source, &paths))] += 1;
+                counts[usize::from(check(ENTRY, &source, &paths))] += 1;
             }
         }
     }
@@ -359,7 +393,7 @@ fn ownership_model_joins_keep_only_the_binding_owned_on_each_reaching_path() {
                 ],
             )
         });
-        counts[usize::from(check(&source, &paths))] += 1;
+        counts[usize::from(check(ENTRY, &source, &paths))] += 1;
     }
     assert_eq!(counts, [59, 15]);
 }
@@ -401,10 +435,52 @@ fn ownership_model_two_views_end_independently_on_either_owner() {
                         statements(&path)
                     );
                     path.push(Return);
-                    counts[usize::from(check(&source, &[(None, path)]))] += 1;
+                    counts[usize::from(check(ENTRY, &source, &[(None, path)]))] += 1;
                 }
             }
         }
     }
     assert_eq!(counts, [31, 23]);
+}
+
+#[test]
+fn ownership_model_swaps_require_both_loans_to_end() {
+    let mut counts = [0; 2];
+    for first in 0..2 {
+        for second in 0..2 {
+            for last in 0..2 {
+                let reads = [
+                    Borrow {
+                        owner: first,
+                        slot: 0,
+                    },
+                    Borrow {
+                        owner: second,
+                        slot: 1,
+                    },
+                    LastUse(1 - last),
+                    LastUse(last),
+                ];
+                for pos in 0..=reads.len() {
+                    for step in [Swap, Clear(0), Clear(1), Free(0), Free(1)] {
+                        let mut path = reads[..pos].to_vec();
+                        path.push(step);
+                        path.extend_from_slice(&reads[pos..]);
+                        for release in [Free(0), Free(1)] {
+                            if step != release {
+                                path.push(release);
+                            }
+                        }
+                        let source = format!(
+                            "fn check<A>(mut a: Buffer<A>, mut b: Buffer<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {{\n{}}}",
+                            statements(&path)
+                        );
+                        path.push(Return);
+                        counts[usize::from(check(PAIR, &source, &[(None, path)]))] += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(counts, [96, 104]);
 }

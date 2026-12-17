@@ -232,16 +232,16 @@ open wherever the model still excludes an operation.
 - [x] Extend the comparison to a branch that moves the owner on
   just one path. Check which binding the program can use at the join.
 
-#### One allocation and two bindings
+#### Two blocks and two bindings
 
 Run `cargo test --locked ownership_model`. The
-[model](../src/adr_0014_explicit_cleanup/model.rs) starts with one
-live allocation owned by `a`. It records the allocation's liveness,
-two independent ownership bits, two optional views, a version bit
-and whether the function returned. The original model had 48 states.
+[model](../src/adr_0014_explicit_cleanup/model.rs) starts with a block owned by `a` and, for swap probes, a second block
+owned by `b`. Each block has a live bit and a version bit. Each binding
+holds a block number or nothing. Two slots record shared views. A final
+bit marks return.
 
 Exactly one binding must own a live allocation. Neither binding may
-own a dead one. A view needs its original owner. Return requires all
+own a dead one. A view needs its original owner, block and version. Return requires all
 storage released. The test checks the initial state and every permitted
 step out of each state satisfying those conditions. This proves them
 by induction for the model. Remove the live-view check on release and
@@ -273,11 +273,12 @@ five legal functions.
 #### Can the first read end both loans?
 
 Search for `ownership_model_two_views` in the [model](../src/adr_0014_explicit_cleanup/model.rs).
-Each view slot is empty or holds one of two bindings and the version
+Each view slot is empty or records the binding, block and version
 of the bytes it saw. Clearing a buffer toggles the version. One bit
 suffices because the first invalid change already breaks preservation.
-The two slots and the version bit give 800 candidate states. Check
-all 12 operations from every valid state. A check of only the first
+Four bit pairs for liveness, four for versions, nine pairs of bindings,
+nine choices per view and two return states give 23,328 candidates.
+Check all 13 operations from every valid state. A check of only the first
 slot would allow a clear, move or free while the second view still
 needs the original bytes.
 
@@ -287,6 +288,17 @@ clear at every position. After both declarations, also try a release
 or a move to the remaining binding. The compiler rejected 31 programs
 and accepted 23. The test compares each source with the lowered graph
 and repeats the comparison after erasure for accepted programs.
+
+#### Can a loan block a write to the other allocation?
+
+Search for `ownership_model_swaps`. Take two views of the same block
+or one view of each. Read them in either order. Insert a swap, a clear
+or a release before, between or after these four operations. A swap
+needs both bindings free of loans. Clearing or releasing one block
+leaves views of the other intact. Of 200 functions, 104 passed and 96
+failed. These probes compare graph operations. The
+[arena example](../tests/programs/arena-swap.alu) checks the bytes after
+a swap and growth.
 
 #### Which owner reaches the join?
 
