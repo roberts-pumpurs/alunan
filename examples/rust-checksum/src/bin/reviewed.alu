@@ -22,6 +22,14 @@ fn swapSum(a: u8, b: u8) -> Bool forbids Wait, Suspend, Stall, Alloc, Panic, Abo
     before == checksum(&bytes[0..2])
 }
 
+fn incrementSum(a: u8) -> Bool forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
+    let mut bytes = [0u8; 2];
+    bytes[0] = a;
+    let before = checksum(&bytes[0..2]);
+    bytes[1] = 1u8;
+    before < checksum(&bytes[0..2])
+}
+
 fn main() -> Int forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
     if checksum(b"\x01\x00\xff") != 256u32 { return 1; }
     if checksum(b"") != 0u32 { return 2; }
@@ -31,5 +39,6 @@ fn main() -> Int forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
     if window(bytes, 4, 3) != 0u32 { return 5; }
     if window(bytes, 0, 6) != 0u32 { return 6; }
     if !swapSum(23u8, 45u8) { return 7; }
+    if !incrementSum(255u8) { return 8; }
     0
 }

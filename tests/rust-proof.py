@@ -89,21 +89,34 @@ def snapshot(work):
     command = app / "src/bin/reviewed.alu"
     original = command.read_text()
 
-    def graph(item, namespace):
+    def graph(item, namespace, *options):
         # Keep each export intact apart from the shared Subject namespace.
-        graph = run(app, *dump[:-1], item, "--assume", "rust::checksums::digest")
-        assert graph.count("Subject") == 2
+        graph = run(
+            app, *dump[:-1], item, "--assume", "rust::checksums::digest", *options
+        )
+        assert graph.count("Subject") == (4 if "--machine" in options else 2)
         return graph.replace("namespace Subject\n", f"namespace {namespace}\n").replace(
             "end Subject\n", f"end {namespace}\n"
         )
 
     (work / "WindowGraph.lean").write_text(graph("window", "WindowGraph"))
     (work / "SwapGraph.lean").write_text(graph("swapSum", "SwapGraph"))
+    (work / "IncrementGraph.lean").write_text(
+        graph("incrementSum", "IncrementGraph", "--machine")
+    )
+    command.write_text(original.replace("    bytes[1] = 1u8;\n", ""))
+    (work / "WrongIncrement.lean").write_text(
+        graph("incrementSum", "IncrementGraph", "--machine")
+    )
     command.write_text(original.replace("&data[first..past]", "&data[0..past]"))
     (work / "WrongWindow.lean").write_text(graph("window", "WindowGraph"))
     command.write_text(original.replace("    bytes[0] = b;\n    bytes[1] = a;\n", ""))
     (work / "WrongSwap.lean").write_text(graph("swapSum", "SwapGraph"))
-    command.write_text(original.replace("checksum(&bytes[0..2])", "checksum(first)"))
+    command.write_text(
+        original.replace(
+            "before == checksum(&bytes[0..2])", "before == checksum(first)"
+        )
+    )
     try:
         graph("swapSum", "SwapGraph")
     except RuntimeError as err:
@@ -287,12 +300,13 @@ def check(work, symbol, env, mutation):
         file = f"AlunanBridge/{name}"
         run(work, "lean", "-o", file + ".olean", file + ".lean", env=env)
     shutil.copy(proof.parent / "Alunan.lean", work)
-    for graph in ["Subject", "WindowGraph", "SwapGraph"]:
+    graphs = ["Subject", "WindowGraph", "SwapGraph", "IncrementGraph"]
+    for graph in graphs:
         shutil.copy(work.parent / f"{graph}.lean", work)
-    for name in ["Alunan", "Subject", "WindowGraph", "SwapGraph"]:
+    for name in ["Alunan", *graphs]:
         run(work, "lean", "-o", name + ".olean", name + ".lean", env=env)
     shutil.copy(proof / "Checksum.lean", work)
-    for module in ["Bridge", "Loan", "Window", "Reuse"]:
+    for module in ["Bridge", "Loan", "Window", "Reuse", "Increment"]:
         template = (proof / f"{module}.lean.in").read_text()
         (work / f"{module}.lean").write_text(template.replace("BRIDGE_SYMBOL", symbol))
     for module, theorems, bad in [
@@ -305,6 +319,15 @@ def check(work, symbol, env, mutation):
         ),
         ("Window", ["Window.call", "Window.from_heap"], None),
         ("Reuse", ["Reuse.stale", "Reuse.swap"], None),
+        (
+            "Increment",
+            [
+                "Increment.increases",
+                "Increment.wrongCalls",
+                "IncrementGraph.replayMachine_agrees",
+            ],
+            None,
+        ),
     ]:
         result = subprocess.run(
             ["lean", "-o", module + ".olean", module + ".lean"],
@@ -334,6 +357,7 @@ def check(work, symbol, env, mutation):
             }
             print(theorem, axioms)
     for graph, wrong, module, diagnostic in [
+        ("IncrementGraph", "WrongIncrement", "Increment", "unsolved goals"),
         ("SwapGraph", "WrongSwap", "Reuse", "unsolved goals"),
         ("WindowGraph", "WrongWindow", "Window", "unsolved goals"),
         ("Subject", "Wrong", "Bridge", "rfl"),

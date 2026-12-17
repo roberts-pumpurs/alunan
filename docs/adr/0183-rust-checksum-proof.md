@@ -28,8 +28,9 @@ Require `--assume rust::checksums::digest` for Lean export of the
 Limit this boundary to admitted functions taking a shared byte slice
 and returning u32. The export retains the assumed answer. It grants no
 effects and does not change [review](0090_rust_support/0090-foreign-interfaces.md).
-As with other assumptions, the machine supplies one answer per selected
-boundary. The theorem below checks one call per invocation.
+The theorem below uses one fixed answer and checks one call per
+invocation. [Ordered calls](0211-checksum-answers.md) let one boundary
+return different results within an invocation.
 
 The [runner](../../tests/rust-proof.py) starts in a fresh copy. It
 compares the generated Cargo lock with the Alunan lock, checks the

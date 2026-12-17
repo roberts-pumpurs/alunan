@@ -104,15 +104,17 @@ theorem history {p : Program} {s t : State} {edges : List Edge}
     · simp [Edge.events, same, show (State.running m).history = m.trace from rfl]
     · simp [Edge.events, event, show (State.running m).history = m.trace from rfl]
 
-def extract (p : Program) (fuel : Nat) (args answers : List Value) :
+def extract (p : Program) (fuel : Nat) (entry : Option Machine) :
     Option (List Edge × State) := do
   guard p.wellFormed
-  return record p fuel (.running (← p.entry args answers))
+  return record p fuel (.running (← entry))
 
-theorem agrees (p : Program) (fuel : Nat) (args answers : List Value) :
-    (extract p fuel args answers).map Prod.snd = p.run fuel args answers := by
-  unfold extract Program.run
-  cases p.wellFormed <;> cases p.entry args answers
+theorem agrees (p : Program) (fuel : Nat) (entry : Option Machine) :
+    (extract p fuel entry).map Prod.snd = (do
+      guard p.wellFormed
+      return explore p fuel (.running (← entry)) : Option State) := by
+  unfold extract
+  cases p.wellFormed <;> cases entry
   · rfl
   · rfl
   · rfl
@@ -120,10 +122,18 @@ theorem agrees (p : Program) (fuel : Nat) (args answers : List Value) :
 
 end MachineView
 
-def machine := MachineView.extract program
+def machine (fuel : Nat) (args answers : List Value) :=
+  MachineView.extract program fuel (program.entry args answers)
 
 theorem machine_agrees (fuel : Nat) (args answers : List Value) :
     (machine fuel args answers).map Prod.snd = program.run fuel args answers :=
-  MachineView.agrees program fuel args answers
+  MachineView.agrees program fuel _
+
+def replayMachine (fuel : Nat) (args : List Value) (calls : List Call) :=
+  MachineView.extract program fuel (program.replayEntry args calls)
+
+theorem replayMachine_agrees (fuel : Nat) (args : List Value) (calls : List Call) :
+    (replayMachine fuel args calls).map Prod.snd = program.replay fuel args calls :=
+  MachineView.agrees program fuel _
 
 end Subject

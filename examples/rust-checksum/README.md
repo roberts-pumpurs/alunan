@@ -121,6 +121,12 @@ second loan a fresh identity. The checker rejects a bridge that saves
 the pointer in a static. Neither check detects a dangling native pointer
 at runtime.
 
+The [ordered call proof](../../docs/adr/0211-checksum-answers.md)
+checks `incrementSum` for every first byte. Changing the second byte
+from 0 to 1 increases the result by one. The reviewed command checks
+that the sum increases when the first byte is 255. The proof ties the
+two results, 255 and 256 in this case, to the same translated Rust entry.
+
 Use Python 3.11 or later, rustup, Lean 4.36.0, Nix with flakes and
 the system C compiler. From the repository root, prepare the pinned
 tools outside the checkout. The Nix override skips the extra Charon
