@@ -7,7 +7,7 @@ gives parameter and result types. Here 0.2 means 0.2.12 and 0.3
 means 0.3.3. A rule applies to both unless it names a version. The last
 section covers the separate snapshot-01 ABI.
 
-These are binding requirements. The [eleven operations](contracts.md)
+These are binding requirements. The [shared operations](contracts.md#operation-list)
 define the first milestone. The [stock profile](wasi.md) determines which
 of those a target must support in that milestone. The other effect names below are
 proposals. Specifying an operation neither installs a binding nor grants

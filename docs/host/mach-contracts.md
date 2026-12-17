@@ -4,7 +4,7 @@ Can a function with `MonoNow` put its thread to sleep? Search for
 `Monotonic.now` and `WaitUntil` below. The clock service can read a mark.
 Sleeping needs a separate effect and a wait grant.
 
-The first milestone exposes only the [eleven shared requests](contracts.md).
+The first milestone exposes only the [shared requests](contracts.md#operation-list).
 Use [Darwin's public clock bindings](darwin.md). All other operations
 below specify future contracts. Reject them during check, build and run
 until the target has a reviewed public binding. Reject direct traps even

@@ -274,12 +274,32 @@ takes borrowed writers and directories in separate lists, each in
 parameter order. The [native interface](../../src/adr_0039_native_backend/directory.c)
 takes them in source order. The host must keep each callback context
 valid until close and consume the path during the open call. A
-standalone command grants no directories.
+standalone command grants no directories by default.
 
 Run `cargo test --locked scoped_io_open`. The [native test host](../../tests/directory_host.c)
 maps one name to an existing append descriptor and duplicates it for
 the guest. It never passes guest bytes to an operating system path
 lookup. This tests a narrower grant, byte preservation and close
 counts under both sanitizers. The interpreter fails the test on any
-guest allocation. A host that walks an actual directory still needs
-to enforce the symlink, mount and file type rules above.
+guest allocation.
+
+## Native directory grants
+
+Can a command append to `api/alias.log` if it points to `today.log`
+in the same directory? Search for `managed_directory_reports_lookup_failures`
+in [the package tests](../../tests/packages.rs). Both `api/alias.log`
+and `link/today.log` pass the name check. The [native lookup](../../src/adr_0071_host_environments/files.c)
+rejects both links. Opening `api/today.log` directly preserves `old`
+and appends `record` plus a newline.
+
+Run `cargo test --locked --test packages -- managed_directory interrupted_file_close`.
+Follow `open_regular` to the descriptor checks and read the
+[launcher's obligations](0120-managed-directories.md#decision) for
+mounts and file types. If Linux lacks `openat2`, the lookup returns
+`OpenError.Unsupported`. Only the [Linux test fixture](../../tests/library/file-errors.sh)
+falls back to a supplied descriptor to test sync and close.
+
+To enumerate names, [walkDir](0189-directory-walk.md) requires three
+separate grants. An append grant alone cannot list the directory.
+Run `cargo test --locked --test packages directory_walk` for missing
+grants, a substituted link and release of both cursors.
