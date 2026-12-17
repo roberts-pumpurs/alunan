@@ -3,5 +3,6 @@ name = "tasks"
 version = "0.1.0"
 
 [dependencies]
+task_command = { path = "../task-command" }
 task_config = { path = "../task-config" }
 task_graph = { path = "../task-graph" }
