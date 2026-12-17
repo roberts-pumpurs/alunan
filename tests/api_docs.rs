@@ -115,3 +115,49 @@ fn locked_docs_reject_stale_and_malformed_locks_without_rewriting_them() {
         assert_eq!(fs::read_to_string(&lock).unwrap(), content);
     }
 }
+
+#[test]
+fn unused_library_re_exports_keep_their_public_aliases() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::create_dir(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("alunan.toml"),
+        "[package]\nname='my-api'\nversion='1.0.0'\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/lib.alu"),
+        "pub use std::fs::{readInto as read, ReadFile};",
+    )
+    .unwrap();
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_alunan"))
+            .current_dir(dir)
+            .arg("check")
+            .status()
+            .unwrap()
+            .success()
+    );
+    let out = doc(dir, "my_api");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let api = String::from_utf8(out.stdout).unwrap();
+    assert!(api.contains("my_api::ReadFile\tbuiltin"));
+    assert!(api.contains("my_api::read\tpub fn readInto<S>"));
+    assert!(api.contains("needs FsRead<S>"));
+    assert!(!api.contains("my_api::readInto"));
+
+    fs::write(dir.join("src/lib.alu"), "pub use std::fs::*;").unwrap();
+    let out = doc(dir, "my_api");
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("my_api::readInto\tpub fn readInto"));
+    let out = doc(dir, "my_api::walk::walkTree");
+    assert!(out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("my_api::walk::walkTree\tpub fn walkTree")
+    );
+}

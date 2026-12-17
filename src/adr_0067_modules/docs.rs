@@ -1,5 +1,5 @@
-use super::{Binding, Item, Map, PublicItem, Set, Space, Tree};
-use crate::{adr_0068_packages, explicit::sources::Sources};
+use super::{Binding, Item, Map, Set, Space, Tree};
+use crate::{adr_0068_packages, adr_0704_api_docs as docs, explicit::sources::Sources};
 
 impl Tree {
     pub(crate) fn public_api(
@@ -7,7 +7,7 @@ impl Tree {
         sources: &Sources,
         package: &str,
         path: &str,
-    ) -> Result<Vec<PublicItem>, String> {
+    ) -> Result<Vec<(String, String)>, String> {
         let package = adr_0068_packages::ident(package)?;
         let mut parts = path.split("::").peekable();
         if parts.next() != Some(&package) {
@@ -29,7 +29,17 @@ impl Tree {
             }
         }
 
-        let spellings = self.spellings();
+        let mut spellings: Set<_> = self.spellings().into_iter().map(String::as_str).collect();
+        if self
+            .modules
+            .iter()
+            .flat_map(|m| &m.imports)
+            .any(|u| u.scope.is_none() && u.alias == "*")
+        {
+            for name in docs::spellings() {
+                spellings.insert(name);
+            }
+        }
         let mut items = Vec::new();
         let mut pending = vec![(0, package, parts, vec![0])];
         while let Some((id, prefix, mut parts, ancestors)) = pending.pop() {
@@ -45,29 +55,44 @@ impl Tree {
                         continue;
                     };
                     let path = format!("{prefix}::{name}");
-                    if let Item::Module(child) = item {
-                        // Allow two aliases of one module, but stop cycles on each path.
-                        if selected.is_some() || !ancestors.contains(&child) {
-                            let mut next = ancestors.clone();
-                            next.push(child);
-                            pending.push((child, path, parts.clone(), next));
+                    let signature = match &item {
+                        Item::Module(child) => {
+                            if selected.is_some() || !ancestors.contains(child) {
+                                let mut next = ancestors.clone();
+                                next.push(*child);
+                                pending.push((*child, path, parts.clone(), next));
+                            }
+                            continue;
                         }
-                    } else if parts.peek().is_none()
-                        && let Some(&(module, start)) = sites.get(&item)
-                    {
-                        items.push(PublicItem {
-                            path,
-                            module,
-                            start,
-                        });
-                    }
+                        Item::Toolchain(module) if selected.is_some() => {
+                            let suffix = parts
+                                .clone()
+                                .map(|part| format!("::{part}"))
+                                .collect::<String>();
+                            for (name, value) in
+                                docs::library_entries(&format!("{module}{suffix}"))?
+                            {
+                                items.push((format!("{path}{}", &name[module.len()..]), value));
+                            }
+                            continue;
+                        }
+                        _ if parts.peek().is_some() => continue,
+                        Item::Symbol(symbol) => match sites.get(&item) {
+                            Some(&(module, start)) => {
+                                docs::signature(&sources.module_source(module).1.text, start)?
+                            }
+                            None => docs::reexport(symbol)?,
+                        },
+                        Item::Toolchain(module) => format!("module {module}"),
+                    };
+                    items.push((path, signature));
                 }
             }
         }
         if items.is_empty() {
             return Err(format!("no public declarations found for {path}"));
         }
-        items.sort_by(|a, b| a.path.cmp(&b.path));
+        items.sort();
         Ok(items)
     }
 }
@@ -111,7 +136,7 @@ pub use crate::api as another;";
         assert_eq!(
             items
                 .iter()
-                .map(|item| item.path.as_str())
+                .map(|(path, _)| path.as_str())
                 .collect::<Vec<_>>(),
             [
                 "my_api::another::alias",
@@ -120,10 +145,8 @@ pub use crate::api as another;";
                 "my_api::api::original"
             ]
         );
-        for item in items {
-            let text = &loaded.sources.module_source(item.module).1.text;
-            assert_eq!(item.start, source.find("original").unwrap());
-            assert!(text[item.start..].starts_with("original()"));
+        for (_, signature) in items {
+            assert_eq!(signature, "pub fn original() -> Bool");
         }
     }
 }

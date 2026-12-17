@@ -5,12 +5,27 @@ use crate::{
 use std::collections::BTreeMap;
 
 pub(crate) fn library(path: &str) -> Result<String, String> {
-    let mut entries = BTreeMap::new();
-    let modules = LIBRARIES
+    Ok(library_entries(path)?
+        .into_iter()
+        .map(|(name, value)| format!("{name}\t{value}\n"))
+        .collect())
+}
+
+fn modules() -> impl Iterator<Item = (&'static str, &'static [&'static str], Option<&'static str>)>
+{
+    LIBRARIES
         .iter()
         .map(|&(module, names)| (module, names, None))
-        .chain(SOURCES.iter().map(|s| (s.module, s.exports, Some(s.text))));
-    for (module, names, source) in modules {
+        .chain(SOURCES.iter().map(|s| (s.module, s.exports, Some(s.text))))
+}
+
+pub(crate) fn spellings() -> impl Iterator<Item = &'static str> {
+    modules().flat_map(|(module, names, _)| module.split("::").chain(names.iter().copied()))
+}
+
+pub(crate) fn library_entries(path: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut entries = BTreeMap::new();
+    for (module, names, source) in modules() {
         if let Some(rest) = module.strip_prefix(path).and_then(|s| s.strip_prefix("::")) {
             let child = rest.split("::").next().unwrap();
             entries.insert(format!("{path}::{child}"), "module".into());
@@ -25,11 +40,7 @@ pub(crate) fn library(path: &str) -> Result<String, String> {
         for &name in selected {
             let item = format!("{module}::{name}");
             let value = if let (Some(source), Some(tokens)) = (source, &tokens) {
-                let i = tokens
-                    .windows(3)
-                    .position(|w| w[0].word == "pub" && w[2].word == name)
-                    .ok_or_else(|| format!("missing public declaration for {item}"))?;
-                declaration(source, &tokens[i..])?
+                exported(source, tokens, name)?
             } else {
                 "builtin".into()
             };
@@ -39,10 +50,28 @@ pub(crate) fn library(path: &str) -> Result<String, String> {
     if entries.is_empty() {
         return Err(format!("unknown public library path {path}"));
     }
-    Ok(entries
-        .into_iter()
-        .map(|(name, value)| format!("{name}\t{value}\n"))
-        .collect())
+    Ok(entries)
+}
+
+pub(crate) fn reexport(symbol: &str) -> Result<String, String> {
+    for source in SOURCES {
+        if let Some(name) = source
+            .exports
+            .iter()
+            .find(|name| source.symbol(name) == symbol)
+        {
+            return exported(source.text, &tokens(source.text)?, name);
+        }
+    }
+    Ok("builtin".into())
+}
+
+fn exported(source: &str, tokens: &[Token<'_>], name: &str) -> Result<String, String> {
+    let i = tokens
+        .windows(3)
+        .position(|w| w[0].word == "pub" && w[2].word == name)
+        .ok_or_else(|| format!("missing public declaration for {name}"))?;
+    declaration(source, &tokens[i..])
 }
 
 struct Token<'a> {

@@ -195,11 +195,6 @@ pub struct Tree {
     stack: Set<PathBuf>,
     facilities: Set<String>,
 }
-pub(crate) struct PublicItem {
-    pub path: String,
-    pub module: usize,
-    pub start: usize,
-}
 pub struct Crate {
     pub tree: Tree,
     pub bridge: Option<crate::adr_0091_cargo_integration::Bridge>,

@@ -187,10 +187,8 @@ fn check(
             Inspection::Editor(editor) => editor.answer(&tree, &sources, &declarations)?,
             Inspection::Docs { path, text } if root.binary.is_none() => {
                 let package = &graph.nodes[&root.package].name;
-                for item in tree.public_api(&sources, package, path)? {
-                    let source = &sources.module_source(item.module).1.text;
-                    let signature = docs::signature(source, item.start)?;
-                    text.push_str(&format!("{}\t{signature}\n", item.path));
+                for (path, signature) in tree.public_api(&sources, package, path)? {
+                    text.push_str(&format!("{path}\t{signature}\n"));
                 }
             }
             Inspection::Docs { .. } => {}
