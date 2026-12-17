@@ -12,6 +12,7 @@ fn boundary(last: Int, next: Int) -> Bool {
 
 fn main() -> Int needs Stdout {
     if !boundary(observe(b"last", 254 + 1), observe(b"next", 128 * 2)) { return 1; }
+    if toInt(256) != 256 { return 5; }
     let Ok(max) = checkedAdd(18446744073709551614, 1) else { return 2; };
     if max != 18446744073709551615 { return 3; }
     match checkedAdd(max, 1) {

@@ -44,6 +44,8 @@ def diagnostics():
     check("fn sub(x: usize) -> usize { x - 1 }",
           ("x - 1", "cannot prove the subtraction stays nonnegative"))
     check("fn convert(x: usize) -> Int { toInt(x) }", ("toInt(x)", CONVERSION))
+    check("fn small(n: usize) -> Bool { n <= 255 && toInt(n) < 8 }")
+    check("fn small(n: usize) -> Bool { toInt(n) < 8 && n <= 255 }", ("toInt(n)", CONVERSION))
     check("fn zero(b: Bytes, i: usize) -> Bool { i < b.len() && b[i] == 0u8 }")
     check("fn zero(b: Bytes, i: usize) -> Bool { b[i] == 0u8 && i < b.len() }",
           ("b[i]", "cannot prove the byte index is below the slice length"))
@@ -56,6 +58,8 @@ def diagnostics():
               (f"toInt({signed + 1})", CONVERSION), target)
         check(f"fn last() -> usize {{ {unsigned - 1} + 1 }}", target=target)
         check(f"fn over() -> usize {{ {unsigned} + 1 }}", (f"{unsigned} + 1", SUM), target)
+        product = ("65536 * 65536", "cannot prove the product fits usize")
+        check("fn product() -> usize { 65536 * 65536 * 0 }", product if bits == 32 else None, target)
         print(f"{target or 'host'} checked {bits}-bit Int and usize")
 
 

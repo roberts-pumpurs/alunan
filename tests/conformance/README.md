@@ -17,17 +17,20 @@ lock file, home, caches and binaries. Each command has a 120-second limit.
   [the task runner's `exitStatus`](../../examples/tasks/src/lib.alu)
   through a [path dependency](status/alunan.toml). The arguments print
   `last` then `next`. The package checks that 255 survives conversion and
-  256 becomes 2. Two calls to `checkedAdd` reach the largest `usize` and
-  then report overflow.
+  the runner maps 256 to 2 even though `toInt(256)` returns 256. Two calls
+  to `checkedAdd` reach the largest `usize` and then report overflow.
 * In [run.py](run.py), `main` changes `exitStatus(255)` to `exitStatus(256)`
   in the copy. Both versions exit zero. The original prints `and` and
   `kept` where the mutation prints `or`. See `execute` for the interpreter
   and native checks against the expected bytes. Both require empty stderr.
 * Search for `diagnostics` in [run.py](run.py) for signed addition,
-  a missing operand, intermediate overflow, underflow, unguarded `toInt`
-  and a byte read before its guard. The `check` function finds the expected
+  a missing operand, intermediate overflow, underflow and unguarded `toInt`.
+  Reversing the operands of `&&` puts a conversion or byte read before
+  its guard. The `check` function finds the expected
   expression in the UTF-8 bytes after a multibyte comment. It checks the
   path, byte range and message in the [JSON report](../../docs/adr/0700-check-diagnostics.md).
 * The loop over `bits` checks the largest accepted `Int` conversion and
-  `usize` sum and rejects the next value. The host uses 64 bits.
+  `usize` sum and rejects the next value. The first multiplication in
+  `65536 * 65536 * 0` must fit even though the final result would be
+  zero. The host uses 64 bits.
   `wasm32-wasip2` and `wasm32-wasip3` use 32 bits and run only `alunan check`.
