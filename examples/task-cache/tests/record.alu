@@ -1,0 +1,70 @@
+use core::bytes::equal;
+use task_cache::{encodeSuccess, fileName, reusable, taskIdentity};
+
+fn testIdentityHashesBareNameBytes() -> Bool {
+    let mut id = [0u8; 32];
+    if !taskIdentity(b"A9_build-test", &mut id) { return false; }
+    equal(&id[0..32], b"\x40\x00\x08\x15\x0a\xce\x54\xee\x72\x7f\xd6\x6a\xd0\x6e\xd4\x03\x6f\x74\xe4\xc5\xd2\x11\x2d\xc2\xd2\xe0\x66\x96\x80\x89\x45\x8f")
+}
+
+fn testLowercaseFileName() -> Bool {
+    let id = b"\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\xcc\xdd\xee\xff0123456789abcdef";
+    let mut path = [0u8; 64];
+    fileName(id, &mut path);
+    equal(&path[0..64], b"00112233445566778899aabbccddeeff30313233343536373839616263646566")
+}
+
+fn testLongNameUsesAllBytes() -> Bool {
+    let name = [b'a'; 4097];
+    let mut id = [0u8; 32];
+    let mut path = [0u8; 64];
+    if !taskIdentity(&name[0..4097], &mut id) { return false; }
+    fileName(&id[0..32], &mut path);
+    equal(&path[0..64], b"4e369b5618643c3abddd027b650bfa54810be3b418028a7c9d82299a59d008e8")
+}
+
+fn testRejectInvalidNames() -> Bool {
+    let mut id = [0u8; 32];
+    !taskIdentity(b"", &mut id) &&
+        !taskIdentity(b".", &mut id) &&
+        !taskIdentity(b"a/b", &mut id) &&
+        !taskIdentity(b"a b", &mut id) &&
+        !taskIdentity(b"a\x00", &mut id) &&
+        !taskIdentity(b"\xc3\xa9", &mut id)
+}
+
+fn testSuccessLayoutAndStaleDigests() -> Bool {
+    let id = b"iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii";
+    let key = b"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk";
+    let outputs = b"oooooooooooooooooooooooooooooooo";
+    let changed = b"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+    let mut record = [0u8; 101];
+    encodeSuccess(id, key, outputs, &mut record);
+    let data = &record[0..101];
+    equal(&data[0..5], b"ATC\x01\x01") &&
+        equal(&data[5..37], id) &&
+        equal(&data[37..69], key) &&
+        equal(&data[69..101], outputs) &&
+        reusable(data, id, key, outputs) &&
+        !reusable(data, changed, key, outputs) &&
+        !reusable(data, id, changed, outputs) &&
+        !reusable(data, id, key, changed)
+}
+
+fn testRejectMalformedRecords() -> Bool {
+    let digest = b"0123456789abcdef0123456789abcdef";
+    let mut data = [0u8; 102];
+    encodeSuccess(digest, digest, digest, &mut data[0..101]);
+    if reusable(b"ATC\x01\x00", digest, digest, digest) ||
+        reusable(&data[0..102], digest, digest, digest) { return false; }
+    let mut i = 0;
+    while i < 101 {
+        if reusable(&data[0..i], digest, digest, digest) { return false; }
+        let original = data[i];
+        data[i] = bitXor(original, 1u8);
+        if reusable(&data[0..101], digest, digest, digest) { return false; }
+        data[i] = original;
+        i += 1;
+    }
+    true
+}

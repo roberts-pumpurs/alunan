@@ -1,0 +1,55 @@
+use core::bytes::{copyBytes, equal};
+use task_key::{finish, sha256, update};
+
+fn bare(c: u8) -> Bool {
+    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') ||
+        (c >= b'0' && c <= b'9') || c == b'_' || c == b'-'
+}
+
+pub fn taskIdentity(name: Bytes, id: { b: &mut [u8] | b.len() == 32 }) -> Bool {
+    if name.len() == 0 { return false; }
+    let mut i = 0;
+    while i < name.len() {
+        if !bare(name[i]) { return false; }
+        i += 1;
+    }
+    let mut state = sha256();
+    let mut tail = [0u8; 64];
+    if !update(&mut state, &mut tail, name) { return false; }
+    finish(&mut state, &mut tail, &mut id);
+    true
+}
+
+pub fn fileName(id: { b: Bytes | b.len() == 32 }, dest: { b: &mut [u8] | b.len() == 64 }) -> Unit {
+    let hex = b"0123456789abcdef";
+    let mut i = 0;
+    while i < 32 {
+        let byte = widenUsize(id[i]);
+        dest[2 * i] = hex[byte / 16];
+        dest[2 * i + 1] = hex[byte % 16];
+        i += 1;
+    }
+}
+
+pub fn encodeSuccess(
+    id: { b: Bytes | b.len() == 32 },
+    key: { b: Bytes | b.len() == 32 },
+    outputs: { b: Bytes | b.len() == 32 },
+    dest: { b: &mut [u8] | b.len() == 101 }
+) -> Unit {
+    copyBytes(b"ATC\x01\x01", &mut dest[0..5]);
+    copyBytes(id, &mut dest[5..37]);
+    copyBytes(key, &mut dest[37..69]);
+    copyBytes(outputs, &mut dest[69..101]);
+}
+
+pub fn reusable(
+    data: Bytes,
+    id: { b: Bytes | b.len() == 32 },
+    key: { b: Bytes | b.len() == 32 },
+    outputs: { b: Bytes | b.len() == 32 }
+) -> Bool {
+    let mut expected = [0u8; 101];
+    encodeSuccess(id, key, outputs, &mut expected);
+    equal(data, &expected[0..101])
+}

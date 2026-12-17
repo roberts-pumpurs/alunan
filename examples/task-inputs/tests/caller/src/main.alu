@@ -1,0 +1,99 @@
+use alloc::*;
+use core::bytes::equal;
+use std::fs::*;
+use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend};
+use std::io::{Stdin, Stdout, readExact, writeAll};
+use task_config::{Span, item, task, validate};
+use task_inputs::{addInputs, outputDigest, projectPaths, toolDigest};
+use task_key::{Field, Sha256, addDependency, addField, finish, sha256, startKey};
+
+struct Project implements PathPolicy { const pattern: Bytes = b"**" }
+struct Tools implements PathPolicy { const pattern: Bytes = b"*" }
+
+enum Entries { Args, Env, Inputs, Outputs, Deps }
+
+fn appendEntries(state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }, data: Bytes,
+    span: &Span, entries: Entries) -> Bool needs Stdin, Stall {
+    if span.end == 0 { return true; }
+    if span.start >= span.end || span.end > data.len() { return false; }
+    let mut at = span.start + 1;
+    while at < span.end {
+        let Ok(value) = item(data, at) else { return false; };
+        if value.done { return true; }
+        if value.start > value.end || value.end > span.end || value.next <= at { return false; }
+        let bytes = &data[value.start..value.end];
+        let ok = match entries {
+            Entries.Args => addField(&mut state, &mut tail, Field.Argument, bytes),
+            Entries.Env => addField(&mut state, &mut tail, Field.Environment, bytes),
+            Entries.Inputs => addField(&mut state, &mut tail, Field.Input, bytes),
+            Entries.Outputs => addField(&mut state, &mut tail, Field.Output, bytes),
+            Entries.Deps => {
+                let mut key = [0u8; 32];
+                let Ok(read) = readExact(&mut key) else { return false; };
+                addDependency(&mut state, &mut tail, bytes, &key[0..32])
+            },
+        };
+        if !ok { return false; }
+        at = value.next;
+    }
+    false
+}
+
+fn findTask(data: Bytes, selected: Bytes, count: usize) -> usize {
+    let mut at = 0;
+    let mut i = 0;
+    while i < count {
+        let Ok(current) = task(data, at) else { return data.len(); };
+        let { next, name, ..rest } = move current;
+        if name.start > name.end || name.end > data.len() { return data.len(); }
+        if equal(&data[name.start..name.end], selected) { return at; }
+        at = next;
+        i += 1;
+    }
+    data.len()
+}
+
+fn observe(project: &ReadDir<Project>, tools: &ReadDir<Tools>, paths: Bytes,
+    data: Bytes, selected: Bytes, count: usize) -> Int needs Stdin, Stdout, Stall,
+    FsOpenRead<Project>, FsRead<Project>, FsClose<Project>, FsOpenRead<Tools>, FsRead<Tools>, FsClose<Tools> {
+    let at = findTask(data, selected, count);
+    let Ok(current) = task(data, at) else { return 1; };
+    let { tool, args, env, inputs, outputs, deps, ..rest } = move current;
+    if tool.start > tool.end || tool.end > data.len() { return 1; }
+    let id = &data[tool.start..tool.end];
+    let mut digest = [0u8; 32];
+    if !toolDigest(tools, id, &mut digest) { return 3; }
+    let mut state = sha256();
+    let mut tail = [0u8; 64];
+    if !startKey(&mut state, &mut tail, selected, id, &digest[0..32]) ||
+        !appendEntries(&mut state, &mut tail, data, &args, Entries.Args) ||
+        !appendEntries(&mut state, &mut tail, data, &env, Entries.Env) ||
+        !appendEntries(&mut state, &mut tail, data, &inputs, Entries.Inputs) ||
+        !appendEntries(&mut state, &mut tail, data, &outputs, Entries.Outputs) ||
+        !addInputs(&mut state, &mut tail, project, paths, data, move inputs) ||
+        !appendEntries(&mut state, &mut tail, data, &deps, Entries.Deps) { return 4; }
+    finish(&mut state, &mut tail, &mut digest);
+    let mut output = [0u8; 32];
+    if !outputDigest(project, paths, data, move outputs, &mut output) { return 5; }
+    let Ok(a) = writeAll(&digest[0..32]) else { return 6; };
+    let Ok(b) = writeAll(&output[0..32]) else { return 6; };
+    0
+}
+
+fn main<A>(argv: &[Bytes], project: &ReadDir<Project>, tools: &ReadDir<Tools>, alloc: &mut Allocator<A>)
+    -> Int needs FsList, FsInspect, Descend, Alloc<A>, Free<A>, Stdin, Stdout, Stall,
+    FsOpenRead<Project>, FsRead<Project>, FsClose<Project>, FsOpenRead<Tools>, FsRead<Tools>, FsClose<Tools> {
+    if argv.len() < 3 { return 1; }
+    let data = argv[1];
+    let Ok(count) = validate(data) else { return 1; };
+    let mut paths: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move paths, alloc);
+    if !projectPaths(&mut paths, alloc) { return 2; }
+    let mut i = 2;
+    while i < argv.len() {
+        let code = observe(project, tools, paths.bytes(), data, argv[i], count);
+        if code != 0 { return code; }
+        i += 1;
+    }
+    0
+}

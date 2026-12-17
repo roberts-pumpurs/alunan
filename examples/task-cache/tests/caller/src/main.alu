@@ -1,0 +1,21 @@
+use std::fs::{PathPolicy, ReadDir, FsOpenRead, FsRead, FsClose, OpenError};
+use std::io::{Stdin, readExact};
+use task_cache::{NameError, lookup};
+
+struct Cache implements PathPolicy { const pattern: Bytes = b"*" }
+
+fn main(argv: &[Bytes], root: &ReadDir<Cache>) -> Int
+    needs Stdin, Stall, FsOpenRead<Cache>, FsRead<Cache>, FsClose<Cache> {
+    if argv.len() != 2 { return 64; }
+    let mut digests = [0u8; 64];
+    let Ok(read) = readExact(&mut digests) else { return 64; };
+    match lookup(root, argv[1], &digests[0..32], &digests[32..64]) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(NameError.Invalid) => 3,
+        Err(_: OpenError) => 4,
+        Err(FinishError.Work(_)) => 5,
+        Err(FinishError.Cleanup(_, _)) => 6,
+        Err(FinishError.Both(_, _)) => 7,
+    }
+}

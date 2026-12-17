@@ -1,0 +1,25 @@
+use core::bytes::equal;
+use std::fs::*;
+use std::io::{Stdout, writeAll};
+use task_inputs::{fileDigest, toolDigest};
+
+struct Project implements PathPolicy { const pattern: Bytes = b"**" }
+struct Tools implements PathPolicy { const pattern: Bytes = b"**" }
+
+fn main(argv: &[Bytes], project: &ReadDir<Project>, tools: &ReadDir<Tools>) -> Int
+    needs FsOpenRead<Project>, FsRead<Project>, FsClose<Project>,
+    FsOpenRead<Tools>, FsRead<Tools>, FsClose<Tools>, Stdout, Stall {
+    if argv.len() != 3 { return 3; }
+    let mut digest = [0xffu8; 32];
+    let ok = if equal(argv[1], b"tool") {
+        toolDigest(tools, argv[2], &mut digest)
+    } else {
+        fileDigest(project, argv[2], &mut digest)
+    };
+    if !ok {
+        let untouched = [0xffu8; 32];
+        if !equal(&digest[0..32], &untouched[0..32]) { return 4; }
+        return 1;
+    }
+    match writeAll(&digest[0..32]) { Ok(_) => 0, Err(_) => 5, }
+}

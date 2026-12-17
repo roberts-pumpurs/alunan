@@ -1,0 +1,68 @@
+use core::bytes::equal;
+use task_config::item;
+use task_inputs::{Lookup, Selection, before, covered, lookup};
+
+fn invalid(paths: Bytes, name: Bytes, selection: Selection) -> Bool {
+    match lookup(paths, name, selection) {
+        Err(Lookup.Invalid) => true,
+        Err(Lookup.Missing) => false,
+        Ok(_) => false,
+    }
+}
+
+fn selected(paths: Bytes, name: Bytes, selection: Selection, expected: Bytes) -> Bool {
+    let Ok(range) = lookup(paths, name, selection) else { return false; };
+    range.start <= range.end && range.end <= paths.len() && equal(&paths[range.start..range.end], expected)
+}
+
+fn testDirectoryStopsAtSibling() -> Bool {
+    let paths = b"Ffile\x00Dsrc\x00Dsrc/a\x00Fsrc/a/f\x00Fsrc/a-\x00Lsrc-\x00";
+    selected(paths, b"src", Selection.Inputs, b"Dsrc\x00Dsrc/a\x00Fsrc/a/f\x00Fsrc/a-\x00") &&
+        selected(paths, b"src/a/f", Selection.Inputs, b"Fsrc/a/f\x00")
+}
+
+fn testMissingAndEmptyDirectory() -> Bool {
+    let paths = b"Dsrc\x00Fsrc-\x00";
+    if !selected(paths, b"src", Selection.Inputs, b"Dsrc\x00") { return false; }
+    match lookup(paths, b"src/missing", Selection.Inputs) {
+        Err(Lookup.Missing) => true,
+        Err(Lookup.Invalid) => false,
+        Ok(_) => false,
+    }
+}
+
+fn testOutputsRequireRegularFiles() -> Bool {
+    let paths = b"Dout\x00Fout/log\x00Lout/link\x00Oout/pipe\x00";
+    selected(paths, b"out/log", Selection.Outputs, b"Fout/log\x00") &&
+        invalid(paths, b"out", Selection.Outputs) && invalid(paths, b"out/absent", Selection.Outputs) &&
+        invalid(paths, b"out/link", Selection.Outputs) && invalid(paths, b"out/pipe", Selection.Outputs)
+}
+
+fn testLinkAndNonDirectoryParents() -> Bool {
+    let paths = b"Dsrc\x00Lsrc/link\x00Fsrc/main\x00";
+    invalid(paths, b"src", Selection.Inputs) && invalid(paths, b"src/link", Selection.Inputs) &&
+        invalid(paths, b"src/link/a/b", Selection.Inputs) && invalid(paths, b"src/main/a", Selection.Inputs) &&
+        invalid(paths, b"src/link/out", Selection.Outputs) &&
+        invalid(b"Dsrc\x00Osrc/fifo\x00", b"src", Selection.Inputs)
+}
+
+fn testInvalidPathsCannotCountAsMissing() -> Bool {
+    invalid(b"", b"", Selection.Inputs) && invalid(b"", b"/src", Selection.Inputs) &&
+        invalid(b"", b"../src", Selection.Inputs) && invalid(b"", b"src/../file", Selection.Inputs) &&
+        invalid(b"", b"src//file", Selection.Inputs) && invalid(b"", b"./src", Selection.Inputs) &&
+        invalid(b"", b"src/", Selection.Inputs) && invalid(b"", b"src\x00file", Selection.Inputs)
+}
+
+fn testFirstDeclarationWinsOnOverlap() -> Bool {
+    let data = b"[\"src/z\", \"src\", \"src/a\"]";
+    let Ok(file) = item(data, 1) else { return false; };
+    let Ok(dir) = item(data, file.next) else { return false; };
+    !covered(data, 1, 1, b"src/z") && covered(data, 1, file.next, b"src/z") &&
+        !covered(data, 1, file.next, b"src/a") && covered(data, 1, dir.next, b"src/a") &&
+        !covered(data, 1, dir.next, b"src-other/a")
+}
+
+fn testComponentOrder() -> Bool {
+    before(b"a", b"a/f") && before(b"a/f", b"a-") && before(b"a/f", b"a/g") &&
+        before(b"a/g", b"b") && !before(b"a-", b"a/f") && !before(b"a", b"a")
+}

@@ -1,0 +1,108 @@
+use core::bytes::{equal, fieldEnd};
+use std::fs::*;
+use task_config::{Span, item};
+use task_key::{Field, Sha256, addField, addFile, finish, sha256, update};
+use crate::files::fileDigest;
+
+pub enum Selection { Inputs, Outputs }
+
+pub fn addInputs<S>(state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }, root: &ReadDir<S>,
+    paths: Bytes, data: Bytes, inputs: Span) -> Bool needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Stall {
+    select(&mut state, &mut tail, root, paths, data, move inputs, Selection.Inputs)
+}
+
+pub fn outputDigest<S>(root: &ReadDir<S>, paths: Bytes, data: Bytes, outputs: Span,
+    dest: { b: &mut [u8] | b.len() == 32 }) -> Bool needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Stall {
+    let mut state = sha256();
+    let mut tail = [0u8; 64];
+    if !update(&mut state, &mut tail, b"alunan.task-outputs\x01") { return false; }
+    let ok = select(&mut state, &mut tail, root, paths, data, move outputs, Selection.Outputs);
+    if !ok { return false; }
+    finish(&mut state, &mut tail, &mut dest);
+    true
+}
+
+fn below(path: Bytes, parent: Bytes) -> Bool {
+    path.len() > parent.len() && path[parent.len()] == b'/' && equal(&path[0..parent.len()], parent)
+}
+
+pub enum Lookup { Missing, Invalid }
+
+// A directory and all its descendants form one range in component order.
+pub fn lookup(paths: Bytes, name: Bytes, selection: Selection) -> Result<Span, Lookup> {
+    if !matchesPath(b"**", name) { return Err(Lookup.Invalid); }
+    let mut start = paths.len();
+    let mut i = 0;
+    while i < paths.len() {
+        let end = fieldEnd(paths, i + 1, 0u8);
+        if end == paths.len() { return Err(Lookup.Invalid); }
+        let path = &paths[i + 1..end];
+        let kind = paths[i];
+        if start < paths.len() {
+            if !below(path, name) { break; }
+            if kind != b'F' && kind != b'D' { return Err(Lookup.Invalid); }
+        } else if equal(path, name) {
+            if kind == b'F' { return Ok(Span { start: i, end: end + 1 }); }
+            if kind != b'D' || selection == Selection.Outputs { return Err(Lookup.Invalid); }
+            start = i;
+        } else if kind != b'D' && below(name, path) {
+            return Err(Lookup.Invalid);
+        }
+        i = end + 1;
+    }
+    if start == paths.len() {
+        if selection == Selection.Outputs { return Err(Lookup.Invalid); }
+        return Err(Lookup.Missing);
+    }
+    Ok(Span { start, end: i })
+}
+
+// A previous declaration covers a file exactly or through an ancestor directory.
+pub fn covered(data: Bytes, first: usize, until: usize, path: Bytes) -> Bool {
+    let mut at = first;
+    while at < until {
+        let Ok(entry) = item(data, at) else { return false; };
+        if entry.start > entry.end || entry.end > data.len() || entry.next <= at { return false; }
+        let name = &data[entry.start..entry.end];
+        if equal(path, name) || below(path, name) { return true; }
+        at = entry.next;
+    }
+    false
+}
+
+fn select<S>(state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }, root: &ReadDir<S>,
+    paths: Bytes, data: Bytes, span: Span, selection: Selection) -> Bool
+    needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Stall {
+    if span.end == 0 { return true; }
+    if span.start >= span.end || span.end > data.len() { return false; }
+    let first = span.start + 1;
+    let mut at = first;
+    while at < span.end {
+        let Ok(entry) = item(data, at) else { return false; };
+        if entry.done { return true; }
+        if entry.start > entry.end || entry.end > span.end || entry.next <= at { return false; }
+        let name = &data[entry.start..entry.end];
+        match lookup(paths, name, selection) {
+            Err(Lookup.Invalid) => { return false; },
+            Err(Lookup.Missing) => {
+                if !addField(&mut state, &mut tail, Field.Missing, name) { return false; }
+            },
+            Ok(range) => {
+                let mut i = range.start;
+                while i < range.end && i < paths.len() {
+                    let end = fieldEnd(paths, i + 1, 0u8);
+                    if end == paths.len() { return false; }
+                    let path = &paths[i + 1..end];
+                    if paths[i] == b'F' && (selection == Selection.Outputs || !covered(data, first, at, path)) {
+                        let mut digest = [0u8; 32];
+                        if !fileDigest(root, path, &mut digest) ||
+                            !addFile(&mut state, &mut tail, path, &digest[0..32]) { return false; }
+                    }
+                    i = end + 1;
+                }
+            },
+        };
+        at = entry.next;
+    }
+    false
+}

@@ -102,6 +102,10 @@ and check both requests before starting either job. The supervisor drains
 four pipes and returns both results in request order.
 [Task keys](adr/0405-task-keys.md) distinguish
 a change to `check`, which also affects `test`, from an edit to a comment.
+[File observations](adr/0409-task-inputs.md) hash declared inputs and
+the executable. [Success records](adr/0410-task-cache.md) store the key
+and output digest. The runner must invalidate a previous success before
+launch and check the new outputs after the command succeeds.
 The [implementation checklist](implementation.md#task-runner) tracks actual
 launches, filesystem observations and reuse of earlier results.
 

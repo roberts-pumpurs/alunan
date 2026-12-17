@@ -85,8 +85,12 @@ first caller. Each step below can fail independently.
       each child, cancel pending jobs and reap every started child.
 - [x] Compare [task keys](adr/0405-task-keys.md) with an independent
       encoder. Verify the affected tasks after nine edits.
-- [ ] Read tool and project inputs under explicit grants, check output
-      contents and publish records only for successful commands.
+- [x] [Read declared files](adr/0409-task-inputs.md) under separate
+      tool and project grants. Detect edited, removed and denied files.
+- [x] [Invalidate a cache entry](adr/0410-task-cache.md) and publish its
+      replacement. Test an interrupted write and a stale or damaged record.
+- [ ] Connect both steps to the runner. Publish only after a successful
+      command and a fresh check of its declared outputs.
 - [ ] Skip current outputs on an unchanged run. Change an input, the tool
       or one task definition and check exactly which tasks rerun.
 - [ ] Export the scheduler's `cancel`, `finish` and `claim` to Lean.

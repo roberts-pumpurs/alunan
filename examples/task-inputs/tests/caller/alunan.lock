@@ -1,0 +1,34 @@
+version = 1
+
+[[package]]
+name = "observe"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+task_config = "../../../task-config"
+task_inputs = "../.."
+task_key = "../../../task-key"
+
+[[package]]
+name = "task_inputs"
+version = "0.1.0"
+source = "../.."
+
+[package.dependencies]
+task_config = "../../../task-config"
+task_key = "../../../task-key"
+
+[[package]]
+name = "task_config"
+version = "0.1.0"
+source = "../../../task-config"
+
+[package.dependencies]
+
+[[package]]
+name = "task_key"
+version = "0.1.0"
+source = "../../../task-key"
+
+[package.dependencies]

@@ -1,0 +1,6 @@
+[package]
+name = "observe_files"
+version = "0.1.0"
+
+[dependencies]
+task_inputs = { path = "../.." }

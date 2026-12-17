@@ -214,6 +214,8 @@ a hardware-independent example before adopting it as a general rule.
 * [0404. Validate the whole manifest before printing a plan](0404-task-planning.md)
 * [0405. Identify a task by its declared fields and observed inputs](0405-task-keys.md)
 * [0407. Prepare a declared command before launch](0407-task-command.md)
+* [0409. Observe declared files under separate project and tool grants](0409-task-inputs.md)
+* [0410. Invalidate the previous success before running a task](0410-task-cache.md)
 
 ### Hardware libraries
 

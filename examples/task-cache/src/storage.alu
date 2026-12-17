@@ -1,0 +1,65 @@
+use crate::record::{taskIdentity, fileName, encodeSuccess, reusable};
+use std::fs::{ReadDir, ReadFile, OpenError, CloseError, FsOpenRead, FsRead, FsClose, readInto};
+use std::fs::publish::{replaceFile, PublishError, FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose as PublishClose, FsRemove, FsRename};
+use std::io::ReadError;
+
+pub enum NameError { Invalid }
+pub type LookupError = NameError | OpenError | FinishError<Bool, ReadError, CloseError>;
+pub type StoreError = NameError | PublishError;
+
+fn identify(name: Bytes, id: { b: &mut [u8] | b.len() == 32 }, path: { b: &mut [u8] | b.len() == 64 })
+    -> Result<Unit, NameError> {
+    if !taskIdentity(name, &mut id) { return Err(NameError.Invalid); }
+    fileName(&id[0..32], &mut path);
+    Ok(())
+}
+
+fn readRecord<Cache>(file: &mut ReadFile<Cache>, id: { b: Bytes | b.len() == 32 },
+    key: { b: Bytes | b.len() == 32 }, outputs: { b: Bytes | b.len() == 32 })
+    -> Result<Bool, ReadError> needs FsRead<Cache>, Stall {
+    let mut data = [0u8; 102];
+    let mut at = 0;
+    while at < 102 {
+        let n = readInto(file, &mut data[at..102])?;
+        if n == 0 { return Ok(reusable(&data[0..at], id, key, outputs)); }
+        at += n;
+    }
+    Ok(false)
+}
+
+pub fn lookup<Cache>(root: &ReadDir<Cache>, name: Bytes, key: { b: Bytes | b.len() == 32 },
+    outputs: { b: Bytes | b.len() == 32 }) -> Result<Bool, LookupError>
+    needs FsOpenRead<Cache>, FsRead<Cache>, FsClose<Cache>, Stall {
+    let mut id = [0u8; 32];
+    let mut path = [0u8; 64];
+    identify(name, &mut id, &mut path)?;
+    let mut file = match root.openRead(&path[0..64]) {
+        Ok(f) => move f,
+        Err(OpenError.Missing) => { return Ok(false); },
+        Err(e) => { return Err(move e); },
+    };
+    let result = readRecord(&mut file, &id[0..32], key, outputs);
+    let closed = ReadFile.close(move file);
+    Ok(finish(move result, move closed)?)
+}
+
+pub fn invalidate(name: Bytes) -> Result<Unit, StoreError>
+    needs FsOpenWrite, FsCreate, FsWrite, FsSync, PublishClose, FsRemove, FsRename, Stall {
+    let mut id = [0u8; 32];
+    let mut path = [0u8; 64];
+    identify(name, &mut id, &mut path)?;
+    replaceFile(&path[0..64], b"ATC\x01\x00")?;
+    Ok(())
+}
+
+pub fn publishSuccess(name: Bytes, key: { b: Bytes | b.len() == 32 }, outputs: { b: Bytes | b.len() == 32 })
+    -> Result<Unit, StoreError>
+    needs FsOpenWrite, FsCreate, FsWrite, FsSync, PublishClose, FsRemove, FsRename, Stall {
+    let mut id = [0u8; 32];
+    let mut path = [0u8; 64];
+    identify(name, &mut id, &mut path)?;
+    let mut data = [0u8; 101];
+    encodeSuccess(&id[0..32], key, outputs, &mut data);
+    replaceFile(&path[0..64], &data[0..101])?;
+    Ok(())
+}

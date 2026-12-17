@@ -1,0 +1,16 @@
+version = 1
+
+[[package]]
+name = "task_cache"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+task_key = "../task-key"
+
+[[package]]
+name = "task_key"
+version = "0.1.0"
+source = "../task-key"
+
+[package.dependencies]

@@ -1,0 +1,6 @@
+[package]
+name = "task_cache"
+version = "0.1.0"
+
+[dependencies]
+task_key = { path = "../task-key" }
