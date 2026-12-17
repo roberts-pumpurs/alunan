@@ -1,8 +1,7 @@
 use core::bytes::equal;
 use core::fmt::formatMatchInto;
-use std::io::{Stdout, writeAll};
 
-fn main() -> Int needs Stdout, Stall {
+fn main() -> Int {
     let path = b"\xff:f";
     let text = b"\x80\0\n";
     let mut out = [b'!'; 29];
@@ -16,18 +15,12 @@ fn main() -> Int needs Stdout, Stall {
         if !equal(&out[0..out.len()], &untouched[0..untouched.len()]) { return 2; }
         capacity += 1;
     }
-    match formatMatchInto(path, 18446744073709551615, text, &mut out) {
-        Ok(n) => { discard writeAll(&out[0..n]); },
-        Err(_) => { return 3; },
-    };
-    match formatMatchInto(b"", 0, b"", &mut out) {
-        Ok(n) => { discard writeAll(&out[0..n]); },
-        Err(_) => { return 4; },
-    };
-    if !equal(&out[4..29], b"18446744073709551615:\x80\0\n\n") { return 5; }
-    match formatMatchInto(b"src", 10, b"hit", &mut out) {
-        Ok(n) => { discard writeAll(&out[0..n]); },
-        Err(_) => { return 6; },
-    };
+    let Ok(full) = formatMatchInto(path, 18446744073709551615, text, &mut out) else { return 3; };
+    if !equal(&out[0..full], b"\xff:f:18446744073709551615:\x80\0\n\n") { return 4; }
+    let Ok(short) = formatMatchInto(b"", 0, b"", &mut out) else { return 5; };
+    if !equal(&out[0..short], b":0:\n") { return 6; }
+    if !equal(&out[4..29], b"18446744073709551615:\x80\0\n\n") { return 7; }
+    let Ok(n) = formatMatchInto(b"src", 10, b"hit", &mut out) else { return 8; };
+    if !equal(&out[0..n], b"src:10:hit\n") { return 9; }
     0
 }

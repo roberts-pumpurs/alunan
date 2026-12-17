@@ -1,0 +1,13 @@
+use core::bytes::trimAscii;
+use core::fmt::formatMatchInto;
+
+pub struct Match { pub line: usize, pub start: usize, pub end: usize }
+
+pub fn render(path: Bytes, input: Bytes, hit: Match, out: &mut [u8])
+    -> Result<{ n: usize | n <= out.len() }, BoundsError | Full> {
+    let start = hit.start;
+    let end = hit.end;
+    if start > end || end > input.len() { return Err(BoundsError); }
+    let text = trimAscii(&input[start..end]);
+    Ok(formatMatchInto(path, hit.line, text, &mut out)?)
+}

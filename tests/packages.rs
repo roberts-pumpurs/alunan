@@ -1152,6 +1152,9 @@ fn clock_kinds_and_private_readings_survive_cached_edits() {
     }
 }
 
+#[path = "packages/search_text.rs"]
+mod search_text;
+
 #[test]
 fn borrowed_record_results_keep_their_source_through_propagation_and_matches() {
     let dir = tempfile::tempdir().unwrap();
