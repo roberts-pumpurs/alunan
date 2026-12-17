@@ -5,6 +5,85 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+impl Header {
+    pub(crate) fn callback(
+        name: String,
+        lifetimes: Vec<(String, Span)>,
+        params: Vec<TypeName>,
+        result: Option<TypeName>,
+        forbids: Vec<String>,
+        span: Span,
+    ) -> Self {
+        Self {
+            forbids,
+            name,
+            generics: lifetimes
+                .into_iter()
+                .map(|(name, _)| crate::syntax::Generic {
+                    arguments: vec![],
+                    name,
+                    bound: None,
+                })
+                .collect(),
+            needs: vec![],
+            from: vec![],
+            params: params
+                .into_iter()
+                .enumerate()
+                .map(|(i, ty)| Parameter::Value {
+                    mutable: false,
+                    name: format!("arg{i}"),
+                    ty,
+                })
+                .collect(),
+            result: result.unwrap_or_else(|| TypeName {
+                name: "Unit".into(),
+                bound: None,
+                args: vec![],
+                span: span.clone(),
+            }),
+            span,
+        }
+    }
+}
+
+pub(in super::super) fn callback_binding(
+    defs: &Definitions,
+    name: &str,
+    span: &Span,
+) -> Result<()> {
+    binding(defs, name, span)?;
+    if matches!(name, "bytes" | "utf8") {
+        return Err(Error::new(
+            span.clone(),
+            format!("reserved text conversion `{name}`"),
+        ));
+    }
+    Ok(())
+}
+
+pub(in super::super) fn service(
+    existing: &[Service],
+    pending: &mut Vec<Service>,
+    op: Signature,
+) -> usize {
+    if let Some(id) = existing.iter().chain(pending.iter()).position(|s| {
+        s.callback
+            && op.forbids == s.operations[0].forbids
+            && s.operations[0].needs == op.needs
+            && op.matches_operation(&s.operations[0])
+    }) {
+        return id;
+    }
+    let id = existing.len() + pending.len();
+    pending.push(Service {
+        name: format!("callback {id}"),
+        callback: true,
+        operations: vec![op],
+    });
+    id
+}
+
 fn storage_argument<'a>(defs: &Definitions, ty: &'a TypeName) -> Option<&'a str> {
     let source = match (ty.name.as_str(), ty.args.as_slice()) {
         ("Result", [value, error]) => {
@@ -59,13 +138,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             header.params.push(param);
             continue;
         };
-        binding(defs, &name, &span)?;
-        if matches!(name.as_str(), "bytes" | "utf8") {
-            return Err(Error::new(
-                span,
-                format!("reserved text conversion `{name}`"),
-            ));
-        }
+        callback_binding(defs, &name, &span)?;
         if header.name == "main" {
             return Err(Error::new(span, "main has no host callback arguments"));
         }
@@ -116,36 +189,14 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
                 brands.push(name.to_owned());
             }
         }
-        let mut operation = Header {
+        let mut operation = Header::callback(
+            name.clone(),
+            lifetimes,
+            params,
+            result,
             forbids,
-            name: name.clone(),
-            generics: lifetimes
-                .into_iter()
-                .map(|(name, _)| crate::syntax::Generic {
-                    arguments: vec![],
-                    name,
-                    bound: None,
-                })
-                .collect(),
-            needs: vec![],
-            from: vec![],
-            params: params
-                .into_iter()
-                .enumerate()
-                .map(|(i, ty)| Parameter::Value {
-                    mutable: false,
-                    name: format!("arg{i}"),
-                    ty,
-                })
-                .collect(),
-            result: result.unwrap_or_else(|| TypeName {
-                name: "Unit".into(),
-                bound: None,
-                args: vec![],
-                span: span.clone(),
-            }),
-            span: span.clone(),
-        };
+            span.clone(),
+        );
         crate::adr_0024_permission_aliases::name_sources(&mut operation)?;
         operation.generics.extend(
             brands
@@ -190,23 +241,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
                 ),
             ));
         }
-        let service = defs
-            .services
-            .iter()
-            .position(|s| {
-                s.callback
-                    && op.forbids == s.operations[0].forbids
-                    && op.matches_operation(&s.operations[0])
-            })
-            .unwrap_or_else(|| {
-                let id = defs.services.len();
-                defs.services.push(Service {
-                    name: format!("callback {id}"),
-                    callback: true,
-                    operations: vec![op],
-                });
-                id
-            });
+        let service = service(&[], &mut defs.services, op);
         callbacks.push((
             brands,
             files,

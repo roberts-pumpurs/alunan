@@ -18,7 +18,7 @@ pub fn requirement(body: &Body, inst: &Instruction) -> Option<&'static str> {
         Op::ByteRef(_, ByteIndex::First) => {
             Some("cannot prove the view is nonempty for `.ptr`, guard the borrow with `.len() > 0`")
         }
-        Op::Index(..) if matches!(dest, Ty::Record(_)) => {
+        Op::Index(..) if matches!(dest, Ty::Record(_) | Ty::Parameter(_)) => {
             Some("cannot prove the record index is below the slice length")
         }
         Op::Store(owner, ..) if body.sequence_owner(*owner).is_some() => {

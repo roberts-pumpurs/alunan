@@ -3,7 +3,7 @@
 use super::{Aliases, StructField, TypeName, reserved_type};
 use crate::{
     adr_0035_library_policies::{Declaration, Field, Record},
-    data::{Span, Ty},
+    data::{ParameterType, Span, Ty},
     diagnostic::{Error, Result},
     syntax::{Function, Header, Parameter, Stmt},
 };
@@ -17,7 +17,7 @@ pub enum Pattern {
 
 fn value(ty: Ty, span: &Span) -> Result<Ty> {
     match ty {
-        Ty::Parameter(_)
+        Ty::Parameter(ParameterType::Value(_) | ParameterType::Copy(_))
         | Ty::Bool
         | Ty::U8
         | Ty::U32
@@ -210,7 +210,7 @@ impl Template {
         };
         if copy {
             let args = (0..template.parameters.len())
-                .map(Ty::Parameter)
+                .map(|i| Ty::Parameter(ParameterType::Value(i)))
                 .collect::<Vec<_>>();
             template.instantiate(aliases, &args)?;
         }
@@ -272,10 +272,22 @@ pub fn uses_parameter(t: &TypeName, parameters: &[String], record: &impl Fn(&str
                 .any(|arg| uses_parameter(arg, parameters, record))
 }
 
+pub enum Input {
+    Value(Pattern),
+    Slice(usize),
+    Callback {
+        name: String,
+        operation: Box<Header>,
+        params: Vec<Pattern>,
+        result: Pattern,
+    },
+}
+
 pub struct GenericFunction {
     pub header: Header,
     pub parameters: Vec<String>,
-    pub inputs: Vec<Pattern>,
+    pub abstract_types: Vec<Ty>,
+    pub inputs: Vec<Input>,
     pub output: Pattern,
     pub body: Vec<Stmt>,
 }
@@ -285,37 +297,108 @@ impl GenericFunction {
         let Function {
             mut header, body, ..
         } = f;
-        if header.name == "main" || header.generics.iter().any(|g| g.bound.is_some()) {
+        if header.name == "main"
+            || header.generics.iter().any(|g| {
+                !g.arguments.is_empty() || g.bound.as_ref().is_some_and(|(b, _)| b != "Copy")
+            })
+        {
             return Err(Error::new(
                 header.span,
-                "ordinary type parameters require an unbounded helper function",
+                "ordinary type parameters require a helper with no bound or a Copy bound",
             ));
         }
+        let abstract_types = header
+            .generics
+            .iter()
+            .enumerate()
+            .map(|(i, g)| {
+                Ty::Parameter(if g.bound.is_some() {
+                    ParameterType::Copy(i)
+                } else {
+                    ParameterType::Value(i)
+                })
+            })
+            .collect::<Vec<_>>();
         let parameters: Vec<_> = std::mem::take(&mut header.generics)
             .into_iter()
             .map(|g| g.name)
             .collect();
         let mut names = std::collections::BTreeSet::new();
-        let inputs = Error::collect(header.params.iter().map(|param| {
-            let Parameter::Value { name, ty, mutable } = param else {
-                return Err(Error::new(
-                    header.span.clone(),
-                    "ordinary generic helpers require value parameters",
-                ));
+        let pattern = |ty: &TypeName| Pattern::resolve(aliases, &parameters, ty);
+        let inputs = Error::collect(std::mem::take(&mut header.params).into_iter().map(|param| {
+            let name = match &param {
+                Parameter::Value { name, .. } | Parameter::Callback { name, .. } => name,
             };
-            if !names.insert(name) {
+            if !names.insert(name.clone()) {
                 return Err(Error::new(header.span.clone(), "duplicate parameter"));
             }
-            if *mutable {
-                return Err(Error::new(
-                    ty.span.clone(),
-                    "ordinary generic parameters cannot own mutable storage",
-                ));
+            match param {
+                Parameter::Value {
+                    ref ty, mutable, ..
+                } => {
+                    if mutable {
+                        return Err(Error::new(
+                            ty.span.clone(),
+                            "ordinary generic parameters cannot own mutable storage",
+                        ));
+                    }
+                    let input = if ty.name == "&[]"
+                        && ty.bound.is_none()
+                        && let [element] = ty.args.as_slice()
+                        && let Pattern::Parameter(i) = pattern(element)?
+                    {
+                        if !matches!(abstract_types[i], Ty::Parameter(ParameterType::Copy(_))) {
+                            return Err(Error::new(
+                                element.span.clone(),
+                                format!(
+                                    "slice elements must implement Copy, declare `{}: Copy`",
+                                    parameters[i]
+                                ),
+                            ));
+                        }
+                        Input::Slice(i)
+                    } else {
+                        Input::Value(pattern(ty)?)
+                    };
+                    header.params.push(param);
+                    Ok(input)
+                }
+                Parameter::Callback {
+                    name,
+                    lifetimes,
+                    params,
+                    result,
+                    variable,
+                    forbids,
+                    span,
+                } => {
+                    if !lifetimes.is_empty() || variable.is_some() {
+                        return Err(Error::new(
+                            span,
+                            "ordinary generic helpers require effect-free value callbacks",
+                        ));
+                    }
+                    let inputs = Error::collect(params.iter().map(pattern))?;
+                    let operation =
+                        Header::callback("invoke".into(), lifetimes, params, result, forbids, span);
+                    let result = pattern(&operation.result)?;
+                    Ok(Input::Callback {
+                        name,
+                        operation: Box::new(operation),
+                        params: inputs,
+                        result,
+                    })
+                }
             }
-            Pattern::resolve(aliases, &parameters, ty)
         }))?;
         for (i, name) in parameters.iter().enumerate() {
-            if parameters[..i].contains(name) || !inputs.iter().any(|p| p.uses(i)) {
+            if parameters[..i].contains(name)
+                || !inputs.iter().any(|input| match input {
+                    Input::Value(p) => p.uses(i),
+                    Input::Slice(slot) => i == *slot,
+                    Input::Callback { .. } => false,
+                })
+            {
                 return Err(Error::new(
                     header.span,
                     format!(
@@ -324,10 +407,11 @@ impl GenericFunction {
                 ));
             }
         }
-        let output = Pattern::resolve(aliases, &parameters, &header.result)?;
+        let output = pattern(&header.result)?;
         Ok(Self {
             header,
             parameters,
+            abstract_types,
             inputs,
             output,
             body,
@@ -364,10 +448,11 @@ pub fn partition(
             .header
             .generics
             .iter()
-            .filter(|g| g.bound.is_none())
+            .filter(|g| g.bound.as_ref().is_none_or(|(b, _)| b == "Copy"))
             .map(|g| g.name.clone())
             .collect::<Vec<_>>();
-        let ordinary = |t: &TypeName| uses_parameter(t, &parameters, &|n| records.contains(n));
+        let ordinary =
+            |t: &TypeName| uses_parameter(t, &parameters, &|n| records.contains(n) || n == "&[]");
         !parameters.is_empty()
             && (ordinary(&f.header.result)
                 || f.header

@@ -66,7 +66,7 @@ fn lower_declarations(
     let resolve::Resolved {
         mut signatures,
         mut trees,
-        defs,
+        mut defs,
         ..
     } = resolved;
     for sig in &signatures {
@@ -83,8 +83,13 @@ fn lower_declarations(
             sig.outcome()?;
         }
     }
-    let functions =
-        resolve::instances::lower_all(&defs, &mut signatures, &mut trees, instances, diagnostics)?;
+    let functions = resolve::instances::lower_all(
+        &mut defs,
+        &mut signatures,
+        &mut trees,
+        instances,
+        diagnostics,
+    )?;
     Ok(Graphs {
         defs,
         signatures,

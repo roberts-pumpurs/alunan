@@ -75,6 +75,8 @@ See [record allocators](0216-record-allocators.md) and
 Ordinary generic helpers take value arguments. Each type parameter
 must occur in an input. Bounds, callbacks, raising helpers and recursion
 that changes type arguments remain outside this decision.
+[ADR 0301](0301-copy-record-slices.md) adds a `Copy` bound for record
+slices and named pure callbacks.
 
 ## Checks
 

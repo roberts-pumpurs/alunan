@@ -1,0 +1,30 @@
+use alloc::*;
+use folds::fold;
+use task_index::{Edge, Range};
+
+fn digit(acc: usize, n: usize) -> usize {
+    if acc > 9999 || n > 9 { return 0; }
+    acc * 10 + n
+}
+
+fn target(acc: usize, edge: Edge) -> usize { digit(acc, edge.target) }
+fn offset(acc: usize, edge: Edge) -> usize { digit(acc, edge.at) }
+fn limit(acc: usize, row: Range) -> usize { digit(acc, row.limit) }
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    let mut edges: Sequence<Edge, A> = Sequence.empty();
+    defer Sequence.free(move edges, alloc);
+    if fold(edges.items(), 1, target) != 1 { return 1; }
+    let Ok(_first) = appendGrowing(&mut edges, Edge { target: 2, at: 5 }, alloc) else { return 2; };
+    if fold(edges.items(), 1, target) != 12 { return 3; }
+    let Ok(_second) = appendGrowing(&mut edges, Edge { target: 3, at: 6 }, alloc) else { return 4; };
+    let Ok(_third) = appendGrowing(&mut edges, Edge { target: 3, at: 6 }, alloc) else { return 5; };
+    let items = edges.items();
+    if fold(items, 1, target) != 1233 { return 6; }
+    if fold(items, 1, offset) != 1566 { return 7; }
+
+    let rows = &[Range { first: 0, limit: 2 }, Range { first: 2, limit: 3 }];
+    if fold(rows, 4, limit) != 423 { return 8; }
+    if fold(items, 7, target) != 7233 { return 9; }
+    0
+}

@@ -1,4 +1,4 @@
-mod callbacks;
+pub(super) mod callbacks;
 mod traits;
 use crate::adr_0006_traits_and_effects::Families;
 use crate::adr_0024_permission_aliases::Contract;
