@@ -130,8 +130,9 @@ a hardware-independent example before adopting it as a general rule.
 * [0095. Foreign failure and cleanup](0090_rust_support/0095-failure-and-cleanup.md)
 * [0128. Rust error codes](0128-rust-error-codes.md)
 * [0224. Iterate by calling a named cursor's next method](0224-iterators.md)
-* [0226. Allow `else if` and inspect a borrowed result with `if let`](0226-conditionals.md)
+* [0226. Allow `else if` and inspect a borrowed Result or Option with `if let`](0226-conditionals.md)
 * [0227. Bind a payload with let-else when failure leaves the block](0227-let-else.md)
+* [0255. Inspect a named Option with if let](0255-borrowed-option-conditions.md)
 
 ## Library contracts
 

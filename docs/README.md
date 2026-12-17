@@ -272,7 +272,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0223. Keep the event byte borrowed through DMA cancellation](adr/0223-scoped-event-dma.md) | Accepted for the prototype | Keep the destination byte on loan until virtual Chip A acknowledges DMA completion or cancellation. |
 | [0224. Iterate by calling a named cursor's next method](adr/0224-iterators.md) | Proposed | The prototype checks progress in `for byte from cur.next()`. A bounded adapter can resume after a break and stop pulling after exhaustion. |
 | [0225. Match integers by value and range](adr/0225-numeric-match.md) | Proposed | The prototype checks literals and bounded ranges for overlap and reports uncovered values for the target width. |
-| [0226. Allow `else if` and inspect a borrowed result with `if let`](adr/0226-conditionals.md) | Proposed | Use direct `else if` or inspect a shared `Result` with one pattern and Boolean guards. |
+| [0226. Allow `else if` and inspect a borrowed Result or Option with `if let`](adr/0226-conditionals.md) | Proposed | Use direct `else if` or inspect a shared `Result` or `Option` with one pattern and Boolean guards. |
 | [0227. Bind a payload with let-else when failure leaves the block](adr/0227-let-else.md) | Proposed | The prototype binds `Ok(name)` and `Some(name)`. The failure path must leave the block and account for every owner. |
 | [0228. Shorten same-name fields and allow trailing commas in signatures and calls](adr/0228-syntax-conveniences.md) | Proposed | The prototype accepts same-name fields and trailing commas. A transfer of ownership still requires `move`. |
 | [0229. Run built-in and project lints on checked Alunan source](adr/0229-extensible-lints.md) | Proposed | Built-in rules support workspace levels and exact exceptions. Workspaces can add reviewed WebAssembly rules for discards. |
@@ -292,6 +292,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0251. Grant native entropy to one locked Rust dependency graph](adr/0251-rust-entropy-graph.md) | Accepted on native targets | Pin randomness access to the selected Rust libraries, features and dependency edges. A changed graph needs a fresh review. |
 | [0253. Check split UTF-8 across workers and slot reuse](adr/0253-split-utf8-slot-reuse.md) | Accepted for the prototype | Keep independent validator offsets on two workers. Start the replacement connection at zero even when it takes the retired slot. |
 | [0254. Test staged MLIR lowering on checked byte loops](adr/0254-mlir-backend.md) | Proposed | Compare specialized C, direct LLVM and MLIR on the WebSocket mask and a byte copy. Keep the existing backend throughout the experiment. |
+| [0255. Inspect a named Option with if let](adr/0255-borrowed-option-conditions.md) | Proposed | Test `&opt` in more than one branch, then consume the same saved value with `move opt`. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
