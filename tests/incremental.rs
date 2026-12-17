@@ -3260,6 +3260,84 @@ fn nested_cause_rechecks_the_payload_after_alias_resolution() {
 }
 
 #[test]
+fn let_else_rechecks_failure_before_reusing_a_successful_binding() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/text-search.alu");
+    let (before, body) = source.split_once("discard match move result").unwrap();
+    let (_, after) = body.split_once("};").unwrap();
+    let binding = format!(
+        r#"{before}let Some(text) = move result else {{
+        discard Stdout.line(b"-");
+        return ();
+    }};
+    discard Stdout.line(bytes(text));{after}"#
+    );
+    fs::write(&file, source).unwrap();
+    let expected = invoke(home, &file, "run", &[]);
+    assert!(expected.status.success(), "{expected:?}");
+    fs::write(&file, &binding).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]), expected);
+    let diagnostic = rejected_edits(home, &file, &binding.replace("return ();", "()"));
+    assert!(diagnostic.contains("must diverge"), "{diagnostic}");
+    fs::write(&file, &binding).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]), expected);
+}
+
+#[test]
+fn let_else_keeps_read_bounds_and_evaluates_each_reader_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let (reader, _) = include_str!("programs/trait-count.alu")
+        .split_once("fn main()")
+        .unwrap();
+    let reader = reader
+        .replace("impl Reader<{}>", "impl Reader<{Stdout}>")
+        .replace("}, Fault> {", "}, Fault> needs Stdout {")
+        .replace("if !self.live", "discard Stdout.line(cmd); if !self.live");
+    for bindings in [
+        "let a = match forward(&mut port, &mut data) { Ok(n) => n, Err(_) => { return 1; }, };
+         let b = match direct(&mut port, &mut data[1..3]) { Ok(n) => n, Err(_) => { return 2; }, };",
+        "let Ok(a) = forward(&mut port, &mut data) else { return 1; };
+         let Ok(b): Result<usize, Fault> = direct(&mut port, &mut data[1..3]) else { return 2; };",
+    ] {
+        let program = format!(
+            r#"use std::io::*;
+{reader}
+fn main(args: &[Bytes]) -> Int needs Stdout {{
+    let mut port = Port {{ live: args.len() == 1 }};
+    let mut data = [0u8; 3];
+    {bindings}
+    discard &data[0..a];
+    discard &data[1..1+b];
+    if a != 3 || b != 2 {{ return 3; }}
+    0
+}}"#
+        );
+        fs::write(&file, program).unwrap();
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        let exe = {
+            let path = home.join("native");
+            let build = invoke(home, &file, "build", &["-o", path.to_str().unwrap()]);
+            assert!(build.status.success(), "{build:?}");
+            path
+        };
+        for (args, code, output) in [
+            (&[][..], 0, &b"query\nquery\n"[..]),
+            (&["offline"][..], 1, &b"query\n"[..]),
+        ] {
+            let run = invoke(home, &file, "run", args);
+            assert_eq!(run.status.code(), Some(code), "{run:?}");
+            assert_eq!(run.stdout, output);
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            assert_eq!(Command::new(&exe).args(args).output().unwrap(), run);
+        }
+    }
+}
+
+#[test]
 fn match_block_rechecks_arm_scopes_loan_exits_and_tail_types() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();

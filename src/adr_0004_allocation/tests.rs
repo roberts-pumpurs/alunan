@@ -1593,9 +1593,31 @@ fn nested_owner_releases_only_successful_allocations_after_successive_splits() {
     check_record_storage(include_str!("../../tests/programs/nested-owner.alu"));
 }
 
+#[path = "../../tests/support/let_else.rs"]
+mod let_else;
+
+#[test]
+fn let_else_argument_propagates_to_attempt_but_return_exits_both_scopes() {
+    check_attempts(&let_else::attempt(), 3);
+}
+
+#[test]
+fn let_else_frees_only_successful_allocations() {
+    let source = let_else::send();
+    check_send_exits(&source);
+    let leak = source.replace("defer Buffer.free(move data, alloc);", "");
+    let err = compile(&leak).err().unwrap();
+    assert_eq!(&leak[err.labels()[0].0.clone()], "Ok(data)", "{err:?}");
+    assert!(err.labels()[0].1.contains("Buffer.free"));
+}
+
 #[test]
 fn match_block_frees_on_fallthrough_return_break_and_propagation() {
-    let program = compile(include_str!("../../tests/programs/match-block.alu")).unwrap();
+    check_send_exits(include_str!("../../tests/programs/match-block.alu"));
+}
+
+fn check_send_exits(source: &str) {
+    let program = compile(source).unwrap();
     check_send_releases(
         &program,
         &[

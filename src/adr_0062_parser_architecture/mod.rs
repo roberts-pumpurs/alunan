@@ -305,7 +305,23 @@ pub struct Stmt {
     pub span: Span,
 }
 
+pub struct LetElse {
+    pub ty: Option<TypeName>,
+    pub input: Expr,
+    pub arms: [Arm; 2],
+}
+
+impl LetElse {
+    pub fn name(&self) -> &String {
+        let Pattern::Binding(name, _) = &self.arms[0].pattern else {
+            unreachable!("let-else binds one name")
+        };
+        name
+    }
+}
+
 pub enum Statement {
+    LetElse(Box<LetElse>),
     Split(
         Vec<(String, crate::data::Span)>,
         Option<(String, crate::data::Span)>,
@@ -331,7 +347,7 @@ fn binary(left: Expr, op: Binary, right: Expr) -> Expr {
     }
 }
 
-type Issue<'a> = ParseError<usize, Token<'a>, &'static str>;
+type Issue<'a> = ParseError<usize, Token<'a>, (Span, &'static str)>;
 
 fn diagnostic(issue: Issue<'_>, tokens: &[Spanned<'_>]) -> Error {
     let (span, expected) = match issue {
@@ -350,7 +366,9 @@ fn diagnostic(issue: Issue<'_>, tokens: &[Spanned<'_>]) -> Error {
         ParseError::InvalidToken { location } => {
             return Error::new(location..location, "invalid token");
         }
-        ParseError::User { error } => return Error::new(0..0, error),
+        ParseError::User {
+            error: (span, message),
+        } => return Error::new(span, message),
     };
     let wants = |s: &str| expected.iter().any(|e| e.trim_matches('"') == s);
     let preceding = tokens.partition_point(|(_, _, end)| *end <= span.start);
@@ -527,3 +545,6 @@ mod tests;
 
 #[cfg(test)]
 mod field_tests;
+
+#[cfg(test)]
+mod let_else_tests;

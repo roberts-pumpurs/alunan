@@ -1,10 +1,15 @@
 use super::*;
 use crate::{
     patterns::{self, Case, Test},
-    syntax::{Arm, Pattern},
+    syntax::{Arm, LetElse, Pattern},
 };
 
 mod integers;
+
+enum MatchUse<'a> {
+    Value(Option<Ty>),
+    LetElse(&'a str),
+}
 
 impl Builder<'_> {
     fn borrowed_payload(
@@ -20,6 +25,66 @@ impl Builder<'_> {
             None
         };
         self.emit(Ty::SelfRef(record, writes), projection, span)
+    }
+
+    pub(super) fn let_else(&mut self, binding: &LetElse) -> Result<LocalId> {
+        let input = &binding.input;
+        match &input.kind {
+            Kind::Call(..) | Kind::PolicyCall(..) | Kind::Method(..) | Kind::Move(_) => {}
+            Kind::Try(_, site) => {
+                return Err(Error::new(
+                    site.clone(),
+                    "`?` forwards the error before let-else can match it",
+                ));
+            }
+            _ => {
+                return Err(Error::new(
+                    input.span.clone(),
+                    "let-else expects a call or `move name`, bind other expressions separately",
+                ));
+            }
+        }
+        let pattern = &binding.arms[0];
+        let value = if let Some(ty) = &binding.ty {
+            let expected = crate::adr_0029_scoped_io::append::value_type(
+                self.defs,
+                ty,
+                &self.brands,
+                &self.file_parameters,
+            )?;
+            let value = self.expr_with_type(input, Some(expected))?;
+            if self.ty(value) != expected {
+                return Err(self.mismatch(&ty.span, expected, self.ty(value)));
+            }
+            value
+        } else {
+            self.expr(input)?
+        };
+        match (pattern.variant.as_deref(), self.ty(value)) {
+            (Some("Ok"), Ty::Result(ResultShape::Recovery(record, _), errors))
+                if !errors.owns() =>
+            {
+                let owner = Ty::Record(record).name(&self.defs.aliases);
+                return Err(Error::new(
+                    pattern.span.clone(),
+                    format!("cannot discard {owner}, use match with Err((pending, reason))"),
+                ));
+            }
+            (Some("Ok"), Ty::Result(..)) | (Some("Some"), Ty::Optional(_)) => {}
+            _ => {
+                return Err(Error::new(
+                    pattern.span.clone(),
+                    "let-else requires Ok(name) for Result or Some(name) for Option",
+                ));
+            }
+        }
+        self.match_arms(
+            value,
+            None,
+            &binding.arms,
+            MatchUse::LetElse(binding.name()),
+            &pattern.span,
+        )
     }
 
     pub(super) fn match_expression(
@@ -91,6 +156,26 @@ impl Builder<'_> {
         } else {
             self.expr(input)?
         };
+        let result = self.match_arms(
+            value,
+            borrow.map(|(_, access)| access),
+            arms,
+            MatchUse::Value(expected),
+            span,
+        )?;
+        self.loans.truncate(depth);
+        Ok(result)
+    }
+
+    fn match_arms(
+        &mut self,
+        value: LocalId,
+        borrow: Option<Access>,
+        arms: &[Arm],
+        usage: MatchUse<'_>,
+        span: &Span,
+    ) -> Result<LocalId> {
+        let exclusive = borrow == Some(Access::Exclusive);
         let ty = self.ty(value);
         let cases = if let Some(domain) = integers::Domain::of(ty) {
             domain.coverage(arms, &self.defs.aliases, span, &mut self.match_gaps)?
@@ -102,7 +187,10 @@ impl Builder<'_> {
         for (i, (case, arm)) in cases.into_iter().zip(arms).enumerate() {
             let next = if i + 1 < arms.len() {
                 let next = self.new_block(&arm.span);
-                let current = self.new_block(&arm.span);
+                let current = match usage {
+                    MatchUse::Value(_) => self.new_block(&arm.span),
+                    MatchUse::LetElse(_) => join,
+                };
                 let (test, yes, no) = match case {
                     Test::Member(s) => (
                         self.emit(Ty::Bool, Op::IsMember(value, s), &arm.span),
@@ -307,7 +395,7 @@ impl Builder<'_> {
                 self.split_storage_pair(
                     pair,
                     names,
-                    borrow.map(|(_, access)| (access, exclusive)),
+                    borrow.map(|access| (access, exclusive)),
                     &arm.span,
                 )?;
                 &[][..]
@@ -430,6 +518,12 @@ impl Builder<'_> {
                         span: arm.span.clone(),
                     });
                 }
+                if matches!(usage, MatchUse::LetElse(_)) {
+                    // Keep the projection itself. The enclosing block binds it
+                    // only after we have checked the failure path.
+                    result = Some(id);
+                    continue;
+                }
                 let mutable = exclusive
                     && matches!(
                         self.ty(id),
@@ -438,6 +532,20 @@ impl Builder<'_> {
                 self.names.insert(name.clone(), (id, mutable));
             }
             let site = arm.body.last().map_or(&arm.span, |s| &s.span);
+            let expected = match usage {
+                MatchUse::Value(expected) => expected,
+                MatchUse::LetElse(name) => {
+                    if i == 1 && !self.statements(&arm.body, BlockKind::Value(None))?.0 {
+                        return Err(Error::new(
+                            site.clone(),
+                            "let-else failure block must diverge, this path falls through",
+                        )
+                        .related(span.clone(), format!("`{name}` would be unbound")));
+                    }
+                    self.current = next;
+                    continue;
+                }
+            };
             let (returned, tail) = self.statements(&arm.body, BlockKind::Value(expected))?;
             for name in bindings.iter().filter(|n| *n != "_") {
                 let (owner, _) = self.names.remove(name).unwrap();
@@ -463,7 +571,6 @@ impl Builder<'_> {
             self.current = next;
         }
         self.current = join;
-        self.loans.truncate(depth);
         Ok(result.unwrap_or_else(|| {
             self.exit(Exit::Diverge, span);
             self.local(Ty::Never)

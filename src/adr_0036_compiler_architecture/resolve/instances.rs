@@ -49,6 +49,11 @@ fn calls<'a>(tree: &'a [Stmt], sites: &mut Sites<'a>) {
             | Statement::Return(e)
             | Statement::Eval(e, _)
             | Statement::Tail(e) => expression(e, sites),
+            Statement::LetElse(binding) => {
+                sites.annotations.extend(&binding.ty);
+                expression(&binding.input, sites);
+                calls(&binding.arms[1].body, sites);
+            }
             Statement::Let(_, _, ty, e) => {
                 sites.annotations.extend(ty);
                 expression(e, sites);
