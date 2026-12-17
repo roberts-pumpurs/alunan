@@ -26,7 +26,7 @@ private theorem two : 2#usize ≤ IScalar.hcast .Usize core.num.Isize.MAX := by
   simp [IScalar.hcast_val_eq, core.num.Isize.MAX]
   rcases System.Platform.numBits_eq with h|h <;> simp [Isize.max, Isize.numBits, h]
 
-private theorem fresh (n : Nat) (token : ConstRawPtr U8) (a b : U8) :
+theorem fresh (n : Nat) (token : ConstRawPtr U8) (a b : U8) :
     @BRIDGE_SYMBOL (Loan.memory (slot n (pair a b)) (grant n token)) token 2#usize
       ⦃ r => r.val = checksum [a, b] ⦄ := by
   apply WP.spec_mono (Loan.from_heap (slot n (pair a b)) (grant n token) (pair a b)

@@ -32,9 +32,9 @@ An empty slice skips the read.
 `Reuse.swap` checks both applications of the translated entry for every
 pair of bytes. After the swap, the old grant fails and the fresh grant
 supplies the reversed pair. The exported caller returns true and records
-both byte lists in order. The machine supplies one answer per symbol.
-The proof shows why each result equals that answer. This example cannot
-cover calls that need different answers in the same execution.
+both byte lists in order. This proof uses one fixed answer per
+symbol and shows why each result equals that answer. [Ordered calls](0211-checksum-answers.md)
+cover different answers in the same execution.
 
 Inspect the globals in Charon's extraction before Aeneas translates it.
 Accept only named and anonymous constants. Skip declarations Charon

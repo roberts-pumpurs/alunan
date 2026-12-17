@@ -296,10 +296,21 @@ structure Continuation where
   site : Option Site
   deriving DecidableEq
 
+structure Call where
+  boundary : Boundary
+  args : List Value
+  answer : Value
+  deriving DecidableEq
+
+inductive Answer where
+  | fixed (value : Value)
+  | once (call : Call)
+  deriving DecidableEq
+
 structure Machine where
   active : Frame
   callers : List Continuation
-  answers : List Value
+  answers : List Answer
   trace : List Event
   deriving DecidableEq
 
@@ -307,7 +318,23 @@ def Program.entry (p : Program) (args answers : List Value) : Option Machine := 
   guard (args.length == p.root.params.length && answers.length == p.assumptions.length)
   guard ((p.root.params.zip args).all fun (ty, v) => v.valid p.bits ty)
   guard ((p.assumptions.zip answers).all fun (a, v) => v.valid p.bits a.result)
-  return ⟨p.root.start 0 args, [], answers, []⟩
+  return ⟨p.root.start 0 args, [], answers.map Answer.fixed, []⟩
+
+def Program.replayEntry (p : Program) (args : List Value) (calls : List Call) : Option Machine := do
+  guard (args.length == p.root.params.length)
+  guard ((p.root.params.zip args).all fun (ty, v) => v.valid p.bits ty)
+  return ⟨p.root.start 0 args, [], calls.map Answer.once, []⟩
+
+private def Machine.answer (m : Machine) (bits k : Nat) (a : Assumption)
+    (args : List Value) : Option Value := do
+  match m.answers with
+  | .once c :: _ =>
+    guard (c.boundary = a.boundary ∧ c.args = args)
+    guard (c.answer.valid bits a.result)
+    return c.answer
+  | _ =>
+    let .fixed v ← m.answers[k]? | none
+    return v
 
 private def boolean (b : Bool) : Value := .scalar .bool (if b then 1 else 0)
 
@@ -423,9 +450,13 @@ inductive Transition where
   | resume (active : Frame) (callers : List Continuation) (event : Option Event := none)
   | finish (value : Value)
 
-def Transition.apply (answers : List Value) (trace : List Event) : Transition → State
+private def consume : List Answer → Event → List Answer
+  | .once _ :: rest, .assumed .. => rest
+  | answers, _ => answers
+
+def Transition.apply (answers : List Answer) (trace : List Event) : Transition → State
   | .resume f k none => .running ⟨f, k, answers, trace⟩
-  | .resume f k (some e) => .running ⟨f, k, answers, trace ++ [e]⟩
+  | .resume f k (some e) => .running ⟨f, k, consume answers e, trace ++ [e]⟩
   | .finish v => .returned v trace
 
 def leave (stack : List Continuation) (v : Value) : Transition :=
@@ -473,6 +504,7 @@ def readReplyFits (bytes : List Nat) : Value → Bool
 -- parameter mapping from that instruction on every return path.
 private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
     Option Transition := do
+  if let .once _ :: _ := m.answers then guard (!m.callers.isEmpty)
   if !d.params.any Ty.loan then return leave m.callers v
   let c :: rest := m.callers | none
   let parent ← p.lookup c.frame.function
@@ -514,7 +546,7 @@ private def advance (p : Program) (m : Machine) : Option Transition := do
       match target with
       | .assumed k =>
         let a ← p.assumptions[k]?
-        let v ← m.answers[k]?
+        let v ← m.answer p.bits k a args
         return .resume (next.store i.dest v) m.callers (some (.assumed a.boundary args v))
       | .body k | .handler _ k _ =>
         let child ← p.lookup k
@@ -594,6 +626,11 @@ def Program.run (p : Program) (fuel : Nat) (args : List Value)
     (answers : List Value := []) : Option State := do
   guard p.wellFormed
   return explore p fuel (.running (← p.entry args answers))
+
+def Program.replay (p : Program) (fuel : Nat) (args : List Value) (calls : List Call) :
+    Option State := do
+  guard p.wellFormed
+  return explore p fuel (.running (← p.replayEntry args calls))
 
 variable {p : Program} {s t u : State}
 

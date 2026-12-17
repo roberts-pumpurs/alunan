@@ -1,0 +1,66 @@
+import Reuse
+import IncrementGraph
+open Aeneas Aeneas.Std Result alunan_bridge Alunan.V3 Reuse
+
+namespace Increment
+
+attribute [local cbv_opaque] Value.valid Nat.ble
+
+theorem increases (n : Nat) (token : ConstRawPtr U8) (a : U8) :
+    let first := Loan.memory (slot n (pair a 0#u8)) (grant n token)
+    let next := Loan.memory (slot (n + 1) (pair a 1#u8)) (grant (n + 1) token)
+    let entry := Boundary.function ("BRIDGE_SYMBOL".toList.map Char.toNat)
+    @BRIDGE_SYMBOL first token 2#usize ⦃ x =>
+      @BRIDGE_SYMBOL next token 2#usize ⦃ y =>
+        x.val = a.val ∧ y.val = x.val + 1 ∧
+        (IncrementGraph.replayMachine 21 [.scalar .u8 a.val]
+          [⟨entry, [.bytes [a.val, 0]], .scalar .u32 x.val⟩,
+           ⟨entry, [.bytes [a.val, 1]], .scalar .u32 y.val⟩]).map Prod.snd =
+          some (.returned (.scalar .bool 1)
+            [.assumed entry [.bytes [a.val, 0]] (.scalar .u32 x.val),
+             .assumed entry [.bytes [a.val, 1]] (.scalar .u32 y.val)]) ⦄ ⦄ := by
+  dsimp only
+  apply WP.spec_mono (fresh n token a 0#u8)
+  intro x hx
+  apply WP.spec_mono (fresh (n + 1) token a 1#u8)
+  intro y hy
+  have ha : a.val < 256 := a.hmax
+  simp [checksum] at hx hy
+  rw [Nat.mod_eq_of_lt (by omega)] at hx hy
+  refine ⟨hx, by omega, ?_⟩
+  rw [hx, hy]
+  generalize a.val = b at ha ⊢
+  rw [IncrementGraph.replayMachine_agrees]
+  unfold Program.replay
+  rw [IncrementGraph.checked]
+  have byte : (Value.scalar .u8 b).valid 64 .u8 := by
+    simp [Value.valid, Ty.limit]; exact ⟨rfl, decide_eq_true ha⟩
+  have fits (v : Nat) (h : v < 2^32) : (Value.scalar .u32 v).valid 64 .u32 := by
+    simp [Value.valid, Ty.limit]; exact ⟨rfl, decide_eq_true h⟩
+  simp only [Program.replayEntry, IncrementGraph.program, List.length_cons, List.length_nil,
+    List.zip_cons_cons, List.zip_nil_left, List.all_cons, List.all_nil, byte]
+  cbv
+  simp only [fits b (by omega)]
+  cbv
+  simp only [fits (b + 1) (by omega)]
+  cbv
+  simp [Nat.ble_eq]
+
+theorem wrongCalls :
+    let entry := Boundary.function ("BRIDGE_SYMBOL".toList.map Char.toNat)
+    let first : Alunan.V3.Call := ⟨entry, [.bytes [255, 0]], .scalar .u32 255⟩
+    let next : Alunan.V3.Call := ⟨entry, [.bytes [255, 1]], .scalar .u32 256⟩
+    let seen := Event.assumed entry first.args first.answer
+    let run := IncrementGraph.program.replay 21 [.scalar .u8 255]
+    run [next, first] = some (.stuck []) ∧
+    run [first] = some (.stuck [seen]) ∧
+    run [first, first] = some (.stuck [seen]) ∧
+    run [first, {next with answer := first.answer}] =
+      some (.returned (.scalar .bool 0) [seen, .assumed entry next.args first.answer]) := by
+  decide +kernel
+
+end Increment
+
+#print axioms Increment.increases
+#print axioms Increment.wrongCalls
+#print axioms IncrementGraph.replayMachine_agrees

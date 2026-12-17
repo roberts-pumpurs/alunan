@@ -60,6 +60,15 @@ example : model.run 2 [.scalar .u8 1] [.scalar .bool 1] = none := by decide +ker
 example : model.run 2 [.scalar .u8 1] [.scalar .u8 2] =
     some (.returned (.scalar .u8 2) [.assumed (.function [97]) [.scalar .u8 1] (.scalar .u8 2)]) := by decide +kernel
 
+private def call : Call := ⟨.function [97], [.scalar .u8 1], .scalar .u8 2⟩
+
+example : model.replay 2 [.scalar .u8 1] [{call with boundary := .operation [97]}] =
+    some (.stuck []) := by decide +kernel
+example : model.replay 2 [.scalar .u8 1] [{call with answer := .scalar .u8 256}] =
+    some (.stuck []) := by decide +kernel
+example : model.replay 2 [.scalar .u8 1] [call, call] =
+    some (.stuck [.assumed call.boundary call.args call.answer]) := by decide +kernel
+
 -- A success projection requires an actual Ok, even if the types agree.
 private def project : Program :=
   program ⟨[.result .u8 .bounds], .u8, [.result .u8 .bounds, .u8], [⟨[⟨1, .payload 0⟩], .ret 1⟩]⟩
