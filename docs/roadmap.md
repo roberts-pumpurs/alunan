@@ -273,8 +273,9 @@ agent attempts count toward the comparison.
 
 The [library inventory](research/library-inventory.md) records 250 public
 declaration paths. [Wave 9](adr/1100-library-inventory.md) proposes
-moving 151 into explicit packages. Start with Base64. Check every caller
-against the external package before retiring the compiler export.
+moving 151 into explicit packages. The [Base64 package](adr/1101-base64-package.md)
+builds outside the checkout. Its caller needs no allocator or host
+services. Migrate each caller before retiring the compiler export.
 
 ## Implementation order
 

@@ -214,6 +214,7 @@ a hardware-independent example before adopting it as a general rule.
 
 * [0070. Core by default](0070-core-by-default.md)
 * [1100. Keep only language primitives in the base](1100-library-inventory.md)
+* [1101. Ship Base64 as a core-only package](1101-base64-package.md)
 * [0073. Application composition](0073-application-composition.md)
 * [0400. Decode task manifests as byte ranges](0400-task-manifests.md)
 * [0401. Claim a task only after its prerequisites succeed](0401-task-graph.md)

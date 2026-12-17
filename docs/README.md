@@ -391,6 +391,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0900. Lower the checked four-byte mask through MLIR](adr/0900-checked-mask-mlir.md) | Implemented for one checked call | Can the last vector read extend past a 16,385-byte payload? |
 | [1000. Freeze ten tasks before comparing agent repairs](adr/1000-agent-tasks.md) | Implemented for the evaluation kit | How does the runner detect a leaked lease after a second request fails? |
 | [1100. Keep only language primitives in the base](adr/1100-library-inventory.md) | Proposed | Which names require a compiler rule, and which can callers import from a package? |
+| [1101. Ship Base64 as a core-only package](adr/1101-base64-package.md) | Implemented | Which bytes remain after the caller runs out of space? |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

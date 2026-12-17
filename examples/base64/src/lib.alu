@@ -1,0 +1,28 @@
+pub enum EncodeError { Full }
+
+fn digit(bits: usize) -> u8 {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    alphabet[bitAnd(bits, 63)]
+}
+
+pub fn base64(src: Bytes, dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, EncodeError> {
+    let mut at = 0;
+    let mut out = 0;
+    while at < src.len() {
+        if out > dest.len() || dest.len() - out < 4 { return Err(EncodeError.Full); }
+        let left = src.len() - at;
+        let mut bits = shiftLeft(widenUsize(src[at]), 16);
+        if left > 1 { bits = bitOr(bits, shiftLeft(widenUsize(src[at + 1]), 8)); }
+        if left > 2 { bits = bitOr(bits, widenUsize(src[at + 2])); }
+        dest[out] = digit(shiftRight(bits, 18));
+        dest[out + 1] = digit(shiftRight(bits, 12));
+        let third = if left > 1 { digit(shiftRight(bits, 6)) } else { b'=' };
+        let last = if left > 2 { digit(bits) } else { b'=' };
+        dest[out + 2] = third;
+        dest[out + 3] = last;
+        out += 4;
+        if left <= 3 { return Ok(out); }
+        at += 3;
+    }
+    Ok(out)
+}

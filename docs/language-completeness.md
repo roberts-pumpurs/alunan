@@ -244,6 +244,7 @@ subset leaves the rest of a proposal open.
 | 0900 | The [four-byte mask](adr/0900-checked-mask-mlir.md) lowers one checked call through MLIR and LLVM on arm64 macOS. | The object requires four separate key bytes. Application calls still use the C backend. |
 | 1000 | The [agent benchmark](adr/1000-agent-tasks.md) fixes ten tasks and rotates the starting language for each one. | The runner checks observable results. Missing session data stays unknown. |
 | 1100 | The [library inventory](adr/1100-library-inventory.md) records 250 declaration paths, 59 implicit names and their callers. | Moving 151 paths into packages is a proposal. Import checks alone cannot show whether a name works as a type. |
+| 1101 | The [Base64 package](adr/1101-base64-package.md) encodes into caller storage under an ordinary path dependency. | A short buffer can retain whole output blocks. A path lock identifies the location and version, so local source changes still take effect. |
 
 ### What changed after writing the WebSocket pair
 

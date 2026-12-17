@@ -226,8 +226,10 @@ needs one observable result across the service, database and live clients.
 
 - [x] [Inventory reserved roots, implicit names and public paths](adr/1100-library-inventory.md).
       Check imports and record the caller search at a fixed revision.
-- [ ] Build Base64 outside the source tree. Migrate callers and check their
-      output, dependencies and host grants before removing the old export.
+- [x] [Build Base64 outside the source tree](adr/1101-base64-package.md).
+      Check missing dependencies, short writes and both engines.
+- [ ] Migrate callers and check their output, dependencies and host grants
+      before removing the old export.
 
 ## Check and run grep
 
