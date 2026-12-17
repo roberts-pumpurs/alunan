@@ -1,0 +1,50 @@
+struct Cursor { data: Bytes, at: usize }
+
+impl Cursor {
+    fn next(&mut self) -> Option<u8> {
+        let i = self.at;
+        if i >= self.data.len() { return None; }
+        self.at = i + 1;
+        Some(self.data[i])
+    }
+}
+
+fn classify(cur: &mut Cursor) -> Int {
+    let saved = cur.next();
+    let mut seen = false;
+    let kind: Int = if let Some(byte) = &saved && -> Bool { seen = true; byte == 0u8 } {
+        1
+    } else if let Some(byte) = &saved && byte == 255u8 {
+        2
+    } else {
+        3
+    };
+    let Some(value) = move saved else {
+        if seen { return 0; }
+        return kind;
+    };
+    if value == 0u8 && kind == 1 { return 1; }
+    if value == 255u8 && kind == 2 { return 2; }
+    0
+}
+
+fn first(data: Bytes) -> Option<Bytes> from data {
+    if data.len() == 0 { return None; }
+    Some(&data[0..1])
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut cur = Cursor { data: b"\0\xff", at: 0 };
+    if classify(&mut cur) != 1 { return 1; }
+    if classify(&mut cur) != 2 { return 2; }
+    if classify(&mut cur) != 3 { return 3; }
+    let hit = findText("café", "é");
+    if let Some(text) = &hit && bytes(text).len() == 2 {
+        let part = first(bytes(text));
+        if let Some(data) = &part && data.len() > 0 && data[0] == 195u8 {
+            let Some(again) = move hit else { return 4; };
+            if bytes(again).len() == 2 { return 0; }
+        }
+    }
+    5
+}

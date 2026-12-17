@@ -1,4 +1,4 @@
-# 0226. Allow `else if` and inspect a borrowed result with `if let`
+# 0226. Allow `else if` and inspect a borrowed Result or Option with `if let`
 
 Status: Proposed
 
@@ -106,11 +106,13 @@ would also put whole branches inside argument lists and operators.
 Leave direct `return if`, assignment, general operands and a ternary
 operator out of this change.
 
-### Allow one shared result pattern per condition
+### Allow one shared pattern per condition
 
 Start an `if` or `else if` condition with `let Ok(pattern) = &name`
-or `let Err(pattern) = &name`. Require a named `Result` and use the same
-payload patterns, types and permissions as `match &name`. Allow ordinary
+or `let Err(pattern) = &name` for a named `Result`. For a named
+[`Option`](0255-borrowed-option-conditions.md), use `if let Some(x) = &opt`
+or `else if let Some(x) = &opt`. Use the same payload patterns, types
+and permissions as `match &name`. Allow ordinary
 `Bool` tests after the pattern, each introduced by `&&`.
 
 ```alunan
@@ -242,8 +244,9 @@ shared, named `Result`. The pattern can have the same payload as in
 `match &name`. Follow it with zero or more `&&` tests. Parenthesize
 a Boolean alternative as in `&& (a || b)`. Bind a call result to a
 name before testing it. Use `match` for ownership transfer, exclusive access
-or an exhaustive check. This subset excludes `Option`, a second `let`,
-`while let` and guards on match arms.
+or an exhaustive check. [ADR 0255](0255-borrowed-option-conditions.md)
+extends this prototype to `Some` with the same guard and fallback rules.
+A second `let`, `while let` and guards on match arms remain out of scope.
 
 Search for `IfBranch` in the [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop)
 and `then_branch` in [lowering](../../src/adr_0036_compiler_architecture/lower/matching.rs).

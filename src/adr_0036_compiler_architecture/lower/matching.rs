@@ -212,14 +212,13 @@ impl Builder<'_> {
                 arm,
             } => {
                 let (value, _) = self.borrow_match_input(name, Access::Shared, input)?;
-                let Ty::Result(shape, errors) = self.ty(value) else {
-                    return Err(Error::new(input.clone(), "if let expects a shared Result"));
+                let case = patterns::if_pattern(self.ty(value), arm, &self.defs.aliases, input)?;
+                let op = match case {
+                    Test::Result(tag, _) => Op::IsCase(value, tag),
+                    Test::Some(_) => Op::IsSome(value),
+                    _ => unreachable!(),
                 };
-                let case = patterns::result_pattern(shape, errors, arm, &self.defs.aliases)?;
-                let Test::Result(tag, _) = case else {
-                    unreachable!()
-                };
-                let test = self.emit(Ty::Bool, Op::IsCase(value, tag), &arm.span);
+                let test = self.emit(Ty::Bool, op, &arm.span);
                 let yes = self.new_block(&arm.span);
                 self.exit(Exit::Branch { test, yes, no }, &arm.span);
                 self.current = yes;

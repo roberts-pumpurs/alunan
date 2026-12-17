@@ -137,6 +137,10 @@ fn members(aliases: &Aliases, set: Scalars, name: &str, span: &Span) -> Result<S
         })
 }
 
+fn some_binding(arm: &Arm) -> bool {
+    arm.variant.as_deref() == Some("Some") && matches!(arm.pattern, Pattern::Binding(_, None))
+}
+
 pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<Vec<Test>> {
     if let Ty::Union(set) = ty {
         let mut remaining = set.members().collect::<Vec<_>>();
@@ -174,10 +178,14 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         let mut seen = [false; 2];
         let mut cases = vec![];
         for arm in arms {
-            let (index, case) = match (arm.variant.as_deref(), &arm.pattern) {
-                (Some("Some"), Pattern::Binding(_, None)) => (0, Test::Some(view.ty())),
-                (Some("None"), Pattern::Empty) => (1, Test::None),
-                _ => return Err(Error::new(arm.span.clone(), "expected Some(value) or None")),
+            let (index, case) = if some_binding(arm) {
+                (0, Test::Some(view.ty()))
+            } else if arm.variant.as_deref() == Some("None")
+                && matches!(arm.pattern, Pattern::Empty)
+            {
+                (1, Test::None)
+            } else {
+                return Err(Error::new(arm.span.clone(), "expected Some(value) or None"));
             };
             if seen[index] {
                 return Err(Error::new(
@@ -276,19 +284,25 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
     result_cases(success, errors, arms, aliases, Some(span))
 }
 
-pub fn result_pattern(
-    shape: ResultShape,
-    errors: Errors,
-    arm: &Arm,
-    aliases: &Aliases,
-) -> Result<Test> {
-    Ok(result_cases(
-        Some(shape),
-        errors,
-        std::slice::from_ref(arm),
-        aliases,
-        None,
-    )?[0])
+pub fn if_pattern(ty: Ty, arm: &Arm, aliases: &Aliases, input: &Span) -> Result<Test> {
+    match ty {
+        Ty::Optional(item) if some_binding(arm) => Ok(Test::Some(item.ty())),
+        Ty::Optional(_) => Err(Error::new(
+            arm.span.clone(),
+            "expected Some(value) for Option",
+        )),
+        Ty::Result(shape, errors) => Ok(result_cases(
+            Some(shape),
+            errors,
+            std::slice::from_ref(arm),
+            aliases,
+            None,
+        )?[0]),
+        _ => Err(Error::new(
+            input.clone(),
+            "if let expects a shared Result or Option",
+        )),
+    }
 }
 
 fn result_cases(
