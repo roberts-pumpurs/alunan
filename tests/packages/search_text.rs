@@ -7,6 +7,30 @@ fn package(source: &str) -> tempfile::TempDir {
     dir
 }
 
+fn field_package(dir: &std::path::Path) {
+    write(
+        dir,
+        "byte-fields/alunan.toml",
+        include_str!("../../examples/byte-fields/alunan.toml"),
+    );
+    write(
+        dir,
+        "byte-fields/src/lib.alu",
+        include_str!("../../examples/byte-fields/src/lib.alu"),
+    );
+}
+
+fn field_caller(source: &str) -> tempfile::TempDir {
+    let dir = package(source);
+    field_package(dir.path());
+    write(
+        dir.path(),
+        "alunan.toml",
+        &(manifest("app") + "[dependencies]\nbyte_fields={path='byte-fields'}\n"),
+    );
+    dir
+}
+
 fn compare_engines(dir: &std::path::Path) {
     ok(dir, &["check", "-p", "app"]);
     let run = ok(dir, &["run", "--locked", "-p", "app"]);
@@ -16,7 +40,7 @@ fn compare_engines(dir: &std::path::Path) {
 
 #[test]
 fn native_output_preserves_empty_fields_and_raw_bytes() {
-    let dir = package(include_str!("../library/byte-fields.alu"));
+    let dir = field_caller(include_str!("../library/byte-fields.alu"));
     let output = ok(dir.path(), &["run"]);
     let expected: &[&[u8]] = &[
         b"\n",
@@ -36,21 +60,21 @@ fn callers_must_prove_the_start_and_keep_the_borrow_alive() {
         (
             r#"
         fn bad(data: Bytes, start: usize) -> usize {
-            core::bytes::fieldEnd(data, start, b',')
+            byte_fields::fieldEnd(data, start, b',')
         }"#,
             "cannot prove the required count bound",
         ),
         (
             r#"
         fn bad(data: Bytes, start: usize) -> usize {
-            core::bytes::trimAsciiEnd(data, start)
+            byte_fields::trimAsciiEnd(data, start)
         }"#,
             "cannot prove the required count bound",
         ),
         (
             r#"
         fn bad(data: Bytes) -> u8 {
-            let end = core::bytes::fieldEnd(data, 0, b',');
+            let end = byte_fields::fieldEnd(data, 0, b',');
             data[end]
         }"#,
             "cannot prove the byte index is below the slice length",
@@ -59,7 +83,7 @@ fn callers_must_prove_the_start_and_keep_the_borrow_alive() {
             r#"
         fn bad() -> usize {
             let mut buf = [b'x'; 2];
-            let field = core::bytes::splitField(&buf[0..2], b',');
+            let field = byte_fields::splitField(&buf[0..2], b',');
             buf[0] = b'y';
             field.len()
         }"#,
@@ -69,14 +93,14 @@ fn callers_must_prove_the_start_and_keep_the_borrow_alive() {
             r#"
         fn bad() -> usize {
             let mut buf = [b'x'; 2];
-            let view = core::bytes::trimAscii(&buf[0..2]);
+            let view = byte_fields::trimAscii(&buf[0..2]);
             buf[1] = b'y';
             view.len()
         }"#,
             "invalidate borrowed bytes",
         ),
     ] {
-        let dir = package(&format!("{source}\nfn main() -> Int {{ 0 }}"));
+        let dir = field_caller(&format!("{source}\nfn main() -> Int {{ 0 }}"));
         for action in ["check", "run", "build"] {
             err(dir.path(), &[action], reason);
         }
@@ -111,6 +135,18 @@ fn main() -> Int {
 fn search_fields_cross_a_package_boundary_and_reuse_output() {
     let tmp = setup();
     let dir = tmp.path();
+    field_package(dir);
+    let fields = "byte_fields={path='../byte-fields'}\n";
+    write(
+        dir,
+        "shared/alunan.toml",
+        &(manifest("shared") + "[dependencies]\n" + fields),
+    );
+    write(
+        dir,
+        "app/alunan.toml",
+        &(manifest("app") + "[dependencies]\napi={path='../shared',package='shared'}\n" + fields),
+    );
     let library = include_str!("search-match.alu");
     let app = include_str!("search-text.alu");
     write(dir, "shared/src/lib.alu", library);

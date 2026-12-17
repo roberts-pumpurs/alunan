@@ -10,6 +10,13 @@ issue_api = "../issue-api"
 issue_storage = "../issue-storage"
 
 [[package]]
+name = "byte_fields"
+version = "0.1.0"
+source = "../byte-fields"
+
+[package.dependencies]
+
+[[package]]
 name = "issue_api"
 version = "0.1.0"
 source = "../issue-api"
@@ -22,3 +29,4 @@ version = "0.1.0"
 source = "../issue-storage"
 
 [package.dependencies]
+byte_fields = "../byte-fields"

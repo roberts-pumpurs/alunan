@@ -134,7 +134,7 @@ def check_drain(binary):
         (["+build", "+test", ">verify"], 7),
     ]:
         for command in ([ALUNAN, "run", "--locked", "--"], [binary]):
-            run = subprocess.run([*command, *start, *events], cwd=CALLER, capture_output=True)
+            run = subprocess.run([*command, *start, *events], cwd=CALLER, capture_output=True, check=False)
             if run.returncode != status or run.stdout or run.stderr:
                 raise AssertionError(f"expected exit {status}, got {run}")
 
@@ -164,6 +164,7 @@ def main(work):
     if "version 4.36.0," not in execute(LEAN, "--version"):
         raise RuntimeError("select leanprover/lean4:v4.36.0")
     os.environ["LEAN_PATH"] = str(work)
+    shutil.copytree(PACKAGE.parent / "byte-fields", work / "byte-fields", ignore=shutil.ignore_patterns("target"))
     for module in ("Alunan", "Audit", "TaskCases", "TaskCancel", "TaskFinish", "TaskLaunch", "TaskClaim"):
         shutil.copy(LIB / f"{module}.lean", work)
     compile_module(work, "Alunan")

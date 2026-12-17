@@ -106,7 +106,8 @@ fn main() -> Int needs Stdout, Stall {
 
 
 def waves():
-    search = "use core::bytes::fieldEnd;\nuse std::io::Stdout;\n"
+    search = "use core::bytes::find;\nuse std::io::Stdout;\n"
+    search += excerpt("byte-fields/src/lib.alu", "pub fn fieldEnd").removeprefix("pub ")
     search += excerpt("search/src/scanner.alu", "pub struct Pieces", "\n    }\n}")
     search += r"""
 fn main() -> Int needs Stdout {

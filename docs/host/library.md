@@ -17,7 +17,7 @@ The table includes proposed helpers. Declare effects on
 | --- | --- | --- |
 | core.bytes.find, splitAt, checkedAdd | index, borrowed views or checked value | None |
 | [core::fmt::formatInto](../adr/0156-unsigned-division.md#decimal-output) | decimal byte count bounded by the destination length | None |
-| [core::bytes::splitField, fieldEnd and trimAscii](../adr/0310-search-bytes.md) | borrowed fields or offsets into the original bytes | None |
+| [byte_fields package](../adr/1105-byte-fields.md) functions splitField, fieldEnd and trimAscii | borrowed fields or offsets into the original bytes | None |
 | [core::fmt::formatMatchInto](../../src/library/formatMatchInto.alu) | byte count for `path:line:text` including the final LF | None |
 | [core::uri](../adr/0167-websocket-upgrades.md) functions validHttpHost, validOriginForm and validHttpTarget | whether the borrowed bytes satisfy the selected grammar | None |
 | io.writeAll and io.line on stdout | Unit | Stdout, Stall |

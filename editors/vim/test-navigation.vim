@@ -68,7 +68,7 @@ function! s:Definition() abort
 endfunction
 
 try
-  call system('cp -R examples/issue-api examples/search examples/search-filters examples/file-reader ' . shellescape(s:dir))
+  call system('cp -R examples/issue-api examples/search examples/search-filters examples/file-reader examples/byte-fields ' . shellescape(s:dir))
   call assert_equal(0, v:shell_error)
   call s:Imports()
   call s:Definition()

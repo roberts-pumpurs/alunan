@@ -16,8 +16,16 @@ version = "0.1.0"
 source = "../.."
 
 [package.dependencies]
+byte_fields = "../../../byte-fields"
 task_config = "../../../task-config"
 task_key = "../../../task-key"
+
+[[package]]
+name = "byte_fields"
+version = "0.1.0"
+source = "../../../byte-fields"
+
+[package.dependencies]
 
 [[package]]
 name = "task_config"

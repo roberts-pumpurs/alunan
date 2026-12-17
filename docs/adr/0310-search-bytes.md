@@ -7,7 +7,7 @@ Why does the [caller](../../tests/packages/search-text.alu) expect
 
 ```sh
 rg -n 'splitField|Match |render\(|trimAscii|formatMatchInto|actual' tests/packages/search-*.alu
-rg -n 'splitField|fieldEnd|trimAscii|formatMatchInto|formatInto\(' src/library src/adr_0070_core_by_default.rs
+rg -n 'splitField|fieldEnd|trimAscii|formatMatchInto|formatInto\(' examples/byte-fields/src src/library
 ```
 
 Follow `start` past each delimiter. The first field contains the two
@@ -18,7 +18,8 @@ trims the space and carriage return. The byte `0xff` survives.
 
 ## Decision
 
-Use [`splitField`](../../src/library/fields.alu) to borrow the prefix
+Import [`splitField`](../../examples/byte-fields/src/lib.alu) from the
+[byte_fields package](1105-byte-fields.md) to borrow the prefix
 before the first delimiter. Use `fieldEnd` for an absolute byte offset.
 It calls `find` on the suffix and adds the starting offset. The caller
 must prove that the start fits the input. The result lies between the
@@ -78,7 +79,7 @@ cargo test --locked --test packages search_text::
 ```
 
 The [package tests](../../tests/packages/search_text.rs) run the
-two-package example and the [capacity test](../../tests/library/match-format.alu)
+workspace example and the [capacity test](../../tests/library/match-format.alu)
 with only core imports so `run` selects the interpreter. Both engines
 compare each output prefix with the expected bytes. The checker
 rejects a second render before the last read and a slice without its

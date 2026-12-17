@@ -1,5 +1,6 @@
 use api::{Match, render};
-use core::bytes::{splitField, equal};
+use byte_fields::splitField;
+use core::bytes::equal;
 
 fn main() -> Int {
     let input = b" \xc3\xa9\t\n\n \xffx\r\n";

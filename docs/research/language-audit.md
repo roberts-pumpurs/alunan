@@ -4,10 +4,13 @@ The parser repeated the comma rule for enum variants and match arms.
 [ADR 1001](../adr/1001-language-audit.md) consolidates the shared rule.
 The 91 enum declarations and 206 matches in this search need no edits.
 
-The biggest caller deletion needs no compiler change. In a copy of
-[search filters](../../examples/search-filters/src/glob.alu#L51), replacing
-`componentEnd` and its three calls with `fieldEnd` saved seven lines and
-193 bytes. The audit leaves the applications and compiler unchanged.
+The largest deletion in the original audit replaced `componentEnd` and
+its three calls with `fieldEnd`, saving seven lines and 193 bytes.
+[Search filters](../../examples/search-filters/src/glob.alu) now import
+`fieldEnd` from the [byte_fields package](../adr/1105-byte-fields.md).
+The extra import leaves the shipped version six lines and 176 bytes
+shorter. The script now skips that edit and checks the five remaining
+packages.
 
 ## Reproduce the audit
 
@@ -22,6 +25,8 @@ python3 -B scripts/language-audit/compiler.py "$A"
 python3 -B scripts/language-audit/scheduler.py "$A"
 ```
 
+The tables below record the original audit. To reproduce them, use the
+scripts from `ef229816`, before the package migration, with its compiler.
 The reference run used source revision
 `6020f7282f9d5670e911aedf73e2cce31a135273` and its debug compiler with
 SHA256 `e612b883aaa853919156a233148fe964afbb42c31b209ab14e702a96c25dc376`.
@@ -29,7 +34,7 @@ Each script runs serially. The counts measure source edits and outcomes.
 They say nothing about elapsed repair time or agent performance.
 
 [The caller script](../../scripts/language-audit/callers.py) lists the
-files, line numbers and columns for each pattern. It scans 98 Alunan
+files, line numbers and columns for each pattern. The original run covered 98 Alunan
 files in sorted order, 7,788 physical lines including blanks. The file
 set includes the six applications, related packages, two standalone
 search programs and the store reader. See `FAMILIES` and `census` for
@@ -46,7 +51,7 @@ the expressions and imports in each hunk.
 | Changed | Found | Edit and boundary |
 | ---: | ---: | --- |
 | 9 | 21 | Shorten identical local and field names in [fetch](../../examples/fetch/src/lib.alu#L124) and the [HTTP codec](../../examples/http-codec/src/head.alu#L150). Keep explicit moves and renames. |
-| 8 | 8 | Use [fieldEnd and splitField](../../src/library/fields.alu) for four offset calculations and four prefix slices. Both stop at the delimiter or the end. |
+| 8 | 8 | Use [fieldEnd and splitField](../../examples/byte-fields/src/lib.alu) for four offset calculations and four prefix slices. Both stop at the delimiter or the end. |
 | 4 | 11 | Read [task entry bounds](../../examples/task-command/src/lib.alu#L19) directly. Remove four locals and keep the same checks before slicing. |
 | 4 | 12 | Change four final `copy` operations to `move` in [ordered bytes](../../examples/ordered-bytes/src/lib.alu#L64). This saves zero bytes of source. The append at line 70 still needs the entry later. |
 | 1 | 7 | Delete the private `componentEnd` loop. Its three callers already establish the start bound. The other six private names ending in `End` are search hits only. |

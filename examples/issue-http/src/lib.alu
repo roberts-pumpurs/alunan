@@ -2,7 +2,8 @@ mod header;
 pub use crate::header::{Status, HeaderError, header};
 pub use issue_api::{Route, RequestError};
 use issue_api::decode;
-use core::bytes::{equal, equalAscii, fieldEnd, find, trimAsciiEnd, trimAsciiStart};
+use byte_fields::{fieldEnd, trimAsciiEnd, trimAsciiStart};
+use core::bytes::{equal, equalAscii, find};
 
 pub struct Request {
     pub body: usize,

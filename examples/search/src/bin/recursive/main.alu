@@ -1,5 +1,5 @@
 use alloc::*;
-use core::bytes::fieldEnd;
+use byte_fields::fieldEnd;
 use search::{Cancellation, fail, FlagError, flags, searchFile, searchPaths};
 use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend};
 use std::fs::*;

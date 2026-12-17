@@ -20,7 +20,7 @@ EXAMPLES = HERE.parents[1] / "examples"
 FAMILIES = (
     "search*", "rust-pattern", "task*", "fetch", "document-records", "http-codec",
     "store*", "store/caller", "ordered-bytes", "issue*", "issue-http/server",
-    "websocket*", "base64", "file-reader",
+    "websocket*", "base64", "file-reader", "byte-fields",
 )
 SITES = {
     "enum": r"\benum \w+ \{",
@@ -60,30 +60,21 @@ def census():
     print(f"{len(files)} files, {lines} lines", dict(sorted(totals.items())))
 
 
-COMPONENT = """fn componentEnd(data: Bytes, start: { n: usize | n < data.len() })
-    -> { n: usize | start <= n && n <= data.len() } {
-    let mut i = start;
-    while i < data.len() && data[i] != b'/' { i += 1; }
-    i
-}
-
-"""
-
 # Each edit gives the expected number of replacements, pattern and new text.
 OFFSET = (1, SITES["offset-find"], r"fieldEnd(\2, \1, \3)")
 PREFIX = (2, SITES["prefix-find"], r"splitField(\1, \2)")
 EDITS = {
     "fetch": {
         "lib": [
-            (1, "equalAscii, find", "equalAscii, fieldEnd, find, splitField"),
+            (1, r"\Ause ", "use byte_fields::{fieldEnd, splitField};\nuse "),
             OFFSET, PREFIX, (4, SITES["same-field"], r"\1"),
         ],
-        "main": [(1, "equal, find", "equal, fieldEnd"), OFFSET],
+        "main": [(1, "equal, find};", "equal};\nuse byte_fields::fieldEnd;"), OFFSET],
     },
     "http-codec": {
         "body": [(3, SITES["same-field"], r"\1")],
         "head": [
-            (1, "equalAscii, find", "equalAscii, fieldEnd, find"),
+            (1, "byte_fields::{", "byte_fields::{fieldEnd, "),
             (2, SITES["offset-find"], r"fieldEnd(\2, \1, \3)"),
             (2, SITES["same-field"], r"\1"),
         ],
@@ -97,16 +88,9 @@ EDITS = {
     "ordered-bytes": {
         "lib": [(4, r"(entries\[.*?\] = )copy ", r"\1move ")],
     },
-    "search-filters": {
-        "glob": [
-            (1, "equal, find", "equal, fieldEnd, find"),
-            (1, re.escape(COMPONENT), ""),
-            (3, r"componentEnd\((\w+, \w+)\)", r"fieldEnd(\1, b'/')"),
-        ],
-    },
     "task-command": {
         "lib": [
-            (1, "equal, find", "equal, splitField"), PREFIX,
+            (1, "core::bytes::{equal, find};", "core::bytes::equal;\nuse byte_fields::splitField;"), PREFIX,
             (2, r"        let start = (prior|entry)\.start;\n        let end = \1\.end;\n", ""),
             (2, r"(prior|entry)\.next <= at \|\| start > end \|\| end >",
              r"\1.next <= at || \1.start > \1.end || \1.end >"),
@@ -159,7 +143,11 @@ def reject_live_view(compiler, cwd, env, path):
 
 def compare(compiler, name, work):
     package = work / name
-    deps = {"fetch": ["document-records", "http-codec"], "task-command": ["task-config"]}
+    deps = {
+        "fetch": ["document-records", "http-codec", "byte-fields"],
+        "http-codec": ["byte-fields"],
+        "task-command": ["task-config", "byte-fields"],
+    }
     for dep in [name, *deps.get(name, [])]:
         copy_package(EXAMPLES / dep, work / dep)
     command = "test"
@@ -175,6 +163,10 @@ def compare(compiler, name, work):
         home = work / side
         home.mkdir()
         env = {"HOME": str(home), "TMPDIR": str(home)}
+        if side == "edited" and name in ("fetch", "task-command"):
+            with (package / "alunan.toml").open("a") as manifest:
+                manifest.write('byte_fields = { path = "../byte-fields" }\n')
+            subprocess.run([compiler, "check"], cwd=cwd, env=env, check=True)
         run = subprocess.run([compiler, command, "--locked"], cwd=cwd, env=env, stdout=subprocess.PIPE, check=True)
         print(name, side, command, "--locked passed")
         if command == "test":

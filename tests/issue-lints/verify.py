@@ -18,7 +18,7 @@ DROPPED = "discard writeAll(head);"
 
 
 def verify(alunan, work):
-    for name in ("issues", "base64", "issue-api", "issue-auth", "issue-http",
+    for name in ("issues", "base64", "byte-fields", "issue-api", "issue-auth", "issue-http",
                  "issue-live", "issue-service", "issue-storage"):
         shutil.copytree(EXAMPLES / name / "src", work / name / "src")
         for file in ("alunan.toml", "alunan.lock"):

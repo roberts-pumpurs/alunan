@@ -1,4 +1,5 @@
-use core::bytes::{copyBytes, equal, fieldEnd, find, validUtf8};
+use byte_fields::fieldEnd;
+use core::bytes::{copyBytes, equal, find, validUtf8};
 use core::fmt::formatInto;
 use std::process::{appendToolEntry, runTool, ChildWait, SignalSend, Spawn, ToolError};
 

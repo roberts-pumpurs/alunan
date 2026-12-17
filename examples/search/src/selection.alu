@@ -1,5 +1,6 @@
 use alloc::*;
-use core::bytes::{equal, fieldEnd, readBig, writeBig};
+use byte_fields::fieldEnd;
+use core::bytes::{equal, readBig, writeBig};
 use search_filters::{Decision, Glob, applyIgnore, glob};
 use file_reader::readFile;
 use std::fs::*;

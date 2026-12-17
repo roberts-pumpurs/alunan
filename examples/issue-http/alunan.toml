@@ -3,4 +3,5 @@ name = "issue_http"
 version = "0.1.0"
 
 [dependencies]
+byte_fields = { path = "../byte-fields" }
 issue_api = { path = "../issue-api" }

@@ -3,5 +3,6 @@ name = "task_inputs"
 version = "0.1.0"
 
 [dependencies]
+byte_fields = { path = "../byte-fields" }
 task_config = { path = "../task-config" }
 task_key = { path = "../task-key" }

@@ -1,4 +1,5 @@
-use core::bytes::{equal, fieldEnd, splitField, trimAscii, trimAsciiStart, trimAsciiEnd};
+use byte_fields::{fieldEnd, splitField, trimAscii, trimAsciiStart, trimAsciiEnd};
+use core::bytes::equal;
 use std::io::Stdout;
 
 fn fields(data: Bytes, delimiter: u8) -> Unit needs Stdout {

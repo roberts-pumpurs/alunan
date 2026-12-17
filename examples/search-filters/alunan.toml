@@ -1,3 +1,6 @@
 [package]
 name = "search_filters"
 version = "0.1.0"
+
+[dependencies]
+byte_fields = { path = "../byte-fields" }

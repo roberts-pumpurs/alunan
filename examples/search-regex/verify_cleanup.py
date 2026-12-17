@@ -23,9 +23,10 @@ def denied(command, package, diagnostic):
 
 
 def build_probe(alunan, work):
-    package = work / "search-regex"
-    for source in (HERE, HERE.parent / "search", HERE.parent / "search-filters", HERE.parent / "file-reader"):
-        target = work / source.name
+    package = work / HERE.name
+    for folder in (HERE.name, "search", "search-filters", "file-reader", "byte-fields"):
+        source = HERE.parent / folder
+        target = work / folder
         shutil.copytree(source / "src", target / "src")
         for name in ("alunan.toml", "alunan.lock"):
             shutil.copyfile(source / name, target / name)

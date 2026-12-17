@@ -9,6 +9,13 @@ source = "."
 search = "../search"
 
 [[package]]
+name = "byte_fields"
+version = "0.1.0"
+source = "../byte-fields"
+
+[package.dependencies]
+
+[[package]]
 name = "file_reader"
 version = "0.1.0"
 source = "../file-reader"
@@ -21,6 +28,7 @@ version = "0.1.0"
 source = "../search"
 
 [package.dependencies]
+byte_fields = "../byte-fields"
 file_reader = "../file-reader"
 search_filters = "../search-filters"
 
@@ -30,6 +38,7 @@ version = "0.1.0"
 source = "../search-filters"
 
 [package.dependencies]
+byte_fields = "../byte-fields"
 
 [rust."src/main.alu"]
 version = 1

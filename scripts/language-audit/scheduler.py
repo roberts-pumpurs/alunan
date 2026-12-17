@@ -14,7 +14,7 @@ from compiler import ROOT, compare_report, edit
 def audit(compiler, work):
     package = work / "task-graph"
     caller = package / "tests/caller"
-    for folder in (package, caller):
+    for folder in (package, caller, work / "byte-fields"):
         source = ROOT / "examples" / folder.relative_to(work)
         shutil.copytree(source / "src", folder / "src")
         for name in ("alunan.toml", "alunan.lock"):

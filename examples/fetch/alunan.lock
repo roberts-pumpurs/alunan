@@ -10,6 +10,13 @@ document_records = "../document-records"
 http_codec = "../http-codec"
 
 [[package]]
+name = "byte_fields"
+version = "0.1.0"
+source = "../byte-fields"
+
+[package.dependencies]
+
+[[package]]
 name = "document_records"
 version = "0.1.0"
 source = "../document-records"
@@ -22,3 +29,4 @@ version = "0.1.0"
 source = "../http-codec"
 
 [package.dependencies]
+byte_fields = "../byte-fields"
