@@ -6,14 +6,33 @@ declaration paths under three reserved roots. Of the 36 under `core`,
 candidate to move. [ADR 1100](../adr/1100-library-inventory.md) explains
 which checks belong in the compiler.
 
-Run the commands below at the repository root. Set `ALUNAN` to the
-absolute path of a compiler built at the audited revision. Use a
-checkout-local cache for these checks.
+## Reproduce both inventories
+
+Run at the repository root with Git, Python 3.9 or later and the
+[installed Rust 1.99.1 documentation](library-inventory-rust.md#reproduce-the-census).
+Set `ALUNAN` to an absolute path to the matching compiler. The two
+generators run without it. The [lookup check](../../scripts/library-inventory/lookup.py)
+and caller checks use it.
 
 ```sh
 mkdir -p target
-export inventory_home="$(mktemp -d "$PWD/target/library-inventory.XXXXXX")"
+inventory_home=$(mktemp -d "$PWD/target/library-inventory.XXXXXX")
+html="$(rustc --print sysroot)/share/doc/rust/html"
+python3 -B scripts/library-inventory/alunan.py > "$inventory_home/alunan.tsv"
+diff -u docs/research/library-inventory-alunan.tsv "$inventory_home/alunan.tsv"
+python3 -B scripts/library-inventory/rust.py "$html" > "$inventory_home/rust.txt"
+diff -u docs/research/library-inventory-rust.txt "$inventory_home/rust.txt"
+python3 -B scripts/library-inventory/lookup.py "$ALUNAN"
 ```
+
+[The Alunan manifest](library-inventory-alunan.tsv) follows the working
+tree and tracked caller files. Compare it at the audited revision. New
+callers and line moves can change the diff without changing the API.
+In a scratch copy, registering a second public function beside `base64`
+raised the count to 251. Replacing the call on line 28 of the codec
+test left only line 13 for that file in the Base64 row. The lookup
+check accepts each path under its own alias, rejects the private
+`digit` helper and rejects the codec test without the Base64 import.
 
 ## Public paths before extraction
 
@@ -38,20 +57,35 @@ lookup table includes compiler types even where a type fails to check.
 Use this comparison to track the scale of public lookup. It cannot
 establish parity of features or count distinct implementations.
 
+## Proposed destinations
+
+| Destination | Public paths | Extra names without a path |
+| --- | ---: | ---: |
+| Language primitives | 14 | 20 |
+| Compiler or provider intrinsics | 85 | 19 |
+| Explicit packages | 151 | 7 |
+| Total | 250 | 46 |
+
+The [Alunan counting rules](library-inventory-alunan.md) distinguish
+current visibility, authority and callers from these proposals. A
+destination applies to the underlying facility. Two registered names
+pass import validation but fail as parameter types, `core::Text` and
+`std::fs::File`. The table gives no reason to keep either spelling.
+
 ## Implicit dependencies
 
 | Environment | Roots available without declaring a package dependency | Unqualified names |
 | --- | --- | --- |
-| Alunan | 3 reserved roots, `core`, `alloc`, `std` | 13 usable type names in the root `core` table plus 4 constructors |
+| Alunan | 3 reserved roots, `core`, `alloc`, `std` | 59 recorded bare names, including 13 usable `core` type names and 4 constructors |
 | Rust 2024 default | 2 extern roots, `core`, `std` | 108 documented library prelude names, 91 without an experimental label |
 | Rust 2024 `no_std` | 1 extern root, `core` | 94 documented library prelude names, 77 without an experimental label |
 
 Alunan starts with core. The two optional roots still need an explicit
 path or import. The three roots add no package dependency, allocation
 or host request to an empty program. Rust's [prelude counts](library-inventory-rust.md#implicit-dependencies-in-rust-2024)
-also include macros. Neither language's column counts all syntax,
-compiler operations or effect names. Never add these counts to the
-public path totals.
+include macros. Alunan's count includes compiler operations, effects
+and four contextual names. The sets differ in scope and overlap the
+public path counts.
 
 A single probe distinguishes visibility from type support. The
 [registry](../../src/adr_0070_core_by_default.rs) lists 14 names at
@@ -144,8 +178,7 @@ space for four bytes before each group. A later `Err(Full)` can leave
 earlier groups written. With input `foox` and five destination bytes
 initialized to `!`, the interpreter returned an error and left `Zm9v!`.
 Success refines the count to at most `dest.len()`. Keep private
-`digit` with the encoder. It selects a byte
-from a 64-byte alphabet. The compiler supplies [`widenUsize`, `bitAnd`,
+`digit` with the encoder. It selects a byte from a 64-byte alphabet. The compiler supplies [`widenUsize`, `bitAnd`,
 `bitOr`, `shiftLeft` and `shiftRight`](../../src/adr_0114_unsigned_bits.rs).
 [`Full`](../../src/adr_0017_union_types.rs) has a built-in error tag.
 The [error resolver](../../src/adr_0009_recoverable_errors.rs) recognizes
@@ -173,4 +206,4 @@ A later extraction needs an explicit dependency for the WebSocket
 package and a package context for the test. Keep both SHA-1 imports.
 Removing just the Base64 entry would leave `core::encoding` visible
 through `sha1`. That would remove one declaration, zero modules and
-zero implicit roots. This is a projection. No package moved in this audit.
+zero implicit names or roots. This is a projection. No package moved in this audit.

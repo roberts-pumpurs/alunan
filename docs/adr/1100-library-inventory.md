@@ -56,6 +56,32 @@ Keep compiler support narrow at the following boundaries.
   Keep collection algorithms, device protocols and I/O loops in explicit
   packages. A wrapper cannot grant itself access to the underlying operation.
 
+## Which paths require an intrinsic?
+
+The [manifest](../research/library-inventory-alunan.tsv) marks 85 public
+paths. Keep the underlying operations behind explicit access. Do not add them
+to the implicit prelude.
+
+| Paths | Required check |
+| --- | --- |
+| 62 effect paths | [Host validation](../../src/adr_0071_host_environments/mod.rs) prevents a user handler from replacing a trusted service. [Bindings](../../src/adr_0071_host_environments/bindings.rs) associate operations with target grants. The count includes multiple paths to the same effect. |
+| 21 functions | Follow each row's `hook` into host validation. Socket, directory, process, device, memory and WASI scopes restrict who can issue requests. [Worker scopes](../../src/adr_0071_host_environments/parallel.alu) constrain ownership and loans through join. Keep any ordinary work around the protected operation in packages. |
+| `alloc::Allocator` | [Buffer lowering](../../src/adr_0036_compiler_architecture/lower/buffers.rs) ties the owner to the allocator that can release it. |
+| `core::rust::RustError` | [Bridge signatures](../../src/adr_0092_binding_generation.rs) and [module loading](../../src/adr_0067_modules.rs) share a result error identity even when the caller ignores the error. |
+
+The 19 unqualified intrinsics outside these paths comprise 11 unsigned
+operations and conversions, two forms of addition, three text operations
+and three error types. [Call lowering](../../src/adr_0036_compiler_architecture/lower.rs)
+uses `Utf8Error`, `Overflow` and `BoundsError` to type results. Keep the
+checks for valid text, arithmetic and bounds. Revisit the error names
+when their callers can supply the same result types through packages.
+
+[`appendToolEntry`](../../src/adr_0071_host_environments/child.alu)
+runs in a trusted file but only checks and encodes bytes. The process
+grant belongs to the later launch. Move the encoder to a package.
+Likewise, keep the permission check for the [directory cursor](../../src/library/walkDir.alu)
+separate from the loop that visits entries.
+
 ## Consequences
 
 Move Base64 first. The [caller audit](../research/library-inventory.md#base64)

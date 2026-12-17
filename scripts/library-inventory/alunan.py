@@ -268,6 +268,7 @@ def main():
             bindings[match[1]].append(str(line))
 
     counts = Counter()
+    destinations = Counter()
     modules = set()
     hooks = {}
     for file in (HOST / "mod.rs", Path("src/adr_0092_binding_generation.rs")):
@@ -282,7 +283,8 @@ def main():
             modules.add(module)
             module = module.rpartition("::")[0]
         counts[item.lookup] += 1
-        counts[item.destination] += 1
+        if item.lookup != "bare":
+            destinations[item.destination] += 1
         services = {token.split("<")[0] for token in item.authority.split(",")}
         rows = [s + "@" + ",".join(bindings[s]) for s in sorted(services) if s in bindings]
         print(path, item.lookup, item.kind, item.source, item.symbol or name,
@@ -293,7 +295,8 @@ def main():
           counts["bare"] + counts["LIBRARIES+bare"], "bare names", file=sys.stderr)
     print(len(roots), "roots", *sorted(roots), file=sys.stderr)
     print(len(modules - roots), "modules", *sorted(modules - roots), file=sys.stderr)
-    print(dict(sorted(counts.items())), file=sys.stderr)
+    print("lookup routes", dict(sorted(counts.items())), file=sys.stderr)
+    print("public path destinations", dict(sorted(destinations.items())), file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -78,7 +78,9 @@ result can select `core::rust::RustError` without spelling the error.
   treatment such as the trusted `WALK_TREE` check.
 - `authority` lists declared needs, service names or the resource the
   caller supplies. `E` comes from the caller. A dash means no recorded
-  requirement. Importing an effect grants nothing. `bindings.rs` lists
+  requirement. For an effect or trait, the column combines needs across
+  methods. For example, `Stdout.writeWhenReady` needs `Suspend` and
+  `Stdout.write` does not. Importing an effect grants nothing. `bindings.rs` lists
   candidate [binding lines](../../src/adr_0071_host_environments/bindings.rs)
   for each service across methods and targets. Only the selected operation
   and target determine the grant.
