@@ -66,3 +66,28 @@ descriptors or track foreign code that replaces them after startup.
   after translation and before entry. On a host without `openat2`, the
   file test duplicates a log supplied by the shell after checking that
   real lookup reported `Unsupported`.
+
+## Distinguishing an unavailable writer from a broken pipe
+
+Can the client distinguish a missing stdout descriptor from a reader
+that went away after two bytes?
+
+```sh
+rg -n 'Closed|BrokenPipe|Uncertain' tests/library/{inherited,io-errors}.alu
+rg -n 'IO_CLOSED|IO_PIPE|write_prefix' src/adr_0039_native_backend/runtime.c
+rg -n 'from_write|BADF' src/adr_0064_streaming_input/mod.rs
+```
+
+Match `WriteError.Closed` for a native descriptor unavailable for writing
+with `EBADF`. This includes a descriptor open only for reading. The
+cause alone cannot say who closed a descriptor. Match
+`WriteError.BrokenPipe` for `EPIPE`. Keep a catchall for other errors.
+WASI stream termination keeps its [existing mapping](0119-stream-failures.md).
+It carries no POSIX descriptor number.
+
+The [fixture](../../tests/library/io-errors.c) accepts two bytes, then
+reports each failure on a separate transfer. The caller sees the same
+confirmed count with different causes. An unrelated `EIO` reaches the
+catchall. Run `cargo test --locked stdio_failures`, `sh tests/linux.sh`
+and `python3 tests/lean.py` for the native adapters and the exported
+[pattern match](../../verification/patterns.alu).

@@ -55,7 +55,8 @@ The [checker](../../src/adr_0009_recoverable_errors.rs) exposes
 types. [ADR 0123](0123-transfer-cancellation.md) adds `Cancelled`,
 `TimedOut`, `Interrupted`, `Reset` and `NotConnected`.
 `ReadError.Failed` covers other read failures. Write errors
-also distinguish `BrokenPipe`, `Full`, `Quota` and `WriteZero`.
+also distinguish [Closed](0170-inherited-streams.md#distinguishing-an-unavailable-writer-from-a-broken-pipe),
+`BrokenPipe`, `Full`, `Quota` and `WriteZero`.
 A catchall write arm handles causes without a named constructor.
 An impossible count cannot establish a slice bound.
 

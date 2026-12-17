@@ -56,9 +56,10 @@ impl Case {
                 | Failure::ReadCancelled
                 | Failure::ReadBinding
                 | Failure::LineTooLong => Errors::READ,
-                Failure::Write(_) | Failure::WriteCancelled | Failure::WriteBinding => {
-                    Errors::WRITE
-                }
+                Failure::Write(_)
+                | Failure::WriteCancelled
+                | Failure::WriteClosed
+                | Failure::WriteBinding => Errors::WRITE,
                 Failure::OutOfMemory => Errors::MEMORY,
                 Failure::Full => Errors::FULL,
                 Failure::Overflow => Errors::OVERFLOW,

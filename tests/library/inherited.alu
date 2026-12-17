@@ -1,4 +1,4 @@
-use std::io::{Stdin, Stdout, Stderr, ReadError};
+use std::io::{Stdin, Stdout, Stderr, ReadError, WriteError};
 use std::net::{TcpStream, NetConnect, NetClose, withConnection};
 
 // The connection stays open, but this callback has no NetReceive or NetSend.
@@ -9,8 +9,8 @@ fn visit(stream: &TcpStream) -> Int needs Stdin, Stdout, Stderr {
         Err(_) => { return 3; },
         Ok(_) => false,
     };
-    let printed = match Stdout.line(b"output") { Ok(_) => true, Err(_) => false, };
-    let reported = match Stderr.write(b"error") { Ok(_) => true, Err(_) => false, };
+    let printed = match Stdout.line(b"output") { Ok(_) => true, Err(WriteError.Closed) => false, Err(_) => { return 4; }, };
+    let reported = match Stderr.write(b"error") { Ok(_) => true, Err(WriteError.Closed) => false, Err(_) => { return 4; }, };
     if missing { return 10; }
     if !printed { return 11; }
     if !reported { return 12; }

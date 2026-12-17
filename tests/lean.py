@@ -96,7 +96,7 @@ def reject_untrusted_helpers(work):
 
 def results(work):
     exercise((LIB / "patterns.alu").read_text(), "classify", [
-        (f"{n}u8", f"{n}u8", f".scalar .u8 {n}", f".scalar .u8 {n}") for n in range(4)
+        (f"{n}u8", f"{n}u8", f".scalar .u8 {n}", f".scalar .u8 {n}") for n in range(5)
     ], work)
     file = LIB / "results.alu"
     compare_driver(file, work)
@@ -320,7 +320,7 @@ def main(work):
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 36 cases. "
+    print("Lean, interpreter and native code agree on 37 cases. "
           "The wasm32 width check passed. Lean rejected six mutations.")
 
 

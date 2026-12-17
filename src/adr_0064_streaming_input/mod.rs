@@ -6,6 +6,7 @@ pub enum Failure {
     LineTooLong,
     ReadCancelled,
     WriteCancelled,
+    WriteClosed,
     ReadBinding,
     WriteBinding,
     OutOfMemory,
@@ -31,6 +32,8 @@ impl Failure {
     pub fn from_write(error: io::Error) -> Self {
         if error.raw_os_error() == Some(rustix::io::Errno::CANCELED.raw_os_error()) {
             Self::WriteCancelled
+        } else if error.raw_os_error() == Some(rustix::io::Errno::BADF.raw_os_error()) {
+            Self::WriteClosed
         } else {
             Self::Write(error.kind())
         }

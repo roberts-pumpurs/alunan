@@ -74,6 +74,16 @@ fn main() -> Int needs Stdin, Stdout, Stderr, Stall, Suspend {
         },
         Err(_) => {return 51;}, Ok(_) => {return 52;},
     };
+    match writeAll(b"close") {
+        Err(WriteFailure.Uncertain(n, e)) => {
+            if n != 2 {return 53;}
+            match move e { WriteError.Closed => {}, _: WriteError => {return 54;}, };
+        },
+        Err(_) => {return 55;}, Ok(_) => {return 56;},
+    };
+    match Stdout.write(b"other") {
+        Err(WriteError.Closed) => {return 57;}, Err(_) => {}, Ok(_) => {return 58;},
+    };
     match writeAll(b"bad") {
         Err(WriteFailure.Uncertain(n, e)) => {
             if n != 0 {return 25;}

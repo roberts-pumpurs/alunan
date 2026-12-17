@@ -224,6 +224,7 @@ fn io_code(failure: Failure) -> &'static str {
     use std::io::ErrorKind::*;
     match failure {
         Failure::ReadCancelled | Failure::WriteCancelled => "IO_CANCELLED",
+        Failure::WriteClosed => "IO_CLOSED",
         Failure::LineTooLong => "SIZE_MAX",
         Failure::ReadBinding | Failure::WriteBinding => "IO_BINDING",
         Failure::Read(kind) | Failure::Write(kind) => match kind {
@@ -914,9 +915,10 @@ fn statement(
                 | Failure::ReadCancelled
                 | Failure::LineTooLong
                 | Failure::ReadBinding => ("READ_ERROR", io_code(*failure)),
-                Failure::Write(_) | Failure::WriteCancelled | Failure::WriteBinding => {
-                    ("WRITE_ERROR", io_code(*failure))
-                }
+                Failure::Write(_)
+                | Failure::WriteCancelled
+                | Failure::WriteClosed
+                | Failure::WriteBinding => ("WRITE_ERROR", io_code(*failure)),
                 Failure::OutOfMemory => ("OUT_OF_MEMORY", "0"),
                 Failure::Full => ("FULL", "0"),
                 Failure::Overflow => ("OVERFLOW", "0"),

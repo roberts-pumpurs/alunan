@@ -55,6 +55,29 @@ fn short_reads_preserve_split_patterns_raw_bytes_and_the_final_line() {
 }
 
 #[test]
+fn unavailable_output_is_distinct_from_a_broken_pipe_and_other_errors() {
+    struct Closed;
+    impl crate::effects::HostOutput for Closed {
+        fn line(&mut self, _: &[u8]) -> io::Result<()> {
+            Err(rustix::io::Errno::BADF.into())
+        }
+    }
+    let program = compile(STREAM).unwrap();
+    assert_eq!(
+        program.stream(b"ark", &mut &b"ark\n"[..], &mut Closed),
+        Some(Err(Failure::WriteClosed))
+    );
+    assert_ne!(
+        Failure::from_write(ErrorKind::BrokenPipe.into()),
+        Failure::WriteClosed
+    );
+    assert_ne!(
+        Failure::from_write(ErrorKind::Other.into()),
+        Failure::WriteClosed
+    );
+}
+
+#[test]
 fn cancelled_streams_preserve_the_cause_across_handlers() {
     struct Cancelled;
     impl Read for Cancelled {

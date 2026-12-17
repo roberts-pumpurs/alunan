@@ -480,6 +480,7 @@ impl Reporter<'_> {
             .map(|n| n != 0)
             .map_err(|error| match error.outer() {
                 Failure::Write(kind) => kind,
+                Failure::WriteClosed => io::Error::from(rustix::io::Errno::BADF).kind(),
                 Failure::WriteBinding => io::ErrorKind::InvalidData,
                 Failure::WriteCancelled => io::Error::from(rustix::io::Errno::CANCELED).kind(),
                 _ => unreachable!("checked WriteError result"),

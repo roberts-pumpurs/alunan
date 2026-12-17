@@ -7,7 +7,7 @@ inductive Family where
 
 inductive WriteError where
   | BrokenPipe | Full | WriteZero | Quota | WouldBlock | Denied | Encoding
-  | Interrupted | TimedOut | Reset | NotConnected | Cancelled | BindingError
+  | Interrupted | TimedOut | Reset | NotConnected | Cancelled | BindingError | Closed
   deriving DecidableEq
 
 inductive Fault where

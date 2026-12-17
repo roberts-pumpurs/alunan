@@ -2,6 +2,7 @@ use std::io::*;
 fn outcome(n: u8) -> Result<Bool, WriteError> {
     if n == 2u8 { return Err(WriteError.BrokenPipe); }
     if n == 3u8 { return Err(WriteError.Quota); }
+    if n == 4u8 { return Err(WriteError.Closed); }
     Ok(n == 1u8)
 }
 fn classify(n: u8) -> u8 {
@@ -9,6 +10,7 @@ fn classify(n: u8) -> u8 {
         Ok(true) => 1u8,
         Err(WriteError.BrokenPipe) => 2u8,
         Ok(false) => 0u8,
+        Err(WriteError.Closed) => 4u8,
         Err(_) => 3u8,
     }
 }
