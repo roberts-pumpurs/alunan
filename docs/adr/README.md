@@ -241,6 +241,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0251. Grant native entropy to one locked Rust dependency graph](0251-rust-entropy-graph.md)
 * [0258. Pin local Rust inputs for native entropy](0258-rust-entropy-sources.md)
 * [0360. Compile a caller's byte regex once](0360-rust-byte-patterns.md)
+* [0361. Share a compiled regex across streamed inputs](0361-streaming-regex-search.md)
 * [0267. Restrict compile-time environment reads in local Rust libraries](0267-rust-entropy-environment.md)
 
 ## Compiler and tooling

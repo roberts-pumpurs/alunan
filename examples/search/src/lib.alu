@@ -10,6 +10,7 @@ pub use crate::selection::searchPaths;
 pub use crate::output::{options, OptionError, Options, Output, writeMatch};
 pub use crate::paths::orderedPaths;
 pub use crate::scanner::{Cancellation, fail, failAt, ScanError, searchFile, searchStdin, status as scanStatus, validPattern};
+pub use crate::scanner::{assemble, Line, pieces, Pieces};
 use core::bytes::equal;
 
 pub fn matches(line: Bytes, pattern: Bytes) -> Bool {

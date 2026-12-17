@@ -47,10 +47,10 @@ drivers, components and virtual firmware.
       Compare the [caller](../examples/search-filters/verify.py) with ripgrep.
 - [x] Apply those filters in [recursive search](adr/0332-recursive-selection.md). Check that the selected paths
       and statuses agree, including nested overrides and denied reads.
-- [ ] Compile one regex per search. Exercise a match at offset zero, a
+- [x] Compile [one regex per search](adr/0361-streaming-regex-search.md). Exercise a match at offset zero, a
       miss, an invalid pattern and a later read failure. Check the owner
       release count and keep literal builds independent of Rust.
-- [ ] Test Unicode scalars and raw bytes separately on invalid UTF-8.
+- [x] Test [Unicode scalars and raw bytes](../examples/search-regex/README.md#choose-unicode-or-raw-bytes) separately on invalid UTF-8.
       Document which Unicode operations the selected matcher supports.
 - [x] Compare [one and two workers](adr/0333-parallel-search.md) on the same snapshot. Force
       different completion orders and interrupt a blocked writer.

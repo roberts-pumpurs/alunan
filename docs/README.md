@@ -336,6 +336,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0340. Run named Boolean assertions in Alunan packages](adr/0340-package-tests.md) | Accepted for packages | Select one assertion and report a failing return at its source location. |
 | [0350. Format Alunan source without changing tokens](adr/0350-source-formatting.md) | Implemented for files and packages | Check a workspace for formatting changes without touching the source. |
 | [0360. Compile a caller's byte regex once](adr/0360-rust-byte-patterns.md) | Implemented for the native Rust bridge | Compile once and release the matcher after a hit, miss or offset error. |
+| [0361. Share a compiled regex across streamed inputs](adr/0361-streaming-regex-search.md) | Implemented for native search | Reuse one compiled pattern across reads. Distinguish an invalid pattern from an empty result. |
 | [0370. Stream search results as JSON Lines or colored text](adr/0370-search-output.md) | Implemented for native search | Recover invalid path and line bytes from a JSON record. |
 | [0371. Filter one search entry at a time](adr/0371-search-filters.md) | Implemented for byte paths | Trace why a nested rule restores one file. |
 | [0400. Decode task manifests as byte ranges](adr/0400-task-manifests.md) | Implemented for task manifests | Find a dependency name and the byte offset of a malformed field. |
