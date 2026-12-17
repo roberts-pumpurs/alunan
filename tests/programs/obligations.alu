@@ -99,3 +99,9 @@ fn passes(limit: usize) -> Bool {
     }
     odd
 }
+
+fn twiceRemoved(data: Bytes) -> usize { countThroughHelper(data) }
+
+fn noZero(data: Bytes) -> Bool { !containsZero(data) }
+
+fn twoCounts(data: Bytes) -> Bool { count(data) == count(data) }

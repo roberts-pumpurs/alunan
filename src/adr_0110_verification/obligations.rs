@@ -84,7 +84,7 @@ fn generate(
     }
     let steps = fuel(program, index, &mut Map::new());
     let induction = if steps.is_none() {
-        counted::prove(&program.bodies[index], export, &args, bits)
+        counted::prove(program, export, &args, bits)
     } else {
         None
     };

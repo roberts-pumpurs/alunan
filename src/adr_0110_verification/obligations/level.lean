@@ -1,6 +1,6 @@
 have loop{depth} : ∀ i{depth} : Nat, i{depth} < 2^{bits} →
     {invariant}∀ {other} : Option Value,
-    finishes (.running ⟨⟨0, {block}, 0, [{slots}]⟩, [], [], []⟩) := by
+    finishes (.running ⟨⟨{function}, {block}, 0, [{slots}]⟩, [{callers}], [], []⟩) := by
   refine increasing ?_
   intro i{depth} bound{depth} ih{depth}{intro} {other}
   apply resume {head}

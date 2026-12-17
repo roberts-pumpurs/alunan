@@ -39,5 +39,5 @@ return value. It does not specify which value the final counter holds.
 Run `python3 -Bu tests/obligations.py`. Replace each increment in
 `consecutive` with zero separately. Lean must reject the corresponding
 step. Prove `passes` for wasm32, where the second pass uses the first
-pass's counter as its limit. Keep the fuel goal visible for a loop
-inside a called helper.
+pass's counter as its limit. See [0192](0192-loop-callers.md) for
+loops inside a called helper.

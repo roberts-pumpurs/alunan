@@ -102,15 +102,31 @@ with tempfile.TemporaryDirectory() as directory:
             assert f"{counter}.add 0" in failure and f"{counter} + 1" in failure, failure
         print(f"Lean rejected both stalled increments in {item}")
 
+    # Both the early hit and the exhausted search return to this negation.
+    caller = prove("noZero").stdout
+    graph = subprocess.check_output(
+        [ALUNAN, "dump-lean", "--item", "noZero", SOURCE],
+        text=True,
+    )
+    assert graph.count(".neg 1") == 1
+    (work / "Subject.lean").write_text(graph.replace(".neg 1", ".neg 2"))
+    (work / "Obligations.lean").write_text(caller)
+    lean("-o", "Subject.olean", "Subject.lean")
+    failure = lean("Obligations.lean", status=1)
+    assert failure.count("State.stuck") >= 2, failure
+    print("Lean rejected an uninitialized caller read on both exits of a search")
+
+prove("countThroughHelper")
+prove("twiceRemoved", "--target", "wasm32-wasip2")
 prove("passes", "--target", "wasm32-wasip2")
 prove("triangular", "--target", "wasm32-wasip2")
 prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
 prove("parity")
-loop = prove("countThroughHelper", status=2)
+loop = prove("twoCounts", status=2)
 for expected in [
-    "open obligation for countThroughHelper",
+    "open obligation for twoCounts",
     "obligations.alu",
     "-- exit",
     "unsolved goals",
@@ -118,6 +134,4 @@ for expected in [
 ]:
     assert expected in loop.stderr, loop.stderr
 assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
-print(
-    "Proved nested and consecutive loops. A loop inside a helper leaves a fuel goal."
-)
+print("Proved loops through two callers. Repeated calls still leave a fuel goal.")

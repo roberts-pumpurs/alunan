@@ -25,8 +25,9 @@ the remaining P2 extensions.
    The compiler proves scalar bounds in `parity` and an early return in
    `containsZero`. [Nested induction](adr/0188-nested-induction.md)
    handles three dependent counters. [Consecutive loops](adr/0190-consecutive-loops.md)
-   can reuse a counter. Next, prove `countThroughHelper` with a loop
-   in the callee and check that execution resumes in the caller.
+   can reuse a counter. [Loop proofs through calls](adr/0192-loop-callers.md)
+   cover both returns in `noZero`. Next, prove `twoCounts` and reject
+   lost progress in the second call independently of the first.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins

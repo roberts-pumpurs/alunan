@@ -1,7 +1,10 @@
 //! Generate one induction per counting loop. The exit of a nested loop
 //! restores the enclosing invariant. A top-level exit can start another loop.
 use super::{Map, adr_0102_lean::Export, scalar};
-use crate::data::{Binary, BlockId, Body, Exit, LocalId, Op, Ty};
+use crate::{
+    compiler::Program,
+    data::{Binary, BlockId, Body, Exit, LocalId, Op, Target, Ty},
+};
 use std::fmt::Write;
 
 struct Level {
@@ -22,7 +25,7 @@ fn indent(text: &str) -> String {
         .join("\n")
 }
 
-fn levels(body: &Body) -> Option<Vec<Level>> {
+fn levels(body: &Body, returns: usize) -> Option<Vec<Level>> {
     let blocks = &body.blocks;
     let steps = |id: BlockId| blocks[id].instructions.len() + 1;
     let mut start = body.entry;
@@ -55,7 +58,7 @@ fn levels(body: &Body) -> Option<Vec<Level>> {
                 search = format!(
                     include_str!("../search.lean"),
                     test = steps(yes),
-                    hit = steps(hit)
+                    hit = steps(hit) + returns
                 );
                 (no, false)
             }
@@ -104,8 +107,54 @@ fn levels(body: &Body) -> Option<Vec<Level>> {
     }
 }
 
-pub(super) fn prove(body: &Body, export: &Export, params: &[String], bits: u32) -> Option<String> {
-    let levels = levels(body)?;
+pub(super) fn prove(
+    program: &Program,
+    export: &Export,
+    args: &[String],
+    bits: u32,
+) -> Option<String> {
+    let mut params = args.to_owned();
+    let mut callers = Vec::new();
+    let mut returns = 0;
+    // Follow straight-line callers whose first instruction passes parameters
+    // directly. Keep each suspended frame in the induction hypothesis.
+    let (function, layout, body) = loop {
+        let function = callers.len();
+        let layout = export.layouts.get(function)?;
+        let body = &program.bodies[layout.function];
+        let entry = &body.blocks[body.entry];
+        if !matches!(entry.exit, Exit::Return(_)) {
+            break (function, layout, body);
+        }
+        let (first, rest) = entry.instructions.split_first()?;
+        let Op::Call(Target::Function(call), operands, _) = &first.op else {
+            return None;
+        };
+        if rest.iter().any(|i| matches!(i.op, Op::Call(..)))
+            || export.layouts.get(function + 1)?.function != call.function
+        {
+            return None;
+        }
+        let slots = (0..layout.slots.iter().count())
+            .map(|n| {
+                params
+                    .get(n)
+                    .map_or_else(|| "none".into(), |v| format!("some ({v})"))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        callers.push(format!(
+            "⟨⟨{function}, 0, 1, [{slots}]⟩, {}, none⟩",
+            layout.slots[first.dest]
+        ));
+        params = operands
+            .iter()
+            .map(|&x| params.get(layout.slots[x]).cloned())
+            .collect::<Option<_>>()?;
+        returns += rest.len() + 1;
+    };
+    callers.reverse();
+    let levels = levels(body, returns)?;
     let blocks = &body.blocks;
     let steps = |id: BlockId| blocks[id].instructions.len() + 1;
     let advance = |depth: usize| {
@@ -119,7 +168,7 @@ pub(super) fn prove(body: &Body, export: &Export, params: &[String], bits: u32) 
     let mut nested = None;
     let mut proof = format!(
         "apply resume {}\ncbv\napply finish\ncbv <;> (rw [Nat.ble_eq] <;> omega)",
-        steps(last.exit)
+        steps(last.exit) + returns
     );
     let word = format!("2^{bits}");
     let mut assigned = Map::new();
@@ -128,7 +177,7 @@ pub(super) fn prove(body: &Body, export: &Export, params: &[String], bits: u32) 
     for level in &levels {
         for block in [level.header, level.first, level.step] {
             for inst in &blocks[block].instructions {
-                assigned.insert(export.root_slots[inst.dest], body.locals[inst.dest].0);
+                assigned.insert(layout.slots[inst.dest], body.locals[inst.dest].0);
             }
         }
     }
@@ -140,18 +189,18 @@ pub(super) fn prove(body: &Body, export: &Export, params: &[String], bits: u32) 
                 continue;
             }
             for inst in &blocks[outer.start].instructions {
-                known.insert(export.root_slots[inst.dest], None);
+                known.insert(layout.slots[inst.dest], None);
             }
             // Only the counters of currently active loops keep their values.
             if n >= group {
-                known.insert(export.root_slots[outer.counter], Some(n));
+                known.insert(layout.slots[outer.counter], Some(n));
             }
         }
         let mut slots = Vec::new();
         let mut other = Vec::new();
         let mut intro = String::new();
         let mut invariant = String::new();
-        for slot in 0..export.root_slots.iter().count() {
+        for slot in 0..layout.slots.iter().count() {
             if let Some(Some(n)) = known.get(&slot) {
                 slots.push(format!("some (.scalar .usize i{n})"));
             } else if let Some(&ty) = assigned
@@ -184,8 +233,10 @@ pub(super) fn prove(body: &Body, export: &Export, params: &[String], bits: u32) 
             invariant = invariant,
             other = other.join(" "),
             slots = slots.join(", "),
-            block = export.root_blocks[level.header],
-            start = steps(level.start),
+            function = function,
+            callers = callers.join(", "),
+            block = layout.blocks[level.header],
+            start = steps(level.start) + if depth == 0 { function } else { 0 },
             head = steps(level.header),
             on_entry = indent(&on_entry),
             on_exit = indent(&on_exit)
@@ -198,7 +249,7 @@ pub(super) fn prove(body: &Body, export: &Export, params: &[String], bits: u32) 
     }
     Some(format!(
         include_str!("../counted.lean"),
-        args = params.join(", "),
+        args = args.join(", "),
         proof = indent(&proof)
     ))
 }

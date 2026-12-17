@@ -238,6 +238,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0189. Walk two directory levels under explicit grants](adr/0189-directory-walk.md) | Accepted for the prototype | Report vanished names, refuse symlink traversal and close both cursors before visiting. |
 | [0190. Prove consecutive loops from the state at each exit](adr/0190-consecutive-loops.md) | Accepted for the prototype | Lean checks the jump to each new header and progress in each loop. |
 | [0191. Record writes to fixed byte arrays in the executing frame](adr/0191-local-byte-arrays.md) | Accepted for the prototype | The machine records each store and immutable slice. |
+| [0192. Keep suspended callers in loop proofs](adr/0192-loop-callers.md) | Accepted for the prototype | Both search exits must resume the caller and finish the root. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
