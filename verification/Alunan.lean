@@ -310,7 +310,7 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
     | .cursorOffset x => t == .usize && cursor x
     | .setOffset x n => t == .unit && cursor x && has n .usize
     | .borrow x => i.dest ≥ d.params.length &&
-      if t == .cursorRef then has x .cursor else t.isCell && d.params[x]? == some t
+      ((t == .cursorRef && has x .cursor) || (t.isCell && d.params[x]? == some t))
     | .loadField x => (d.locals[x]?.bind Ty.cellField) == some t
     | .storeField x v => t == .unit && (d.locals[x]?.bind Ty.cellField).any (has v)
     | .someByte x => t == .optionalByte && has x .u8

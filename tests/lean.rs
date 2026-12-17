@@ -319,7 +319,7 @@ fn cursor_export_preserves_the_error_declaration_and_rejects_larger_layouts() {
 }
 
 #[test]
-fn lending_export_requires_a_local_owner_and_an_exclusive_whole_record_loan() {
+fn lending_export_requires_an_exclusive_whole_record_loan() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("lending.alu");
     let source = include_str!("programs/lending-cursor.alu");
@@ -350,9 +350,18 @@ fn lending_export_requires_a_local_owner_and_an_exclusive_whole_record_loan() {
             "{error}"
         );
     }
-    fs::write(&file, source).unwrap();
+    let conflict = source.replace("match &saved", "discard pairs.next(); match &saved");
+    fs::write(&file, conflict).unwrap();
     let error = export(&file, "nextOrReset").unwrap_err();
-    assert!(error.contains("cursor copies or reborrows"), "{error}");
+    assert!(error.contains("invalidate borrowed bytes"), "{error}");
+
+    let duplicate = "
+        fn both(a: &mut Pairs, b: &mut Pairs) -> Unit { a.at = b.at; }
+        fn conflict(pairs: &mut Pairs) -> Unit { both(&mut pairs, &mut pairs); }
+    ";
+    fs::write(&file, format!("{source}{duplicate}")).unwrap();
+    let error = export(&file, "conflict").unwrap_err();
+    assert!(error.contains("already borrowed"), "{error}");
 
     let conflict = source.replace(
         "if view.len()",
