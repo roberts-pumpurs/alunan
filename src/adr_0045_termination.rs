@@ -4,7 +4,7 @@ use crate::{
         Target, Ty,
     },
     diagnostic::{Error, Result},
-    effects::Service,
+    effects::Definitions,
     syntax::{Expr, Kind, Statement, Stmt},
 };
 use std::collections::HashMap;
@@ -228,14 +228,14 @@ enum Reads {
 }
 
 pub struct StreamReads<'a> {
-    services: &'a [Service],
+    defs: &'a Definitions,
     helpers: Vec<Reads>,
 }
 
 impl<'a> StreamReads<'a> {
-    pub fn new(bodies: &[Body], services: &'a [Service], order: &[usize]) -> Self {
+    pub fn new(bodies: &[Body], defs: &'a Definitions, order: &[usize]) -> Self {
         let mut reads = Self {
-            services,
+            defs,
             helpers: vec![Reads::Unproven; bodies.len()],
         };
         for &i in order {
@@ -245,16 +245,20 @@ impl<'a> StreamReads<'a> {
     }
 
     fn request(&self, body: &Body, inst: &Instruction) -> bool {
-        if let Op::Call(Target::Function(call), ..) = &inst.op {
-            return self.helpers[call.function] == Reads::OnSuccess;
-        }
-        body.locals[inst.dest].0 == Ty::READ
-            && match inst.op {
-                Op::Read(_) | Op::FileRead(..) => true,
-                // A callback with the same signature can return a constant.
-                Op::Call(Target::Operation { service, .. }, ..) => !self.services[service].callback,
-                _ => false,
+        let read = body.locals[inst.dest].0 == Ty::READ;
+        match &inst.op {
+            Op::Call(Target::Function(call), ..) => self.helpers[call.function] == Reads::OnSuccess,
+            Op::Read(_) | Op::FileRead(..) => read,
+            Op::Call(Target::Operation { service, slot, .. }, ..) => {
+                let service = &self.defs.services[*service];
+                let op = &service.operations[*slot];
+                (read && !service.callback)
+                    || (service.name == "zzAluHostFsInspect"
+                        && op.name == "nextTree"
+                        && self.defs.aliases.visibility.toolchain(&op.span))
             }
+            _ => false,
+        }
     }
 
     // Stop tracing the success edge of a checked read. Its failure can
