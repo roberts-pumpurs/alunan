@@ -1863,6 +1863,133 @@ fn rust_entropy_graph_requires_its_own_grant_and_a_single_root_edge() {
     err(dir, &["check"], "must name the single Rust dependency");
 }
 
+fn review_entropy(dir: &Path, field: &str, reason: &str) -> String {
+    let output = command(dir, &["check", "--locked"]);
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{error}");
+    assert!(error.contains(reason), "{error}");
+    let marker = format!("{field} = \"");
+    let app = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let value = |text: &str| {
+        let (_, tail) = text.split_once(&marker).unwrap();
+        tail.split_once('"').unwrap().0.to_owned()
+    };
+    write(
+        dir,
+        "alunan.toml",
+        &app.replace(&value(&app), &value(&error)),
+    );
+    error
+}
+
+#[test]
+fn rust_entropy_graph_checks_local_sources_on_repeated_locked_commands() {
+    let tmp = rust_std_command("rust-json-keys", "keys");
+    let dir = tmp.path();
+    let lock = fs::read(dir.join("alunan.lock")).unwrap();
+    let app = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let (start, rest) = app.split_once(", sources = ").unwrap();
+    write(
+        dir,
+        "alunan.toml",
+        &format!("{start} }}{}", rest.split_once('}').unwrap().1),
+    );
+    err(
+        dir,
+        &["check", "--locked"],
+        "rust.native-entropy local inputs changed",
+    );
+    write(dir, "alunan.toml", &app);
+    ok(dir, &["check", "--locked"]);
+    write(dir, "keys/src/unused.rs", "compile_error!(\"unused\");");
+    ok(dir, &["check", "--locked"]);
+
+    let cargo = fs::read_to_string(dir.join("keys/Cargo.toml")).unwrap();
+    write(dir, "keys/Cargo.toml", &cargo.replace("2021", "2018"));
+    err(
+        dir,
+        &["check", "--locked"],
+        "rust.native-entropy local inputs changed",
+    );
+    write(dir, "keys/Cargo.toml", &cargo);
+
+    let lib = dir.join("keys/src/lib.rs");
+    let modified = lib.metadata().unwrap().modified().unwrap();
+    let source = fs::read_to_string(&lib).unwrap();
+    fs::write(&lib, source.replace("duplicates += 1", "duplicates += 2")).unwrap();
+    fs::File::open(&lib)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    for action in ["check", "build", "run"] {
+        err(
+            dir,
+            &[action, "--locked"],
+            "rust.native-entropy local inputs changed",
+        );
+    }
+    assert_eq!(fs::read(dir.join("alunan.lock")).unwrap(), lock);
+}
+
+#[test]
+fn rust_entropy_graph_tracks_transitive_modules_and_includes_across_moves() {
+    use std::os::unix::fs::symlink;
+    let tmp = rust_std_command("rust-json-keys", "keys");
+    let dir = tmp.path();
+    let cargo = fs::read_to_string(dir.join("keys/Cargo.toml")).unwrap();
+    write(
+        dir,
+        "keys/Cargo.toml",
+        &format!("{cargo}\nstep = {{ path = '../step' }}"),
+    );
+    let lib = fs::read_to_string(dir.join("keys/src/lib.rs")).unwrap();
+    write(
+        dir,
+        "keys/src/lib.rs",
+        &lib.replace("duplicates += 1", "duplicates += step::amount()"),
+    );
+    write(dir, "step/Cargo.toml", &manifest("step"));
+    write(dir, "step/src/lib.rs", "mod data; pub use data::amount;");
+    write(
+        dir,
+        "step/src/data.rs",
+        r#"pub fn amount() -> u32 {
+        (include_bytes!("left value")[0] - include_bytes!("right value")[0]) as u32
+    }"#,
+    );
+    write(dir, "step/src/two", "2");
+    write(dir, "step/src/one", "1");
+    symlink("two", dir.join("step/src/left value")).unwrap();
+    symlink("one", dir.join("step/src/right value")).unwrap();
+
+    let app = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let grant = app
+        .lines()
+        .find(|line| line.starts_with("native-entropy"))
+        .unwrap();
+    write(dir, "alunan.toml", &app.replace(grant, ""));
+    err(dir, &["check"], "Rust std needs rust.native-entropy");
+    write(dir, "alunan.toml", &app);
+    review_entropy(dir, "blake3", "rust.native-entropy graph changed");
+    let inputs = review_entropy(dir, "sources", "rust.native-entropy local inputs changed");
+    for path in ["step/Cargo.toml", "step/src/data.rs", "step/src/left value"] {
+        assert!(inputs.contains(path), "{inputs}");
+    }
+    let moved = tempfile::tempdir().unwrap();
+    let new = moved.path().join("moved checkout");
+    fs::rename(dir, &new).unwrap();
+    ok(&new, &["run", "--locked"]);
+    let src = new.join("step/src");
+    fs::rename(src.join("left value"), src.join("tmp")).unwrap();
+    fs::rename(src.join("right value"), src.join("left value")).unwrap();
+    fs::rename(src.join("tmp"), src.join("right value")).unwrap();
+    err(
+        &new,
+        &["check", "--locked"],
+        "rust.native-entropy local inputs changed",
+    );
+}
+
 #[test]
 fn rust_entropy_graph_still_requires_std_and_rejects_unlisted_imports() {
     let tmp = rust_std_command("rust-json-keys", "keys");
@@ -1879,6 +2006,7 @@ fn rust_entropy_graph_still_requires_std_and_rejects_unlisted_imports() {
         let mut seen"#,
         ),
     );
+    review_entropy(dir, "sources", "rust.native-entropy local inputs changed");
     err(
         dir,
         &["build", "--locked"],

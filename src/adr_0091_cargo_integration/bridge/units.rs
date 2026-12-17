@@ -1,6 +1,6 @@
 use super::{
     super::{
-        Runtime,
+        Runtime, relative,
         workspace::{Tools, run},
     },
     Build,
@@ -8,6 +8,8 @@ use super::{
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -124,8 +126,31 @@ impl Sysroot {
 #[derive(PartialEq)]
 pub(super) struct Evidence {
     pub fingerprint: String,
+    sources: BTreeMap<PathBuf, String>,
     pub allocating: BTreeSet<String>,
     pub standard: BTreeSet<String>,
+}
+
+impl Evidence {
+    pub(super) fn check_sources(&self, expected: &str, report: &mut String) -> Result<(), String> {
+        if self.sources.is_empty() && expected.is_empty() {
+            return Ok(());
+        }
+        let bytes = serde_json::to_vec(&("native-entropy-sources-v1", &self.sources))
+            .map_err(|e| e.to_string())?;
+        let actual = blake3::hash(&bytes).to_string();
+        let mut files = String::new();
+        for (path, hash) in &self.sources {
+            writeln!(files, "Rust local input {} {hash}", path.display()).unwrap();
+        }
+        if expected != actual {
+            return Err(format!(
+                "{files}rust.native-entropy local inputs changed. Review these files before granting sources = {actual:?}"
+            ));
+        }
+        report.push_str(&files);
+        Ok(())
+    }
 }
 
 impl Build<'_> {
@@ -199,6 +224,7 @@ impl Build<'_> {
     pub(super) fn compile(&self, boxes: bool) -> Result<Evidence, String> {
         let (messages, mut expected) = self.cargo(None)?;
         let mut crates = BTreeSet::new();
+        let mut inputs = BTreeSet::new();
         let mut allocating = BTreeSet::new();
         let mut standard = BTreeSet::new();
         let mut required = Vec::new();
@@ -222,6 +248,12 @@ impl Build<'_> {
                         .iter()
                         .find(|path| path.extension().is_some_and(|s| s == "rmeta"))
                         .ok_or_else(|| format!("missing compiler metadata for {package_id}"))?;
+                    if self.entropy_sources.is_some()
+                        && let Some(manifest) = self.libraries.local_manifests.get(&package_id)
+                    {
+                        inputs.insert(manifest.clone());
+                        inputs.extend(local_inputs(meta)?);
+                    }
                     let text = inspect(&self.tools, meta)?;
                     let (info, deps) = metadata(&text)?;
                     let name = field(info, "name ")?;
@@ -274,10 +306,43 @@ impl Build<'_> {
         if boxes || !allocating.is_empty() || !standard.is_empty() {
             digest.update(blake3::hash(include_bytes!("allocator.rs")).as_bytes());
         }
+        let mut sources = BTreeMap::new();
+        if let Some((base, _)) = self.entropy_sources {
+            for path in inputs {
+                let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                sources.insert(relative(base, &path), blake3::hash(&bytes).to_string());
+            }
+        }
         Ok(Evidence {
+            sources,
             fingerprint: digest.finalize().to_hex().to_string(),
             allocating,
             standard,
         })
     }
+}
+
+// The pinned rustc writes one empty rule per input after the artifact rules.
+// Check that list against the rmeta rule before decoding escaped spaces.
+fn local_inputs(meta: &Path) -> Result<Vec<PathBuf>, String> {
+    let stem = meta
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.strip_prefix("lib"))
+        .ok_or("invalid Rust metadata filename")?;
+    let path = meta.with_file_name(format!("{stem}.d"));
+    let info = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let files: Vec<_> = info
+        .lines()
+        .filter_map(|line| line.strip_suffix(':'))
+        .filter(|file| Path::new(file).is_absolute())
+        .collect();
+    let rule = format!("{}: {}", meta.display(), files.join(" "));
+    if files.is_empty() || !info.lines().any(|line| line == rule) {
+        return Err(format!("invalid Rust source list in {}", path.display()));
+    }
+    Ok(files
+        .into_iter()
+        .map(|file| PathBuf::from(file.replace("\\ ", " ")))
+        .collect())
 }

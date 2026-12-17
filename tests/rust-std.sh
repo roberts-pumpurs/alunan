@@ -49,15 +49,15 @@ fn main() -> Int needs Foreign<rust::counts>, Abort, Stall, Entropy, Stdout, Sus
 }
 EOF
 "$alu" build --target aarch64-unknown-linux-gnu --locked -o "$work/mixed"
+targets="aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu"
+if [ "$(uname -s)" = Darwin ]; then targets="aarch64-apple-darwin $targets"; fi
 deny_without_grant() (
     cd "$1"
     mv alunan.toml granted.toml
     sed '/^native-entropy = /d' granted.toml > alunan.toml
-    for target in aarch64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+    for target in $targets; do
         case "$target" in
-            *darwin)
-                [ "$(uname -s)" = Darwin ] || continue
-                symbol=CCRandomGenerateBytes ;;
+            *darwin) symbol=CCRandomGenerateBytes ;;
             *linux*) symbol=getrandom ;;
         esac
         if "$alu" build --target "$target" --locked -o "$work/denied" 2>error; then
@@ -66,6 +66,19 @@ deny_without_grant() (
         fi
         grep -F "unexpected native import $symbol: Rust std needs rust.native-entropy" error
     done
+)
+(
+    cd "$work/rust-json-keys"
+    mv keys/src/lib.rs original
+    sed 's/duplicates += 1/duplicates += 2/' original > keys/src/lib.rs
+    for target in $targets; do
+        if "$alu" build --target "$target" --locked -o "$work/denied" 2>error; then
+            echo "accepted changed Rust sources on $target" >&2
+            exit 1
+        fi
+        grep -F 'rust.native-entropy local inputs changed' error
+    done
+    mv original keys/src/lib.rs
 )
 deny_without_grant "$work/rust-json-keys"
 cmp "$keys_lock" "$work/rust-json-keys/alunan.lock"

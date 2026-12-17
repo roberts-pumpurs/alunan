@@ -45,7 +45,9 @@ contributes its package, version, source, library target and path, active
 features and named edges. Relative paths let a checkout move. The
 [bridge](../../src/adr_0091_cargo_integration/bridge.rs) repeats the check
 against the pinned nightly's private workspace before compiling.
-Targets can share the grant when they select the same graph.
+[ADR 0258](0258-rust-entropy-sources.md) also pins local library inputs
+in `native-entropy.sources`. Targets can share a grant when both the
+graph and the local inputs match.
 
 ## Review and limits
 
@@ -55,11 +57,10 @@ native import check refuses entropy. Inspect the lock and the local
 Cargo manifests. Restore the graph entry with `blake3 = ""` and run
 `alunan check --locked`. The diagnostic lists the selected libraries,
 features and proposed digest. After review, record the digest in the
-manifest and check the host report.
+manifest. Run the check again to review any changed local inputs before
+updating `sources`. Confirm the grant in the host report.
 
-The digest pins local library identities and paths. It does not hash
-local source contents. Review source edits separately. The program still
-requires `Foreign<rust::keys>`, `Abort`, `Stall` and the
+The program still requires `Foreign<rust::keys>`, `Abort`, `Stall` and the
 [std permissions](0179-native-rust-std.md). Foreign code retains ambient
 process authority. Both the isolated link and the final executable
 check reject unlisted imports. On Linux the bridge must import
@@ -67,4 +68,5 @@ check reject unlisted imports. On Linux the bridge must import
 
 Run `cargo test --locked --test packages rust::` and
 `sh tests/rust-std.sh`. The script runs both grant forms offline, then
-removes each grant and checks the denied import on each native target.
+checks that a local edit invalidates the graph grant. It removes each
+grant and checks the denied import on each native target.

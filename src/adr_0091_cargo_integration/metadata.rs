@@ -106,6 +106,7 @@ impl Package {
 pub(super) struct Libraries {
     pub selected: Edges<Library>,
     pub roots: Map<PathBuf, PathBuf>,
+    pub local_manifests: Map<String, PathBuf>,
     // A unit must fit every incoming edge after Cargo unifies its features.
     paths: Map<String, Vec<(Runtime, String)>>,
 }
@@ -184,6 +185,7 @@ impl Metadata {
         let root = node(&self.resolve.root)?;
         let mut result = Map::new();
         let mut roots = Map::new();
+        let mut local_manifests = Map::new();
         let mut paths = Map::<String, Vec<_>>::new();
         let mut refusals = Vec::new();
         for (index, (owner, edges)) in requests.iter().enumerate() {
@@ -229,6 +231,9 @@ impl Metadata {
                         }
                     };
                     roots.insert(pkg.manifest_path.clone(), lib.src_path.clone());
+                    if pkg.source.is_none() {
+                        local_manifests.insert(pkg.id.clone(), pkg.manifest_path.clone());
+                    }
                     writeln!(
                         report,
                         "Rust {chain} library {} ceiling {}",
@@ -281,6 +286,7 @@ impl Metadata {
         Ok(Libraries {
             selected: result,
             roots,
+            local_manifests,
             paths,
         })
     }

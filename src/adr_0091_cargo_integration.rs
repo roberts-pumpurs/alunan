@@ -30,7 +30,11 @@ pub struct Manifest {
 #[serde(untagged, deny_unknown_fields)]
 pub enum NativeEntropy {
     Direct(String),
-    Graph { graph: String, blake3: String },
+    Graph {
+        graph: String,
+        blake3: String,
+        sources: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]

@@ -20,5 +20,8 @@ CARGO_NET_OFFLINE=true alunan run --locked
 ```
 
 The [manifest](alunan.toml) grants the [locked Rust graph](../../docs/adr/0251-rust-entropy-graph.md)
-native entropy for the default `HashSet` hasher. Changing the grant to
+native entropy for the default `HashSet` hasher. The `sources` digest
+pins [the local inputs](../../docs/adr/0258-rust-entropy-sources.md).
+After editing `keys`, run `alunan check --locked` and review the listed
+files before updating `sources`. Changing the grant to
 `native-entropy = "keys"` fails because `keys` depends on `hifijson`.
