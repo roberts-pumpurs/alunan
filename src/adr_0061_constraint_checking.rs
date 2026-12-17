@@ -233,7 +233,9 @@ pub fn satisfies(
                         Binary::Le => value.le(&n),
                         Binary::Gt => value.gt(&n),
                         Binary::Ge => value.ge(&n),
-                        Binary::Add | Binary::Sub | Binary::Div | Binary::Rem => unreachable!(),
+                        Binary::Add | Binary::Sub | Binary::Mul | Binary::Div | Binary::Rem => {
+                            unreachable!()
+                        }
                     }
                 })
                 .collect::<Vec<_>>();
@@ -320,6 +322,7 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
             match op {
                 Binary::Add => x + y,
                 Binary::Sub => x - y,
+                Binary::Mul => x * y,
                 // Variable division is nonlinear. Keep its range below and
                 // use exact integer arithmetic for positive literal divisors.
                 Binary::Div if y.as_u64().is_some_and(|n| n > 0) => x.div(y),
@@ -594,11 +597,12 @@ fn check_with_budget(
     bounds.extend(initial.utf8_lengths.values().map(|n| n.eq(-1)));
     // A branch such as flag != true && flag != false has no witness.
     // The reachability query must not invent an out-of-range parameter.
+    let max8 = Int::from_u64(u8::MAX.into());
     let max32 = Int::from_u64(u32::MAX.into());
     let scalar_range = |ty, n: &Int| match ty {
         Ty::Enum(id) => Some(Bool::and(&[n.ge(0), n.lt(id.variants as u64)])),
         Ty::Bool => Some(Bool::and(&[n.ge(0), n.le(1)])),
-        Ty::U8 => Some(Bool::and(&[n.ge(0), n.le(255)])),
+        Ty::U8 => Some(fits(n, &max8)),
         Ty::U32 => Some(fits(n, &max32)),
         Ty::U64 | Ty::I64 if cross32 => Some(fits(n, &max64)),
         _ => None,
@@ -662,6 +666,8 @@ fn check_with_budget(
                 &max64
             } else if body.locals[inst.dest].0 == Ty::U32 {
                 &max32
+            } else if body.locals[inst.dest].0 == Ty::U8 {
+                &max8
             } else {
                 &max
             };

@@ -184,12 +184,18 @@ two arguments supply the HTTP Host field and request path. The launch
 grant selects the actual network destination. Use Ctrl-C to stop the server.
 
 Both clients construct an [UpgradeRequest](../../docs/adr/0155-bound-records.md#websocket-upgrade-requests)
-before reading stdin, looking up a name or connecting. The Host argument
-must be nonempty, exclude commas and slashes and fit in 8184 bytes.
-The path must start with `/`, exclude `#` and fit in 8177 bytes. Both
-arguments require visible ASCII. These limits leave room for the rest
-of each 8192-byte HTTP line. An invalid argument produces a diagnostic
-on stderr and status 2.
+before reading stdin, looking up a name or connecting. Use a registered
+name, IPv4 address or bracketed IP literal for Host. An optional port
+must contain decimal digits and fit in 16 bits. The path starts with
+`/` and can include a query. Use two hex digits after each `%`.
+[The URI checks](../../docs/adr/0167-websocket-upgrades.md) reject
+userinfo, raw commas in Host and fragments in the path. Allow up to
+8184 bytes for Host and 8177 for the path to fit each 8192-byte HTTP
+line. An invalid argument produces a diagnostic on stderr and status 2.
+
+The server checks all offers, including any that follow `websocket`.
+The client accepts a single `Upgrade: websocket` selection, ignoring
+case. It rejects a second selection before sending a frame.
 
 The client reserves stdout for reply bytes. It reports network errors
 on [stderr](../../docs/adr/0125-standard-error.md) after the TCP scope

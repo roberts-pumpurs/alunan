@@ -38,7 +38,8 @@ order, starting at zero. The first branch successor is the true edge.
 
 The supported types are Bool, u8, u32, u64, usize and immutable Bytes.
 The graph can copy or take a local, compare scalars, negate a Boolean,
-read lengths and bytes, add, subtract, wrap an addition, compute
+read lengths and bytes, add, subtract, [multiply](0166-unsigned-products.md),
+wrap an addition, compute
 [unsigned quotients and remainders](0156-unsigned-division.md) and loop.
 The selected target supplies the width of usize. A step reads operands
 before writing its destination. Take clears its source. An invalid read,

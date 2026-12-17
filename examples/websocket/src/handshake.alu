@@ -2,6 +2,7 @@ use crate::frames::{Role, writeDeadline};
 use std::net::TcpStream;
 use core::bytes::{find, equal, equalAscii, copyBytes};
 use core::encoding::{base64, sha1};
+use core::uri::{validHttpHost, validHttpTarget, validOriginForm};
 use std::net::{NetReceive, NetSend, ReadDeadline, sendAllBefore};
 use std::random::{Entropy, RandomError};
 use std::net::{SendFailure, ReceiveFailure};
@@ -66,17 +67,45 @@ fn line(stream: &TcpStream, deadline: &ReadDeadline, into: &mut [u8])
     Err(HeaderError.TooLong)
 }
 
-fn token(data: Bytes, expected: Bytes) -> Bool needs Stall {
-    let mut i = 0;
-    let mut start = 0;
-    while i < data.len() {
-        if data[i] == b',' {
-            if start < i && equalAscii(trim(&data[start..i]), expected) { return true; }
-            start = i + 1;
+enum Options { Connection, Upgrade }
+
+impl Options {
+    fn accepts(self, item: Bytes) -> Bool {
+        let mut slash = false;
+        let mut i = 0;
+        while i < item.len() {
+            if item[i] == b'/' {
+                if self == Options.Connection || slash || i == 0 || i + 1 == item.len() { return false; }
+                slash = true;
+            } else {
+                if !fieldByte(item[i]) { return false; }
+            }
+            i += 1;
         }
-        i += 1;
+        true
     }
-    start < data.len() && equalAscii(trim(&data[start..data.len()]), expected)
+
+    fn offered(self, data: Bytes) -> Result<Bool, HeaderError> {
+        let expected = match self {
+            Options.Connection => b"Upgrade",
+            Options.Upgrade => b"websocket",
+        };
+        let mut found = false;
+        let mut start = 0;
+        let mut i = 0;
+        while i < data.len() {
+            if data[i] == b',' {
+                let item = trim(&data[start..i]);
+                if !self.accepts(item) { return Err(HeaderError.Invalid); }
+                if equalAscii(item, expected) { found = true; }
+                start = i + 1;
+            }
+            i += 1;
+        }
+        let last = trim(&data[start..data.len()]);
+        if !self.accepts(last) { return Err(HeaderError.Invalid); }
+        Ok(found || equalAscii(last, expected))
+    }
 }
 
 fn fieldByte(c: u8) -> Bool {
@@ -90,28 +119,6 @@ fn validValue(data: Bytes) -> Bool {
     while i < data.len() {
         let c = data[i];
         if (c < 32u8 && c != 9u8) || c == 127u8 { return false; }
-        i += 1;
-    }
-    true
-}
-
-fn validTarget(path: Bytes) -> Bool {
-    if path.len() == 0 || path[0] != b'/' { return false; }
-    let mut i = 0;
-    while i < path.len() {
-        let c = path[i];
-        if c <= 32u8 || c >= 127u8 || c == b'#' { return false; }
-        i += 1;
-    }
-    true
-}
-
-fn validHost(host: Bytes) -> Bool {
-    if host.len() == 0 { return false; }
-    let mut i = 0;
-    while i < host.len() {
-        let c = host[i];
-        if c <= 32u8 || c >= 127u8 || c == b',' || c == b'/' { return false; }
         i += 1;
     }
     true
@@ -140,7 +147,8 @@ fn opening(first: Bytes, role: Role) -> Bool {
     if !validValue(first) || first.len() < 13 { return false; }
     if role == Role.Client { return equal(&first[0..13], b"HTTP/1.1 101 "); }
     if first.len() < 14 { return false; }
-    equal(&first[0..4], b"GET ") && validTarget(&first[4..first.len() - 9]) && equal(&first[first.len() - 9..first.len()], b" HTTP/1.1")
+    equal(&first[0..4], b"GET ") && validHttpTarget(&first[4..first.len() - 9]) &&
+        equal(&first[first.len() - 9..first.len()], b" HTTP/1.1")
 }
 
 enum Version { Missing, Supported, Unsupported }
@@ -158,7 +166,7 @@ impl UpgradeHeaders {
     fn requestField(&mut self, name: Bytes, value: Bytes, proof: &mut [u8])
         -> Result<Unit, HeaderError> {
         if equalAscii(name, b"Host") {
-            if self.host || !validHost(value) { return Err(HeaderError.Invalid); }
+            if self.host || !validHttpHost(value) { return Err(HeaderError.Invalid); }
             self.host = true;
         }
         if equalAscii(name, b"Sec-WebSocket-Version") {
@@ -188,20 +196,29 @@ impl UpgradeHeaders {
     }
 
     fn record(&mut self, field: Bytes, proof: &mut [u8])
-        -> Result<Unit, HeaderError> needs Stall {
+        -> Result<Unit, HeaderError> {
         let sep = separator(field);
         if sep == 0 || sep >= field.len() { return Err(HeaderError.Invalid); }
         let name = &field[0..sep];
         let value = trim(&field[sep + 1..field.len()]);
         if !validValue(value) { return Err(HeaderError.Invalid); }
         if equalAscii(name, b"Transfer-Encoding") { return Err(HeaderError.Invalid); }
-        if equalAscii(name, b"Content-Length") && !equal(value, b"0") { return Err(HeaderError.Invalid); }
+        if equalAscii(name, b"Content-Length") && (self.role == Role.Client || !equal(value, b"0")) {
+            return Err(HeaderError.Invalid);
+        }
         if equalAscii(name, b"Connection") {
-            self.connectionUpgrade = self.connectionUpgrade || token(value, b"Upgrade");
+            let offered = Options.Connection.offered(value)?;
+            self.connectionUpgrade = self.connectionUpgrade || offered;
             return Ok(());
         }
         if equalAscii(name, b"Upgrade") {
-            self.websocket = self.websocket || token(value, b"websocket");
+            if self.role == Role.Client {
+                if self.websocket || !equalAscii(value, b"websocket") { return Err(HeaderError.Invalid); }
+                self.websocket = true;
+            } else {
+                let offered = Options.Upgrade.offered(value)?;
+                self.websocket = self.websocket || offered;
+            }
             return Ok(());
         }
         match self.role {
@@ -277,9 +294,9 @@ pub enum RequestError { Host, Path }
 
 pub fn upgradeRequest(host: Bytes, path: Bytes) -> Result<UpgradeRequest, RequestError> from { host, path } {
     // Include the field prefix or request method, HTTP version and CRLF.
-    if host.len() > 8192 - b"Host: \r\n".len() || !validHost(host) { return Err(RequestError.Host); }
+    if host.len() > 8192 - b"Host: \r\n".len() || !validHttpHost(host) { return Err(RequestError.Host); }
     let pathLimit = 8192 - b"GET ".len() - b" HTTP/1.1\r\n".len();
-    if path.len() > pathLimit || !validTarget(path) { return Err(RequestError.Path); }
+    if path.len() > pathLimit || !validOriginForm(path) { return Err(RequestError.Path); }
     Ok(UpgradeRequest { host: host, path: path })
 }
 

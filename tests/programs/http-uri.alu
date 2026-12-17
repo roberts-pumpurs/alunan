@@ -1,0 +1,27 @@
+use core::uri::{validHttpHost, validHttpTarget, validOriginForm};
+
+fn main() -> Int {
+    if !validHttpHost(b"example.test") || !validHttpHost(b"host%2Dname:65535") { return 1; }
+    if !validHttpHost(b"[::]") || !validHttpHost(b"[2001:db8::1]:80") { return 2; }
+    if !validHttpHost(b"[0:1:2:3:4:5:6:ffff]") || !validHttpHost(b"[1:2:3:4:5:6:7::]") { return 3; }
+    if !validHttpHost(b"[::ffff:192.0.2.255]") || !validHttpHost(b"[a:b:c:d:e:f:127.0.0.1]") { return 4; }
+    if !validHttpHost(b"[vF.a:b]:443") || !validHttpHost(b"127.0.0.1:00080") { return 5; }
+    if validHttpHost(b"") || validHttpHost(b":1") || validHttpHost(b"example:") { return 6; }
+    if validHttpHost(b"user@host") || validHttpHost(b"host?query") || validHttpHost(b"name,other") { return 7; }
+    if validHttpHost(b"host:65536") || validHttpHost(b"h:+80") || validHttpHost(b"h:999999999999") { return 8; }
+    if validHttpHost(b"[::1") || validHttpHost(b"[::1]x") || validHttpHost(b"::1") { return 9; }
+    if validHttpHost(b"[:::]") || validHttpHost(b"[:1]") || validHttpHost(b"[a::b::]") { return 10; }
+    if validHttpHost(b"[1:2:3:4:5:6:7]") || validHttpHost(b"[1:2:3:4:5:6:7::8]") { return 11; }
+    if validHttpHost(b"[1:2:3:4:5:6:7:8:]") || validHttpHost(b"[12345::]") { return 12; }
+    if validHttpHost(b"[::192.0.2.256]") || validHttpHost(b"[::192.00.2.1]") { return 13; }
+    if validHttpHost(b"[::12.34.56]") || validHttpHost(b"[192.0.2.1::]") { return 14; }
+    if validHttpHost(b"[v.abc]") || validHttpHost(b"[v1.]") || validHttpHost(b"[v2.%20]") { return 15; }
+    if validHttpHost(b"bad%") || validHttpHost(b"bad%0z") || validHttpHost(b"h:2:3") { return 16; }
+    if !validOriginForm(b"/a;v=1/a@b?key=%2f,/?") || !validHttpTarget(b"/") { return 17; }
+    if validOriginForm(b"/bad%a") || validOriginForm(b"/bad%AZ") || validOriginForm(b"/#x") { return 18; }
+    if validOriginForm(b"/raw[") || validOriginForm(b"/raw\\") || validOriginForm(b"/\xff") { return 19; }
+    if !validHttpTarget(b"HtTP://[::1]:8080") || !validHttpTarget(b"https://example.test?x") { return 20; }
+    if validOriginForm(b"http://a/") || validHttpTarget(b"http:///") || validHttpTarget(b"ws://a/") { return 21; }
+    if validHttpTarget(b"http://a@b/") || validHttpTarget(b"https://a/path#x") { return 22; }
+    0
+}

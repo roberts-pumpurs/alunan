@@ -76,6 +76,13 @@ pub const SOURCES: &[Source] = &[
         "writeBig"
     ),
     library!("core::fmt", "formatInto", "formatInto"),
+    library!(
+        "core::uri",
+        "uri",
+        "validHttpHost",
+        "validOriginForm",
+        "validHttpTarget"
+    ),
     library!("core::encoding", "base64", "base64"),
     library!("core::encoding", "sha1", "sha1"),
 ];

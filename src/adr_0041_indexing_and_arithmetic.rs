@@ -20,6 +20,13 @@ pub fn requirement(op: &Op, dest: Ty) -> Option<&'static str> {
             Some("cannot prove the byte index is below the slice length")
         }
         Op::Binary(Binary::Div | Binary::Rem, ..) => Some("cannot prove the divisor is nonzero"),
+        Op::Binary(Binary::Mul, ..) => Some(match dest {
+            Ty::U8 => "cannot prove the product fits u8",
+            Ty::U32 => "cannot prove the product fits u32",
+            Ty::U64 => "cannot prove the product fits u64",
+            Ty::Usize => "cannot prove the product fits usize",
+            _ => unreachable!("checked unsigned operands"),
+        }),
         Op::Binary(Binary::Add, ..) => Some(match dest {
             Ty::U32 => "cannot prove the sum fits u32",
             Ty::U64 => "cannot prove the sum fits u64",

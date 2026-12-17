@@ -320,6 +320,7 @@ Sum: Expr = {
     Product,
 };
 Product: Expr = {
+    <a:Product> "*" <b:Unary> => binary(a, Binary::Mul, b),
     <a:Product> "/" <b:Unary> => binary(a, Binary::Div, b),
     <a:Product> "%" <b:Unary> => binary(a, Binary::Rem, b),
     Unary,

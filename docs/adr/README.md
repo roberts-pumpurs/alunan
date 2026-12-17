@@ -84,6 +84,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0134. Rust visitors](0134-rust-visitors.md)
 * [0114. Unsigned bits](0114-unsigned-bits.md)
 * [0156. Prove a divisor is nonzero before dividing](0156-unsigned-division.md)
+* [0166. Prove each unsigned product fits](0166-unsigned-products.md)
 * [0115. Mutable slice lengths](0115-mutable-slice-lengths.md)
 
 ### Effects and handlers
@@ -132,6 +133,7 @@ a hardware-independent example before adopting it as a general rule.
 
 * [0025. Bytes and text](0025-bytes-and-text.md)
 * [0161. Validate UTF-8 across fragments](0161-utf8-prefix.md)
+* [0167. Check WebSocket addresses and protocol selection](0167-websocket-upgrades.md)
 * [0026. Owned strings](0026-owned-strings.md)
 
 ### Scoped access and I/O

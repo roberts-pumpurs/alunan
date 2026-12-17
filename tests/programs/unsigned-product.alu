@@ -1,0 +1,20 @@
+fn area(width: u32, height: u32) -> u32 {
+    if width > 65535 || height > 65537 { return 0u32; }
+    width * height
+}
+
+fn scale(n: u64) -> u64 {
+    if n > 6148914691236517205 { return 0u64; }
+    n * 3
+}
+
+fn main() -> Int {
+    if 1 + 2 * 3 != 7 || 9 / 2 * 4 != 16 || 7 * 5 % 3 != 2 { return 1; }
+    if 15u8 * 17u8 != 255u8 { return 2; }
+    if area(65535, 65537) != 4294967295u32 || area(65536, 65536) != 0u32 { return 3; }
+    if scale(6148914691236517205) != 18446744073709551615u64 { return 4; }
+    if 18446744073709551615u64 * 0 != 0u64 { return 5; }
+    let folded = comptime area(1234, 321);
+    if folded != 396114u32 { return 6; }
+    0
+}

@@ -142,6 +142,7 @@ impl Graph<'_, '_> {
                 let name = match b {
                     Binary::Add => "add",
                     Binary::Sub => "sub",
+                    Binary::Mul => "mul",
                     Binary::Div => "div",
                     Binary::Rem => "rem",
                     Binary::Lt => "lt",

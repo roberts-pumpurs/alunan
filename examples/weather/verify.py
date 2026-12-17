@@ -235,10 +235,10 @@ with TemporaryDirectory() as work:
     division = Path(work) / "division"
     subprocess.run([ALU, "build", "--target", arm, "../../tests/library/board-division.alu",
                     "-o", division], check=True)
-    for divisor, status in [(0, 2), (10, 0), (11, 3)]:
+    for divisor, status in [(0, 2), (10, 0), (11, 3), (255, 3)]:
         trace, _, _ = emulate(division, divisor, 0, "disabled")
         assert trace[-1] == ("write", 28, status), trace
-    print("Linked ARM division and remainder passed for 8, 32 and 64 bits")
+    print("Linked ARM arithmetic passed for 8, 32 and 64 bits")
 for sample in (0, 29, 30, 254, 255):
     for bits in range(4):
         for interrupt in ("pending", "late", "twice", "disabled"):

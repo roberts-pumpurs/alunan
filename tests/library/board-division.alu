@@ -9,6 +9,13 @@ fn main(port: &mut SensorPort) -> Int needs ProbeRead, ProbeWrite {
         Err(_) => { return 1; },
     };
     let n = reply[0];
+    let side = widenU64(n) * 16777217;
+    let square = side * side;
+    if n == 10u8 && square != 28147501026508900u64 { return 7; }
+    if n == 255u8 && square != 18302912542487412225u64 { return 8; }
+    let wideSide = widenU64(n) * 4294967297;
+    let product = wideSide * widenU64(n);
+    if n == 255u8 && product != 279280248487425u64 { return 9; }
     if n == 0u8 { return 2; }
     if 255u8 / n != 25u8 || 255u8 % n != 5u8 { return 3; }
     let word = widenU32(n);

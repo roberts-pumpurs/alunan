@@ -82,7 +82,7 @@ signature by itself leaves that choice to the caller.
 
 Both clients construct an [UpgradeRequest](../../examples/websocket/src/handshake.alu)
 before reading stdin, resolving a name or connecting. The constructor
-checks the Host and path bytes and the 8192-byte limit on each HTTP
+checks [Host and path syntax](0167-websocket-upgrades.md) and the 8192-byte limit on each HTTP
 line. Its `from { host, path }` clause keeps both byte views borrowed.
 Private fields prevent a caller from changing a validated request.
 The sender needs entropy and network effects. The constructor needs

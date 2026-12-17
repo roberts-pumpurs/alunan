@@ -209,6 +209,8 @@ driver and interrupt APIs to the rules they depend on.
 | [0163. Trait return values](adr/0163-trait-values.md) | Accepted for the prototype | Return structs and fieldless enums through a trait bound. |
 | [0164. Borrowed struct slices](adr/0164-record-slices.md) | Accepted for the prototype | Copy descriptors and retain the loans of their byte sources. |
 | [0165. Nested enum fields](adr/0165-nested-enum-fields.md) | Accepted for the prototype | Recover an enum's declaration from the type of a wrapped field. |
+| [0166. Unsigned products](adr/0166-unsigned-products.md) | Accepted for the prototype | Prove every product fits the operand type on the selected target. |
+| [0167. WebSocket upgrades](adr/0167-websocket-upgrades.md) | Accepted for the prototype | Check Host and request targets in core and distinguish offers from the selected protocol. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

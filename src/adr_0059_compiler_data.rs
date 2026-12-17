@@ -596,6 +596,7 @@ pub enum Binary {
     Ne,
     Div,
     Rem,
+    Mul,
 }
 
 impl Binary {
@@ -603,6 +604,7 @@ impl Binary {
         match self {
             Binary::Add => "+",
             Binary::Sub => "-",
+            Binary::Mul => "*",
             Binary::Div => "/",
             Binary::Rem => "%",
             Binary::Lt => "<",

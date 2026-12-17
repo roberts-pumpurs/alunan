@@ -57,6 +57,52 @@ fn rejection(case: &str, source: &str) -> String {
 }
 
 #[test]
+fn products_need_proof_at_each_operation_in_the_operand_width() {
+    for (expr, width) in [
+        ("16u8 * 16u8", "u8"),
+        ("65536u32 * 65536u32", "u32"),
+        ("9223372036854775808u64 * 2", "u64"),
+        ("18446744073709551615 * 2 * 0", "usize"),
+        ("n * 2", "usize"),
+    ] {
+        let code = format!("fn f(n: usize) -> {width} {{ {expr} }}");
+        let diagnostic = rejection("product", &code);
+        assert!(
+            diagnostic.contains(&format!("cannot prove the product fits {width}")),
+            "{diagnostic}"
+        );
+    }
+    assert!(
+        rejection("product-types", "fn f() -> u32 { 3u32 * 4u64 }")
+            .contains("expected u32, found u64")
+    );
+    assert!(
+        rejection("product-float", "fn f() -> Float { 1.0 * 2.0 }")
+            .contains("requires unsigned operands")
+    );
+}
+
+#[test]
+fn product_uses_target_usize_even_when_cross_compiling() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("width.alu");
+    std::fs::write(&input, "fn area() -> usize { 65536 * 65536 }").unwrap();
+    let check = |target| {
+        Command::new(env!("CARGO_BIN_EXE_alunan"))
+            .args(["check", "--target", target])
+            .arg(&input)
+            .output()
+            .unwrap()
+    };
+    assert!(check("aarch64-unknown-linux-gnu").status.success());
+    let narrow = check("wasm32-wasip2");
+    assert_eq!(narrow.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&narrow.stderr).contains("cannot prove the product fits usize")
+    );
+}
+
+#[test]
 fn division_requires_a_current_proof_of_a_nonzero_divisor() {
     for source in [
         "fn f(n: usize) -> usize { n / 0 }",

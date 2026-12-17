@@ -80,7 +80,7 @@ pub fn reverse(op: Binary) -> Binary {
         Binary::Le => Binary::Ge,
         Binary::Gt => Binary::Lt,
         Binary::Ge => Binary::Le,
-        Binary::Add | Binary::Sub | Binary::Div | Binary::Rem => unreachable!(),
+        Binary::Add | Binary::Sub | Binary::Mul | Binary::Div | Binary::Rem => unreachable!(),
     }
 }
 

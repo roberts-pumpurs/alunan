@@ -86,9 +86,14 @@ async def reject_invalid_arguments():
             for host, path, diagnostic in [
                 ("", "/", b"Invalid WebSocket Host argument\n"),
                 ("bad host", "/", b"Invalid WebSocket Host argument\n"),
+                ("user@host", "/", b"Invalid WebSocket Host argument\n"),
+                ("[1::2::3]", "/", b"Invalid WebSocket Host argument\n"),
+                ("host:65536", "/", b"Invalid WebSocket Host argument\n"),
                 ("a" * 8185, "/", b"Invalid WebSocket Host argument\n"),
                 ("host", "relative", b"Invalid WebSocket request path\n"),
                 ("host", "/echo#fragment", b"Invalid WebSocket request path\n"),
+                ("host", "/bad%G0", b"Invalid WebSocket request path\n"),
+                ("host", "/bad\\path", b"Invalid WebSocket request path\n"),
                 ("host", "/" * 8178, b"Invalid WebSocket request path\n"),
             ]:
                 assert await client(port, "test", status=2, diagnostic=diagnostic,
@@ -204,7 +209,7 @@ async def client_protocol_errors(failing_close):
         return bytes(b ^ key[i % 4] for i, b in enumerate(data))
 
     @asynccontextmanager
-    async def exchange(diagnostic, output=b"", status=1, message="test", **options):
+    async def exchange(diagnostic, output=b"", status=1, message="test", upgrade_value=b"WebSocket", **options):
         accepted = asyncio.get_running_loop().create_future()
 
         def connected(reader, writer):
@@ -222,7 +227,7 @@ async def client_protocol_errors(failing_close):
                     proof = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
                     accept = b"Sec-WebSocket-Accept: " + base64.b64encode(proof) + b"\r\n"
                     writer.write(b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n"
-                                 b"Upgrade: websocket\r\n" + accept)
+                                 + accept + b"Upgrade: " + upgrade_value + b"\r\n")
                     yield reader, writer, accept
             finally:
                 writer.close()
@@ -230,11 +235,17 @@ async def client_protocol_errors(failing_close):
         assert response.result() == output
 
     for extra in [lambda accept: accept, lambda _: b"Sec-WebSocket-Protocol: chat\r\n",
-                  lambda _: b"Sec-WebSocket-Extensions: permessage-deflate\r\n"]:
+                  lambda _: b"Sec-WebSocket-Extensions: permessage-deflate\r\n",
+                  lambda _: b"Upgrade: h2c\r\n", lambda _: b"Upgrade: websocket\r\n",
+                  lambda _: b"Connection: bad token\r\n", lambda _: b"Content-Length: 0\r\n"]:
         async with exchange(b"WebSocket upgrade failed\n") as (reader, writer, accept):
             writer.write(extra(accept) + b"\r\n")
             await writer.drain()
             assert await reader.read() == b"", "client sent a frame after a rejected upgrade"
+
+    async with exchange(b"WebSocket upgrade failed\n", upgrade_value=b"websocket, h2c") as (reader, writer, _):
+        # Withhold the blank line. The selected protocols already invalidate the response.
+        assert await reader.read() == b"", "client sent a frame after multiple protocols were selected"
 
     protocol = b"Invalid WebSocket frame\n"
     invalid_text = b"Invalid UTF-8 in WebSocket frame\n"
@@ -494,6 +505,20 @@ async def rejected_upgrades(port):
             await writer.wait_closed()
 
 
+async def upgrade_offers(port):
+    reader, writer = await asyncio.open_connection(HOST, port)
+    try:
+        request = (upgrade().replace(b"GET / ", b"GET https://[::1]:8080/a%20b?x=1 ")
+                   .replace(b"UpGrAdE: websocket", b"UpGrAdE: other/2, WebSocket")
+                   .replace(b"keep-alive, Upgrade", b"keep-alive\r\nConnection: upGRADE"))
+        writer.write(request + frame(129, b"ok"))
+        assert (await reader.readuntil(b"\r\n\r\n")).startswith(b"HTTP/1.1 101")
+        assert await reader.readexactly(4) == b"\x81\x02ok"
+    finally:
+        writer.close()
+        await writer.wait_closed()
+
+
 async def invalid_headers(port):
     for old, new in [
         (b"Sec-WebSocket-Version: 13\r\n", b""),
@@ -505,9 +530,18 @@ async def invalid_headers(port):
         (b"Version: 13", b"Version: 13, 12"),
         (b"GET /", b"GET /not valid"),
         (b"GET /", b"GET /#fragment"),
+        (b"GET /", b"GET /bad%G0"),
+        (b"GET /", b"GET http://user@host/"),
         (b"keep-alive, Upgrade", b"keep-alive Upgrade"),
+        (b"keep-alive, Upgrade", b"keep-alive, Upgrade, bad token"),
+        (b"keep-alive, Upgrade", b"Upgrade\r\nConnection: bad token"),
         (b"websocket", b"other websocket"),
+        (b"websocket", b"websocket, bad/"),
+        (b"websocket", b"websocket\r\nUpgrade: bad option"),
         (b"Host: localhost", b"Host: a b"),
+        (b"Host: localhost", b"Host: user@host"),
+        (b"Host: localhost", b"Host: [1::2::3]"),
+        (b"Host: localhost", b"Host: localhost:65536"),
         (b"Host: localhost", b"Host: a\r\nHost: b"),
         (b"Host:", b"Bad(name: t\r\nHost:"),
         (b"Host:", b"Bad: a\x00b\r\nHost:"),
@@ -747,6 +781,9 @@ async def exercise(port, proc):
     await capacity(port, proc.pid, workers)
     await rejected_upgrades(port)
     await invalid_headers(port)
+    await upgrade_offers(port)
+    assert await client(port, "escaped", host_header="[::ffff:192.0.2.1]:65535",
+                        path="/a%20b?x=%2f") == b"escaped"
     assert await client(port, "hello") == b"hello"
     # Both HTTP lines occupy exactly 8192 bytes including CRLF.
     assert await client(port, "limits", host_header="a" * 8184, path="/" * 8177) == b"limits"

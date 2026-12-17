@@ -1,0 +1,174 @@
+use core::bytes::{find, equalAscii};
+
+fn digit(c: u8) -> Bool { c >= b'0' && c <= b'9' }
+
+fn hex(c: u8) -> Bool {
+    digit(c) || (c >= b'a' && c <= b'f') || (c >= b'A' && c <= b'F')
+}
+
+// Characters common to a registered name, the path and the query.
+fn common(c: u8) -> Bool {
+    if digit(c) || (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') { return true; }
+    let marks = b"-._~!$&'()*+,;=";
+    find(marks, c) < marks.len()
+}
+
+enum Component { Host, Target }
+
+impl Component {
+    fn accepts(self, c: u8) -> Bool {
+        match self {
+            Component.Host => c != b',' && common(c),
+            Component.Target => c == b'/' || c == b'?' || c == b':' || c == b'@' || common(c),
+        }
+    }
+
+    fn valid(self, data: Bytes) -> Bool {
+        let mut pending = 0;
+        let mut i = 0;
+        while i < data.len() {
+            let c = data[i];
+            if pending > 0 {
+                if !hex(c) { return false; }
+                pending -= 1;
+            } else {
+                if c == b'%' { pending = 2; }
+                else { if !self.accepts(c) { return false; } }
+            }
+            i += 1;
+        }
+        pending == 0
+    }
+}
+
+pub fn validOriginForm(data: Bytes) -> Bool {
+    data.len() > 0 && data[0] == b'/' && Component.Target.valid(data)
+}
+
+fn decimal(data: Bytes, limit: { n: usize | n <= 65535 }) -> Bool {
+    if data.len() == 0 { return false; }
+    let mut value = 0;
+    let mut i = 0;
+    while i < data.len() {
+        let byte = widenUsize(data[i]);
+        if byte < 48 || byte > 57 { return false; }
+        value = value * 10 + (byte - 48);
+        if value > limit { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn octet(data: Bytes) -> Bool {
+    if data.len() > 1 && data[0] == b'0' { return false; }
+    decimal(data, 255)
+}
+
+fn ipv4(data: Bytes) -> Bool {
+    let mut start = 0;
+    let mut dots = 0;
+    let mut i = 0;
+    while i < data.len() {
+        if data[i] == b'.' {
+            if dots >= 3 || start >= i || !octet(&data[start..i]) { return false; }
+            start = i + 1;
+            dots += 1;
+        }
+        i += 1;
+    }
+    dots == 3 && start < data.len() && octet(&data[start..data.len()])
+}
+
+fn group(data: Bytes) -> Bool {
+    if data.len() == 0 || data.len() > 4 { return false; }
+    let mut i = 0;
+    while i < data.len() {
+        if !hex(data[i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn ipv6(data: Bytes) -> Bool {
+    if data.len() < 2 { return false; }
+    if data[0] == b':' && data[1] != b':' { return false; }
+    let mut compressed = false;
+    let mut groups = 0;
+    let mut start = 0;
+    let mut i = 0;
+    while i < data.len() {
+        if data[i] == b':' {
+            if start == i {
+                if i > 0 {
+                    if compressed { return false; }
+                    compressed = true;
+                }
+            } else {
+                if groups >= 8 || !group(&data[start..i]) { return false; }
+                groups += 1;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if start == data.len() {
+        if data[data.len() - 2] != b':' { return false; }
+    } else {
+        if groups >= 8 { return false; }
+        let last = &data[start..data.len()];
+        if group(last) { groups += 1; }
+        else {
+            if !ipv4(last) { return false; }
+            groups += 2;
+        }
+    }
+    if compressed { return groups < 8; }
+    groups == 8
+}
+
+fn literal(data: Bytes) -> Bool {
+    if data.len() == 0 { return false; }
+    if data[0] != b'v' && data[0] != b'V' { return ipv6(data); }
+    let dot = find(data, b'.');
+    if dot < 2 || dot >= data.len() || dot + 1 == data.len() { return false; }
+    let mut i = 1;
+    while i < dot {
+        if !hex(data[i]) { return false; }
+        i += 1;
+    }
+    i = dot + 1;
+    while i < data.len() {
+        if data[i] == b',' || (data[i] != b':' && !common(data[i])) { return false; }
+        i += 1;
+    }
+    true
+}
+
+pub fn validHttpHost(data: Bytes) -> Bool {
+    if data.len() == 0 { return false; }
+    let end = if data[0] == b'[' {
+        let close = find(data, b']');
+        if close <= 1 || close >= data.len() || !literal(&data[1..close]) { return false; }
+        close + 1
+    } else {
+        let colon = find(data, b':');
+        if colon == 0 || !Component.Host.valid(&data[0..colon]) { return false; }
+        colon
+    };
+    if end == data.len() { return true; }
+    data[end] == b':' && decimal(&data[end + 1..data.len()], 65535)
+}
+
+pub fn validHttpTarget(data: Bytes) -> Bool {
+    if data.len() == 0 { return false; }
+    if data[0] == b'/' { return validOriginForm(data); }
+    let start = if data.len() >= 7 && equalAscii(&data[0..7], b"http://") {
+        7
+    } else {
+        if data.len() < 8 || !equalAscii(&data[0..8], b"https://") { return false; }
+        8
+    };
+    let mut i = start;
+    while i < data.len() && data[i] != b'/' && data[i] != b'?' { i += 1; }
+    validHttpHost(&data[start..i]) && Component.Target.valid(&data[i..data.len()])
+}

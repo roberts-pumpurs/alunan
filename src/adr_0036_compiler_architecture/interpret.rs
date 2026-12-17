@@ -1205,7 +1205,9 @@ impl Program {
                         let float = |id| f64::from_bits(get(id).scalar() as u64);
                         let (x, y) = (float(*a), float(*b));
                         Value::Scalar(match op {
-                            Binary::Div | Binary::Rem => unreachable!("unsigned operation"),
+                            Binary::Mul | Binary::Div | Binary::Rem => {
+                                unreachable!("unsigned operation")
+                            }
                             Binary::Add => (x + y).to_bits() as usize,
                             Binary::Sub => (x - y).to_bits() as usize,
                             Binary::Lt => (x < y) as usize,
@@ -1225,6 +1227,7 @@ impl Program {
                             Binary::Sub if BOUNDED => x.checked_sub(y).ok_or(Aborted)?,
                             Binary::Add => x + y,
                             Binary::Sub => x - y,
+                            Binary::Mul => x.checked_mul(y).ok_or(Aborted)?,
                             Binary::Div => x.checked_div(y).ok_or(Aborted)?,
                             Binary::Rem => x.checked_rem(y).ok_or(Aborted)?,
                             Binary::Lt => (x < y) as usize,

@@ -33,6 +33,10 @@ impl Known {
                 .read(a)
                 .zip(self.read(b))
                 .and_then(|(a, b)| a.checked_sub(b)),
+            Op::Binary(Binary::Mul, a, b) => self
+                .read(a)
+                .zip(self.read(b))
+                .and_then(|(a, b)| a.checked_mul(b)),
             Op::Binary(Binary::Div, a, b) => self
                 .read(a)
                 .zip(self.read(b))

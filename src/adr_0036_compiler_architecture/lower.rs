@@ -1649,13 +1649,18 @@ impl Builder<'_> {
             Kind::Binary(op, a, b) => {
                 let width = expected.filter(|ty| {
                     ty.is_counter()
-                        && matches!(op, Binary::Add | Binary::Sub | Binary::Div | Binary::Rem)
+                        && matches!(
+                            op,
+                            Binary::Add | Binary::Sub | Binary::Mul | Binary::Div | Binary::Rem
+                        )
                 });
                 let left = self.expr_with_type(a, width)?;
                 let input = self.ty(left);
                 let output = match (op, input) {
-                    (Binary::Div | Binary::Rem, t) if t.unsigned_bits().is_some() => input,
-                    (Binary::Div | Binary::Rem, _) => {
+                    (Binary::Mul | Binary::Div | Binary::Rem, t) if t.unsigned_bits().is_some() => {
+                        input
+                    }
+                    (Binary::Mul | Binary::Div | Binary::Rem, _) => {
                         return Err(Error::new(
                             span.clone(),
                             format!("operator {} requires unsigned operands", op.symbol()),

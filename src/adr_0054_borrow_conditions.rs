@@ -314,7 +314,7 @@ impl Proofs<'_> {
                 Binary::Ge => left.ge(&right),
                 Binary::Eq => left.eq(&right),
                 Binary::Ne => left.ne(&right),
-                Binary::Add | Binary::Sub | Binary::Div | Binary::Rem => {
+                Binary::Add | Binary::Sub | Binary::Mul | Binary::Div | Binary::Rem => {
                     unreachable!("Boolean condition")
                 }
             };

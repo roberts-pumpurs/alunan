@@ -1,6 +1,9 @@
 import Alunan
 open Alunan.V3
 
+example : Binary.eval 64 .u8 15 17 .mul = some (.scalar .u8 255) := by decide +kernel
+example : Binary.eval 64 .u8 16 16 .mul = none := by decide +kernel
+example : Binary.eval 32 .usize 65536 65536 .mul = none := by decide +kernel
 example : Binary.eval 64 .u64 1 0 .div = none := by decide +kernel
 example : Binary.eval 64 .u64 1 0 .rem = none := by decide +kernel
 
