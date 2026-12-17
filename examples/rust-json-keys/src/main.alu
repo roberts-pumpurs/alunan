@@ -1,0 +1,18 @@
+use core::rust::RustError;
+use foreign rust::keys::duplicate_keys;
+
+fn main() -> Int needs Foreign<rust::keys>, Abort, Stall {
+    let repeated = b"{\"id\":1,\"\\u0069d\":2,\"id\":3}";
+    match duplicate_keys(repeated) {
+        Ok(n) => { if n != 2u32 { return 1; } },
+        Err(_) => { return 2; },
+    };
+    match duplicate_keys(b"{\"id\":1,\"child\":{\"id\":2}}") {
+        Ok(n) => { if n != 0u32 { return 3; } },
+        Err(_) => { return 4; },
+    };
+    match duplicate_keys(b"{\"id\":}") {
+        Ok(_) => 5,
+        Err(RustError.Code(offset)) => { if offset == 6u32 { 0 } else { 6 } },
+    }
+}

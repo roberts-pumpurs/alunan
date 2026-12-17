@@ -1815,6 +1815,144 @@ fn rust_native_entropy_cannot_cover_core_unlisted_imports_or_a_second_crate() {
 }
 
 #[test]
+fn rust_entropy_graph_requires_its_own_grant_and_a_single_root_edge() {
+    let tmp = rust_std_command("rust-json-keys", "keys");
+    let dir = tmp.path();
+    let app = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let grant = app
+        .lines()
+        .find(|line| line.starts_with("native-entropy"))
+        .unwrap();
+    let host = report(dir, &["--locked"]);
+    assert!(
+        host.contains(grant) && host.contains("hifijson 0.5.1 [alloc]"),
+        "{host}"
+    );
+    ok(dir, &["run", "--locked"]);
+
+    write(dir, "alunan.toml", &app.replace(grant, ""));
+    err(
+        dir,
+        &["explain", "--host", "--locked"],
+        "Rust std needs rust.native-entropy",
+    );
+    write(
+        dir,
+        "alunan.toml",
+        &app.replace(grant, r#"native-entropy = "keys""#),
+    );
+    err(dir, &["run", "--locked"], "with no Cargo dependencies");
+
+    write(
+        dir,
+        "alunan.toml",
+        &app.replace("graph = \"keys\"", "graph = \"other\""),
+    );
+    err(
+        dir,
+        &["check", "--locked"],
+        "must name the single Rust dependency",
+    );
+    write(dir, "other/Cargo.toml", &manifest("other"));
+    write(dir, "other/src/lib.rs", "#![no_std]");
+    write(
+        dir,
+        "alunan.toml",
+        &format!("{app}\nother = {{ path = 'other' }}\n"),
+    );
+    err(dir, &["check"], "must name the single Rust dependency");
+}
+
+#[test]
+fn rust_entropy_graph_still_requires_std_and_rejects_unlisted_imports() {
+    let tmp = rust_std_command("rust-json-keys", "keys");
+    let dir = tmp.path();
+    let source = fs::read_to_string(dir.join("keys/src/lib.rs")).unwrap();
+    write(
+        dir,
+        "keys/src/lib.rs",
+        &source.replace(
+            "let mut seen",
+            r#"
+        extern "C" { fn putchar(ch: i32) -> i32; }
+        unsafe { putchar(65); }
+        let mut seen"#,
+        ),
+    );
+    err(
+        dir,
+        &["build", "--locked"],
+        "unexpected native import putchar",
+    );
+    write(
+        dir,
+        "keys/src/lib.rs",
+        "#![no_std]\npub fn duplicate_keys(_: &[u8]) -> Result<u32, u32> { Ok(0) }",
+    );
+    err(dir, &["check", "--locked"], "graph requires Rust std");
+}
+
+#[test]
+fn rust_entropy_graph_rejects_stale_locks_and_changed_cargo_selections() {
+    let tmp = rust_std_command("rust-json-keys", "keys");
+    let dir = tmp.path();
+    let lock = fs::read_to_string(dir.join("alunan.lock")).unwrap();
+    let stale = lock.replace("target = \"keys\"", "target = \"other\"");
+    write(dir, "alunan.lock", &stale);
+    for args in [&["check"][..], &["build", "--locked"]] {
+        err(
+            dir,
+            args,
+            "requires a matching Rust selection in alunan.lock",
+        );
+    }
+    assert_eq!(fs::read_to_string(dir.join("alunan.lock")).unwrap(), stale);
+    write(dir, "alunan.lock", &lock);
+
+    let cargo = fs::read_to_string(dir.join("keys/Cargo.toml")).unwrap();
+    for changed in [
+        cargo.replace(r#"["alloc"]"#, r#"["alloc", "std"]"#),
+        cargo.replace("hifijson = {", r#"parser = { package = "hifijson","#),
+    ] {
+        write(dir, "keys/Cargo.toml", &changed);
+        err(
+            dir,
+            &["check", "--locked"],
+            "rust.native-entropy graph changed",
+        );
+        assert_eq!(fs::read_to_string(dir.join("alunan.lock")).unwrap(), lock);
+    }
+
+    write(dir, "other/Cargo.toml", &manifest("other"));
+    write(dir, "other/src/lib.rs", "#![no_std]");
+    write(
+        dir,
+        "keys/Cargo.toml",
+        &format!("{cargo}\nother = {{ path = '../other' }}\n"),
+    );
+    err(
+        dir,
+        &["check"],
+        "requires a matching Rust selection in alunan.lock",
+    );
+    assert_eq!(fs::read_to_string(dir.join("alunan.lock")).unwrap(), lock);
+
+    let app = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let grant = app
+        .lines()
+        .find(|line| line.starts_with("native-entropy"))
+        .unwrap();
+    write(dir, "alunan.toml", &app.replace(grant, ""));
+    err(dir, &["check"], "Rust std needs rust.native-entropy");
+    write(dir, "alunan.toml", &app);
+    err(
+        dir,
+        &["build", "--locked"],
+        "rust.native-entropy graph changed",
+    );
+}
+
+#[test]
 fn rust_std_registry_lock_rejects_a_changed_checksum_or_runtime_request() {
     let tmp = rust_std_command("rust-json", "logs");
     let dir = tmp.path();
