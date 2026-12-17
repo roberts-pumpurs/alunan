@@ -167,6 +167,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0189. Walk two directory levels under explicit grants](0189-directory-walk.md)
 * [0205. Transfer one read-only file over a private socket pair](0205-read-only-descriptor-transfer.md)
 * [0213. Lend a buffer to one worker until join](0213-mutable-worker-loan.md)
+* [0237. Split one buffer loan between two joined workers](0237-split-worker-loan.md)
 * [0219. Read a byte from a granted shared segment](0219-read-only-shared-memory.md)
 * [0223. Keep the event byte borrowed through DMA cancellation](0223-scoped-event-dma.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
@@ -203,6 +204,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0087. WASI commands](0087-wasi-commands.md)
 * [0209. Await the WASI 0.3 file read result](0209-wasi-file-stream.md)
 * [0221. Read a fixed-size reply from one WASI TCP peer](0221-wasi-loopback.md)
+* [0238. Exchange a fixed reply over WASI 0.3.3 TCP streams](0238-wasi-loopback-streams.md)
 * [0072. Program entry points](0072-program-entry-points.md)
 
 ### Trusted operations

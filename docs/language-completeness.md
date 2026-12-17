@@ -131,6 +131,8 @@ subset leaves the rest of a proposal open.
 | 0233 | [Prove early returns before a loop](adr/0233-entry-guards.md) proves the empty-pattern exit, guarded subtraction and counter steps at native and wasm32 widths. | One arm of each entry guard must return directly. A branch inside the inner update still leaves a visible obligation. |
 | 0234 | [Trace partial writes in writeAll](adr/0234-partial-writes.md) compares the real `writeAll` loop in Lean, the interpreter and generated C after a two-byte write. Replaying a prefix preserves the result but fails the trace check. | One short write. Only Lean and C see the raw oversized count. The interpreter receives the checked error. |
 | 0236 | [Check the compiled checksum caller for every byte](adr/0236-checksum-byte-arguments.md) relates the compiled probe for all 256 inputs to the Aeneas entry, the two loans and the replayed answers. | Trust the LLVM decoder, ABI, compilation and synchronous loan assumptions. The command keeps its specialized check. |
+| 0237 | [Split one buffer loan between two joined workers](adr/0237-split-worker-loan.md) keeps one allocation in the parent and passes a disjoint slice to each of two workers. A failed second start skips both callbacks. | Two workers and one split. Cancellation keeps completed writes. A failed join aborts before the parent can regain access. |
+| 0238 | [Exchange a fixed reply over WASI 0.3.3 TCP streams](adr/0238-wasi-loopback-streams.md) checks the same loopback grant on WASI 0.3.3 and 0.2.12. A late receive failure overrides a complete reply. | The CLI grants wider network access. The reviewed adapter checks the peer. No deadline or arbitrary component isolation. |
 
 ### What changed after writing the WebSocket pair
 
