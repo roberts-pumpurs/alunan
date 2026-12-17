@@ -295,6 +295,28 @@ fn packages_follow_reexports_private_fields_and_edited_dependencies() {
     err(dir, &["check"], "value");
 }
 #[test]
+fn a_reexport_keeps_the_declaring_packages_record_identity() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(
+        dir,
+        "shared/src/inner.alu",
+        "pub struct Boxed<T> { pub data: T } pub fn value<U>(item: Boxed<U>) -> U { item.data }",
+    );
+    let caller = r#"use api::{Boxed as Imported, value};
+struct Boxed<Item> { data: Item }
+fn main() -> Int {
+    let input: Imported<Bool> = Imported { data: true };
+    if value(move input) { return 0; }
+    1
+}"#;
+    write(dir, "app/src/main.alu", caller);
+    ok(dir, &["run", "-p", "app"]);
+    let local = caller.replace("Imported<Bool> = Imported", "Boxed<Bool> = Boxed");
+    write(dir, "app/src/main.alu", &local);
+    err(dir, &["check", "-p", "app", "--locked"], "value(move input)");
+}
+#[test]
 fn package_resolution_checks_cycles_duplicate_roots_and_unreachable_modules() {
     let tmp = setup();
     let dir = tmp.path();
