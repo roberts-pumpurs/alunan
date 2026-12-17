@@ -131,7 +131,8 @@ In the `llc -O2 -filetype=obj` output, `ldr s0` reads four key bytes.
 Each full block uses `ldr q1`, `eor.16b` and `str q1`. The tail uses
 two `ldrb` instructions, `eor` and `strb`. The store at offset `0x54`
 maps to `src/library/bytes.alu` line 54. The DWARF call site names
-`tests/library/codecs.alu` line 53, column 5. Absolute paths prevent
+`tests/library/codecs.alu` line 53, column 5 in this measurement.
+The [Base64 migration](1101-base64-package.md) moved the call to line 41. Absolute paths prevent
 the debugger from looking for the helper under the caller's directory.
 They also make the object depend on the checkout path.
 

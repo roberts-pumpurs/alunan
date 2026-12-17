@@ -48,7 +48,7 @@ width during compile-time evaluation too.
 
 The [constraint checker](../../src/adr_0061_constraint_checking.rs)
 preserves values across widening. It knows a bitwise AND cannot exceed
-either input. This proves that the [Base64](../../src/library/base64.alu)
+either input. This proves that the [Base64](../../examples/base64/src/lib.alu)
 index masked with 63 fits the alphabet. It uses a conservative range
 for the other bit operations. A true identity involving several such
 operations can still require an explicit guard.

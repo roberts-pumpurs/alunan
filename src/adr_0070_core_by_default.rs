@@ -100,7 +100,6 @@ pub const SOURCES: &[Source] = &[
         "validOriginForm",
         "validHttpTarget"
     ),
-    library!("core::encoding", "base64", "base64"),
     library!("core::encoding", "sha1", "sha1"),
 ];
 impl Source {

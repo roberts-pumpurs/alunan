@@ -277,7 +277,9 @@ The [library inventory](research/library-inventory.md) records 250 public
 declaration paths. [Wave 9](adr/1100-library-inventory.md) proposes
 moving 151 into explicit packages. The [Base64 package](adr/1101-base64-package.md)
 builds outside the checkout. Its caller needs no allocator or host
-services. Migrate each caller before retiring the compiler export.
+services. WebSocket upgrades and temporary issue sessions now import
+it through their manifests. Removing the old export left 249 public
+paths under the same three roots, with 59 implicit names.
 
 ## Implementation order
 

@@ -1,19 +1,18 @@
 """Check public import paths and the Base64 boundary with a matching compiler."""
 
-import csv
 import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+from alunan import inventory
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def check(compiler):
-    with (ROOT / "docs/research/library-inventory-alunan.tsv").open() as manifest:
-        paths = {row["path"] for row in csv.DictReader(manifest, delimiter="\t")
-                 if "::" in row["path"]}
+    paths = {path for path in inventory() if "::" in path}
     modules = set()
     for path in paths:
         while "::" in path:
@@ -44,11 +43,10 @@ def check(compiler):
         probe(imports + main)
         probe("use core::encoding::digit;\n" + main, "unknown toolchain path core::encoding::digit")
 
-        codecs = (ROOT / "tests/library/codecs.alu").read_text()
-        probe(codecs)
-        probe(codecs.replace("base64, ", "", 1), "unknown function `base64`")
+        probe((ROOT / "tests/library/codecs.alu").read_text())
+        probe("use core::encoding::base64;\n" + main, "unknown toolchain path core::encoding::base64")
         print(f"Checked {len(paths)} declarations, {len(modules)} modules including roots, "
-              "private digit and the Base64 caller.")
+              "private digit and the removed Base64 export.")
 
 
 if __name__ == "__main__":

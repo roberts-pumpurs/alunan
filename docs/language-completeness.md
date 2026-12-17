@@ -284,7 +284,7 @@ waiting for stdin or writing a reply to a full pipe.
 The first client and server needed a host effect for local byte
 operations. The [frame code](../examples/websocket/src/frames.alu)
 now uses [core byte operations](../src/library/bytes.alu). The upgrade
-uses [SHA-1](../src/library/sha1.alu) and [Base64](../src/library/base64.alu)
+uses [SHA-1](../src/library/sha1.alu) and [Base64](../examples/base64/src/lib.alu)
 in Alunan. The codec fixture imports no host services under either
 WASI profile. Entropy still requires a provider.
 

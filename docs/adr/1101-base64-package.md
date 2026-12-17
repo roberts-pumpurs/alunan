@@ -49,11 +49,20 @@ rg -n 'core::encoding::|base64' examples/websocket/src/handshake.alu examples/is
 The [handshake](../../examples/websocket/src/handshake.alu) and
 [session issuer](../../examples/issue-auth/src/lib.alu) each wrap
 `base64` in a local `encode` function. Both require an exact fit.
-The handshake and [standalone test](../../tests/library/codecs.alu)
-also use SHA-1. Keep that import when migrating them.
+The [standalone test](../../tests/library/codecs.alu) checks the raw
+SHA-1 bytes, including boundary lengths around the last block.
+The [package caller](../../examples/base64/tests/caller/src/main.alu)
+checks the same hashes after encoding, including the upgrade challenge.
 
-This step leaves the old lookup in place until the callers move.
-The [inventory](../research/library-inventory.md) still counts 250
-declaration paths, 27 child modules, three reserved roots and 59 bare
-names. Removing the old Base64 export will leave `core::encoding`
-available through `sha1`.
+The client, named client, server, relay, session caller and issue
+tracker retained the same host requests, bindings and provider identities.
+The old locks failed for both direct packages and the relay, session
+caller and tracker. Refresh each in its own directory with `alunan check`.
+The WebSocket proof fixtures now [copy the dependency](../../tests/websocket_fixture.py)
+to preserve the relative path when testing private edits.
+
+After the caller migration, removing the built-in encoder reduced
+public declaration paths from 250 to 249. The [inventory](../research/library-inventory.md)
+still finds 27 child modules, three reserved roots and 59 bare names.
+`core::encoding` continues to supply `sha1`. The [lookup check](../../scripts/library-inventory/lookup.py)
+requires the old Base64 import to fail and checks every remaining path.

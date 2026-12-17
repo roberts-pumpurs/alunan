@@ -34,7 +34,7 @@ pair. The [native bindings](../../src/adr_0071_host_environments/bindings.rs)
 select the system random source and monotonic clock.
 
 Each field contains `Bearer ` and the 24 bytes that
-[base64](../../src/library/base64.alu) writes for 16 input bytes.
+[base64](../../examples/base64/src/lib.alu) writes for 16 input bytes.
 The pair borrows both outputs. The compiler rejects writes to either
 buffer while a later check still needs the pair. Compare the complete
 value so the request cannot choose a role by name. The caller must reject

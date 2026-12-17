@@ -6,13 +6,13 @@ Proposed for [Wave 9](../post-wave-6.md#wave-9-keep-the-base-small-and-ship-exte
 
 ```sh
 rg -n 'Entropy.fill|encode\(|base64|digest\(' examples/websocket/src/handshake.alu
-rg -n 'base64|fn digit|Full|bitAnd' src/library/base64.alu src/adr_0070_core_by_default.rs
+rg -n 'base64|fn digit|Full|bitAnd' examples/base64/src/lib.alu src/adr_0070_core_by_default.rs
 rg -n 'fn toolchain|facilities.insert|src.provider|host::files' src/adr_0067_modules*
 ```
 
 [The client](../../examples/websocket/src/handshake.alu) fills 16 bytes
 with entropy. It supplies the 24 bytes for the key and 28 for the proof.
-[The encoder](../../src/library/base64.alu) borrows both slices. It needs
+[The encoder](../../examples/base64/src/lib.alu) borrows both slices. It needs
 neither entropy nor an allocator. Follow `digit` for the alphabet and
 [the constraint checker](../../src/adr_0061_constraint_checking.rs) for
 the bound on `bitAnd(bits, 63)`. Searching for `base64` alone misses
@@ -84,15 +84,13 @@ separate from the loop that visits entries.
 
 ## Consequences
 
-Move Base64 first. The [caller audit](../research/library-inventory.md#base64)
-identifies both imports, the built-in error and the lookup entry to
-retire. A package adds a manifest and lock edge to trace. In exchange,
-a reader can find the chosen implementation through the caller's own
-dependencies. Keep first-party packages subject to the same rules as
+The [first extraction](1101-base64-package.md) moved Base64.
+The [caller audit](../research/library-inventory.md#base64) shows where
+the handshake and session issuer use the package. A reader now has
+to follow a manifest and lock edge to find the chosen implementation. Keep first-party packages subject to the same rules as
 other dependencies. An import grants no allocator or host access.
 
 Count publicly resolvable paths before and after each move. Retain the
 separate count of implicit names so moving a path cannot hide a new
 compiler fallback. Check actual callers before removing the old path.
-The inventory records the present compiler. This decision changes no
-lookup, package, provider or installation.
+The inventory preserves the counts before extraction.

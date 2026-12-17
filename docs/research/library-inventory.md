@@ -2,8 +2,8 @@
 
 At `e1705788d0c9e1473e585c6e4f14a4dd6db3f834`, Alunan accepts 250
 declaration paths under three reserved roots. Of the 36 under `core`,
-22 come from ordinary Alunan source. [Base64](#base64) is the first
-candidate to move. [ADR 1100](../adr/1100-library-inventory.md) explains
+22 come from ordinary Alunan source. [Base64](#base64) moved first in
+[ADR 1101](../adr/1101-base64-package.md). [ADR 1100](../adr/1100-library-inventory.md) explains
 which checks belong in the compiler.
 
 ## Reproduce both inventories
@@ -31,8 +31,8 @@ callers and line moves can change the diff without changing the API.
 In a scratch copy, registering a second public function beside `base64`
 raised the count to 251. Replacing the call on line 28 of the codec
 test left only line 13 for that file in the Base64 row. The lookup
-check accepts each path under its own alias, rejects the private
-`digit` helper and rejects the codec test without the Base64 import.
+check now reads the current source, checks each path under its own alias
+and requires the old Base64 export to be absent.
 
 ## Public paths before extraction
 
@@ -125,7 +125,7 @@ rg -n 'fn (files|selected|validate_bindings)' src/adr_0071_host_environments/mod
 `alloc` and `std` at the first component. [The registry](../../src/adr_0070_core_by_default.rs)
 recognizes module prefixes and resolves exports in the type or value
 namespace. [The loader](../../src/adr_0067_modules.rs) records a
-reference to `zzAluLib_core_encoding_base64` and collects the matching
+reference to `zzAluLib_core_encoding_sha1` and collects the matching
 source. It checks that each registered export exists and is public.
 The file contains private declarations too. An unused import can pass
 lookup without selecting the body.
@@ -152,58 +152,26 @@ implementation.
 ## Base64
 
 ```sh
-git grep -n -w base64 -- '*.alu' 'src/*.rs'
-rg -n 'fn (encode|digest|requestField|send|acceptUpgrade)|encode\(|digest\(' examples/websocket/src/handshake.alu
-rg -n 'base64|encoded\(|digest\(' tests/library/codecs.alu
+rg -n 'base64_codec|base64\(' examples/{websocket,issue-auth}/{alunan.toml,src}
+rg -n 'encode\(|digest\(' examples/base64/tests/caller/src/main.alu
+python3 -B examples/base64/verify.py "$ALUNAN"
 ```
 
-At the audited revision two Alunan files import `base64` beside `sha1`.
-Three expressions call `base64` directly.
+At the audited revision the WebSocket handshake and the codec test
+contained three calls to the compiler-provided encoder. The session
+issuer added another caller before [extraction](../adr/1101-base64-package.md).
+Follow `base64_codec` in each manifest to find the [encoder](../../examples/base64/src/lib.alu).
+It returns `EncodeError.Full` if fewer than four bytes remain for the
+next group. Its private `digit` helper uses `bitAnd` to bound the index.
+The successful length is at most the size of the destination.
 
-* [The WebSocket handshake](../../examples/websocket/src/handshake.alu)
-  calls it in `encode`, which requires the output to fill its slice.
-  `UpgradeRequest.send` encodes a 16-byte nonce into 24 bytes.
-  `digest` hashes a 60-byte challenge and encodes the 20-byte hash
-  into 28 bytes. Both the client and the server use that proof.
-  On the server follow `acceptUpgrade`, `headers`, `UpgradeHeaders.record`
-  and `requestField` to `digest`. The client requests entropy.
-  The network and entropy requests stay with the handshake.
-* [The codec test](../../tests/library/codecs.alu) compares the prefix
-  returned to `encoded` with expected bytes. It also calls the encoder
-  with a three-byte destination and expects failure. Its digest vectors
-  exercise the same composition as the handshake.
+The [handshake](../../examples/websocket/src/handshake.alu) encodes
+a 16-byte nonce into 24 bytes and a 20-byte digest into 28 bytes.
+The [session issuer](../../examples/issue-auth/src/lib.alu) encodes two
+16-byte keys. The callers request entropy. The encoder imports nothing.
 
-[The encoder](../../src/library/base64.alu) imports nothing. It checks
-space for four bytes before each group. A later `Err(Full)` can leave
-earlier groups written. With input `foox` and five destination bytes
-initialized to `!`, the interpreter returned an error and left `Zm9v!`.
-Success refines the count to at most `dest.len()`. Keep private
-`digit` with the encoder. It selects a byte from a 64-byte alphabet. The compiler supplies [`widenUsize`, `bitAnd`,
-`bitOr`, `shiftLeft` and `shiftRight`](../../src/adr_0114_unsigned_bits.rs).
-[`Full`](../../src/adr_0017_union_types.rs) has a built-in error tag.
-The [error resolver](../../src/adr_0009_recoverable_errors.rs) recognizes
-its constructor. Moving the algorithm alone would leave this dependency.
-Both direct callers match `Err(_)`, so neither names the error.
-
-```sh
-HOME="$inventory_home" "$ALUNAN" run tests/library/codecs.alu
-HOME="$inventory_home" "$ALUNAN" explain --host tests/library/codecs.alu
-for binary in client server; do
-    (cd examples/websocket && HOME="$inventory_home" "$ALUNAN" explain --host --locked --bin "$binary") |
-        rg 'base64 at|digit at src/library/base64'
-done
-```
-
-The codec test exited 0. Its report reached `base64` and `digit` without
-a host request. Both locked binaries reached the same two functions.
-[The report](../../src/adr_0071_host_environments/mod.rs) saves one
-predecessor per reached function. It cannot enumerate
-all call sites or show which branch ran.
-
-[The WebSocket manifest](../../examples/websocket/alunan.toml) has no
-dependency for the encoder. The codec test runs as a standalone file.
-A later extraction needs an explicit dependency for the WebSocket
-package and a package context for the test. Keep both SHA-1 imports.
-Removing just the Base64 entry would leave `core::encoding` visible
-through `sha1`. That would remove one declaration, zero modules and
-zero implicit names or roots. This is a projection. No package moved in this audit.
+The extraction removed one of the 151 proposed package paths. The
+remaining 249 declarations include 150 proposed package paths, 85
+intrinsics and 14 language paths. The 27 child modules, three roots and
+59 implicit names remained unchanged. The table above preserves the
+original counts so subsequent moves have a fixed baseline.

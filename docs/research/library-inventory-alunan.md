@@ -9,7 +9,9 @@ root with Git and Python 3.9 or later. It reads working files, prints counts
 to standard error and writes the sorted table to standard output.
 
 ```sh
-python3 scripts/library-inventory/alunan.py | cmp - docs/research/library-inventory-alunan.tsv
+mkdir -p target
+python3 -B scripts/library-inventory/alunan.py > target/current-library.tsv
+diff -u docs/research/library-inventory-alunan.tsv target/current-library.tsv
 rg '^core::encoding::base64\b' docs/research/library-inventory-alunan.tsv
 ```
 
@@ -120,9 +122,8 @@ examples in Rust, prose, generated code and downstream projects are
 outside the search. These edges establish neither reachability nor a
 complete list of linked services.
 
-For `core::encoding::base64`, [encode](../../examples/websocket/src/handshake.alu#L11)
-fills the WebSocket key or proof buffer. The [codec test](../../tests/library/codecs.alu#L13)
-calls it in `encoded` and again on [line 28](../../tests/library/codecs.alu#L28)
-with a short destination. [The implementation](../../src/library/base64.alu)
-uses caller storage and returns `Full` when it runs out. The private
-`digit` helper accounts for the `bitAnd` dependency.
+At the recorded revision, the WebSocket handshake and the standalone
+codec test used `core::encoding::base64`. The [migration](../adr/1101-base64-package.md)
+moved the encoding cases into a [package caller](../../examples/base64/tests/caller/src/main.alu).
+The [encoder](../../examples/base64/src/lib.alu) uses caller storage.
+The private `digit` helper accounts for the `bitAnd` dependency.
