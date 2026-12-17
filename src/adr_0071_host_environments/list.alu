@@ -3,10 +3,21 @@ enum zzAluHostListError {
     OpenClose(usize), ReadClose(usize), FullClose(usize)
 }
 effect zzAluHostFsList {
+    fn scan() -> Unit;
     fn entries(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, zzAluHostListError>;
 }
 
 fn zzAluHostReadDir(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, zzAluHostListError>
     needs zzAluHostFsList, Stall {
     zzAluHostFsList.entries(&mut dest)
+}
+
+effect zzAluHostFsInspect {
+    fn walk(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, zzAluHostListError>;
+}
+effect zzAluHostFsOpenRead { fn descend() -> Unit; }
+
+fn zzAluHostWalkEntries(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, zzAluHostListError>
+    needs zzAluHostFsList, zzAluHostFsInspect, zzAluHostFsOpenRead, Stall {
+    zzAluHostFsInspect.walk(&mut dest)
 }

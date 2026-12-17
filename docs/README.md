@@ -235,6 +235,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0186. Check a fresh WebSocket session in a reused slot](adr/0186-slot-reuse.md) | Accepted for the prototype | Lean checks session identity and progress across a native close and readmission. |
 | [0187. Check the checksum loan against one allocation](adr/0187-checksum-loan.md) | Accepted for the prototype | Lean derives the foreign call argument from a bounded subrange of one live block. |
 | [0188. Compose proofs for nested counting loops](adr/0188-nested-induction.md) | Accepted for the prototype | Lean checks each counter and the transition back to the enclosing loop. |
+| [0189. Walk two directory levels under explicit grants](adr/0189-directory-walk.md) | Accepted for the prototype | Report vanished names, refuse symlink traversal and close both cursors before visiting. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

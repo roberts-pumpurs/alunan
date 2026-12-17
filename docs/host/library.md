@@ -26,6 +26,8 @@ The table includes proposed helpers. Declare effects on
 | net.sendAll and net.sendAllBefore on a TcpStream | Unit | NetSend, Stall, Suspend |
 | [fs.readDir](../adr/0174-directory-listing.md) | byte count for complete names, including zero terminators | FsList, Stall |
 | [fs.visitDir](../../src/library/visitDir.alu) | whether every visitor call returned true | FsList, Stall and callback effects |
+| [fs.walk.walkEntries](../adr/0189-directory-walk.md) | bytes used for tagged relative names at two levels | FsList, FsInspect, FsOpenRead, Stall |
+| [fs.walk.walkDir](../../src/library/walkDir.alu) | whether every visitor call returned true | FsList, FsInspect, FsOpenRead, Stall and callback effects |
 | [process.runChild](../adr/0173-supervised-child.md) | exit status | Spawn, ChildWait, SignalSend, Stall |
 | [fs.publish.replaceFile](../adr/0175-file-publication.md) | Unit after file and directory sync | FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename, Stall |
 | [wasi.readPreopened](../adr/0176-wasi-input.md) on 0.2.12 | complete file length bounded by destination | WasiPreopens, WasiOpen, WasiFileRead, Stall |

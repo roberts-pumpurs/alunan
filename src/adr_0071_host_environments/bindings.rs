@@ -60,6 +60,9 @@ const NATIVE: &[Binding] = bindings! {
     FsClose.release => close_publication in "adr_0071_host_environments/publish.c", "publication owners";
     FsRemove.removeSibling => remove_sibling in "adr_0071_host_environments/publish.c", "temporary cleanup and destination replacement";
     FsRename.publish => publish_sibling in "adr_0071_host_environments/publish.c", "ALUNAN_DIR_RENAME=managed:/absolute/directory";
+    FsList.scan => walk_level in "adr_0071_host_environments/walk.c", "ALUNAN_DIR_LIST=managed:/absolute/directory";
+    FsInspect.walk => FsInspect_walk in "adr_0071_host_environments/walk.c", "ALUNAN_DIR_INSPECT=managed:/absolute/directory";
+    FsOpenRead.descend => descend in "adr_0071_host_environments/walk.c", "ALUNAN_DIR_DESCEND=managed:/absolute/directory";
     FsList.entries => FsList_entries in "adr_0071_host_environments/list.c", "ALUNAN_DIR_LIST=managed:/absolute/directory";
     FsOpenRead.openRead => grant_read in "adr_0071_host_environments/files.c", "ReadDir loan";
     FsOpenAppend.openAppend => grant_append in "adr_0071_host_environments/files.c", "AppendDir loan";
@@ -167,7 +170,9 @@ impl Binding {
             ("WasiPreopens" | "WasiOpen" | "WasiFileRead", _) => {
                 "src/adr_0071_host_environments/wasi_file.alu"
             }
-            ("FsList", _) => "src/adr_0071_host_environments/list.alu",
+            ("FsList" | "FsInspect", _) | ("FsOpenRead", "descend") => {
+                "src/adr_0071_host_environments/list.alu"
+            }
             (s, _) if s.starts_with("Fs") => "src/adr_0036_compiler_architecture/lower/append.rs",
             _ => "src/adr_0071_host_environments/services.alu",
         }

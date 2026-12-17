@@ -53,6 +53,10 @@ static int prepare_host(void) {
   if (!list_grant())
     return 0;
 #endif
+#ifdef ALU_WALK_DIR
+  if (!walk_grant())
+    return 0;
+#endif
 #ifdef ALU_CHILD
   if (!child_grant())
     return 0;

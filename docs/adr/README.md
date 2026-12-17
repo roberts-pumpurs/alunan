@@ -169,6 +169,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0186. Check a fresh WebSocket session in a reused slot](0186-slot-reuse.md)
 * [0187. Check the checksum loan against one allocation](0187-checksum-loan.md)
 * [0188. Compose proofs for nested counting loops](0188-nested-induction.md)
+* [0189. Walk two directory levels under explicit grants](0189-directory-walk.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
 * [0157. Share a read deadline across WebSocket fragments](0157-websocket-message-deadlines.md)
 * [0168. Leave room for outbound sockets when accepting a connection](0168-tcp-admission.md)

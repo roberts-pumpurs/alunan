@@ -37,6 +37,7 @@ pub const SOURCES: &[Source] = &[
     library!("std::fs", "readInto", "readInto"),
     library!("std::fs", "readFile", "readFile"),
     library!("std::fs", "visitDir", "visitDir"),
+    library!("std::fs::walk", "walkDir", "walkDir"; "EntryKind"),
     library!("std::time", "elapsed", "elapsed"),
     library!("std::time", "elapsedSince", "elapsedSince"),
     Source {
@@ -206,6 +207,16 @@ const LIBRARIES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "std::fs::walk",
+        &[
+            "FsList",
+            "FsOpenRead",
+            "FsInspect",
+            "ListError",
+            "walkEntries",
+        ],
+    ),
+    (
         "std::fs::publish",
         &[
             "FsOpenWrite",
@@ -263,6 +274,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
             | "readPreopened"
             | "replaceFile"
             | "readDir"
+            | "walkEntries"
             | "runChild"
             | "serve"
             | "withConnection"
@@ -280,12 +292,13 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::net", "withResolvedConnection") => crate::host::RESOLVED_CONNECT.into(),
                 ("std::wasi", "readPreopened") => crate::host::READ_PREOPENED.into(),
                 ("std::fs::publish", "replaceFile") => crate::host::REPLACE_FILE.into(),
+                ("std::fs::walk", "walkEntries") => crate::host::WALK_ENTRIES.into(),
                 ("std::fs", "readDir") => crate::host::READ_DIR.into(),
                 ("std::process", "runChild") => crate::host::RUN_CHILD.into(),
                 ("std::thread", "parallel") => crate::host::PARALLEL.into(),
                 ("std::thread", "consumeOnWorker") => crate::host::CONSUME.into(),
                 ("std::wasi", _)
-                | ("std::fs::publish", _)
+                | ("std::fs::publish" | "std::fs::walk", _)
                 | ("std::fs", "FsList" | "ListError")
                 | ("std::io", "Stdout" | "Stderr")
                 | (

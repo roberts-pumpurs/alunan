@@ -27,6 +27,10 @@ for cpu in aarch64 x86_64; do
     "$alu" build --target "$target" tests/library/list.alu -o "$dir/list"
     "$alu" dump-c --target "$target" tests/library/list.alu > "$dir/list.c"
     compile -include "$PWD/tests/library/list-errors.c" "$dir/list.c" -o "$dir/list-errors"
+    "$alu" build --target "$target" tests/library/walk.alu -o "$dir/walk"
+    "$alu" dump-c --target "$target" tests/library/walk.alu > "$dir/walk.c"
+    compile -include "$PWD/tests/library/walk-errors.c" "$dir/walk.c" -o "$dir/walk-errors"
+    cp tests/library/walk.py "$dir/"
     "$alu" build --target "$target" tests/library/visit-dir.alu -o "$dir/visit"
     "$alu" build --target "$target" tests/library/publish.alu -o "$dir/publish"
     "$alu" dump-c --target "$target" tests/library/publish.alu > "$dir/publish.c"
@@ -55,6 +59,7 @@ for cpu in aarch64 x86_64; do
             cd /checks
             python3 publication.py ./publish ./publication-errors
             python3 list.py ./list ./list-errors ./visit
+            python3 walk.py ./walk ./walk-errors
             python3 child.py ./child ./observed ./probe
             ./signed
             ./i2c

@@ -213,6 +213,12 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                 }
                 "Entropy" => names.extend([if darwin { "getentropy" } else { "getrandom" }]),
                 "MonoNow" | "WallNow" => names.extend(["clock_gettime"]),
+                "FsInspect" => {
+                    names.insert(if darwin { "fstatat" } else { "__fxstatat" });
+                }
+                "FsOpenRead" if request.method == Some("descend") => {
+                    names.insert("openat");
+                }
                 "FsOpenRead" | "FsOpenAppend" => {
                     names.extend(["strchr", "fcntl", "close"]);
                     if darwin {

@@ -1,0 +1,27 @@
+use std::fs::walk::{FsList, FsInspect, FsOpenRead, ListError, walkEntries};
+
+pub enum EntryKind { Directory, File, Link, Other, Vanished }
+
+fn entryKind(tag: u8) -> EntryKind {
+    if tag == 1u8 { return EntryKind.Directory; }
+    if tag == 2u8 { return EntryKind.File; }
+    if tag == 3u8 { return EntryKind.Link; }
+    if tag == 4u8 { return EntryKind.Vanished; }
+    EntryKind.Other
+}
+
+// Each record is one kind byte followed by a zero-terminated relative path.
+pub fn walkDir<E: NoRaise>(storage: &mut [u8], visit: fn(Bytes, EntryKind) -> Bool needs E)
+    -> Result<Bool, ListError> needs FsList, FsInspect, FsOpenRead, Stall, E {
+    let n = walkEntries(&mut storage)?;
+    let mut i = 0;
+    while i < n {
+        let kind = entryKind(storage[i]);
+        i += 1;
+        let start = i;
+        while i < n && storage[i] != 0u8 { i += 1; }
+        if !visit(&storage[start..i], kind) { return Ok(false); }
+        if i < n { i += 1; }
+    }
+    Ok(true)
+}

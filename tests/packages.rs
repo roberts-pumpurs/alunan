@@ -4656,6 +4656,64 @@ fn directory_listing_keeps_names_whole_and_consumes_each_cursor() {
 }
 
 #[test]
+fn directory_walk_requires_separate_matching_grants_and_never_follows_links() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/walk.alu");
+    write(dir, "walk.alu", source);
+    ok(dir, &["build", "walk.alu", "-o", "walk"]);
+    with_faults(dir, source, include_str!("library/walk-errors.c"));
+    assert!(
+        Command::new("python3")
+            .arg("tests/library/walk.py")
+            .arg(dir.join("walk"))
+            .arg(dir.join("caller"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let report = String::from_utf8(ok(dir, &["explain", "--host", "walk.alu"]).stdout).unwrap();
+    for (binding, grant) in [
+        ("FsList.scan", "LIST"),
+        ("FsInspect.walk", "INSPECT"),
+        ("FsOpenRead.descend", "DESCEND"),
+    ] {
+        assert!(
+            report.contains(&format!("binding {binding}  ALUNAN_DIR_{grant}=")),
+            "{report}"
+        );
+    }
+    for target in ["wasm32-wasip2", "wasm32-wasip3", "thumbv6m-none-eabi"] {
+        err(
+            dir,
+            &["check", "walk.alu", "--target", target],
+            "has no binding",
+        );
+    }
+    let effects = "FsList, FsInspect, FsOpenRead, Stall";
+    for effect in effects.split(", ") {
+        let remaining = effects
+            .split(", ")
+            .filter(|name| *name != effect)
+            .collect::<Vec<_>>()
+            .join(", ");
+        write(dir, "walk.alu", &source.replace(effects, &remaining));
+        err(dir, &["check", "walk.alu"], effect);
+    }
+    write(
+        dir,
+        "walk.alu",
+        "use std::fs::walk::*;
+        fn main() -> Int needs FsInspect {
+            let mut dest = [0u8; 8];
+            discard FsInspect.walk(&mut dest);
+            0
+        }",
+    );
+    err(dir, &["check", "walk.alu"], "directory traversal requires");
+}
+
+#[test]
 fn publication_requires_matching_grants_and_reports_commitment() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

@@ -39,6 +39,7 @@ fn publication_service(symbol: &str) -> bool {
         .strip_prefix(PREFIX)
         .is_some_and(|s| s == "FsOpenWrite" || PUBLICATION.iter().any(|&(service, _)| service == s))
 }
+pub const WALK_ENTRIES: &str = "zzAluHostWalkEntries";
 pub const READ_DIR: &str = "zzAluHostReadDir";
 pub const RUN_CHILD: &str = "zzAluHostRunChild";
 pub const CONSUME: &str = "zzAluHostConsumeOnWorker";
@@ -113,7 +114,12 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     if items.iter().any(|s| {
         matches!(
             s.as_str(),
-            READ_DIR | "zzAluHostFsList" | "zzAluHostListError"
+            READ_DIR
+                | WALK_ENTRIES
+                | "zzAluHostFsInspect"
+                | "zzAluHostFsOpenRead"
+                | "zzAluHostFsList"
+                | "zzAluHostListError"
         )
     }) {
         select!("list.alu");
@@ -189,8 +195,14 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         "zzAluHostWasiPreopens" | "zzAluHostWasiOpen" | "zzAluHostWasiFileRead" => {
             items.contains(READ_PREOPENED)
         }
-        "zzAluHostListError" => any(&[READ_DIR, "zzAluHostFsList"]),
-        "zzAluHostFsList" => items.contains(READ_DIR),
+        "zzAluHostListError" => any(&[
+            READ_DIR,
+            WALK_ENTRIES,
+            "zzAluHostFsList",
+            "zzAluHostFsInspect",
+        ]),
+        "zzAluHostFsList" => any(&[READ_DIR, WALK_ENTRIES]),
+        "zzAluHostFsInspect" | "zzAluHostFsOpenRead" => items.contains(WALK_ENTRIES),
         "zzAluHostChildError" => any(&[RUN_CHILD, "zzAluHostSpawn"]),
         "zzAluHostSpawn" | "zzAluHostChildWait" | "zzAluHostSignalSend" => {
             items.contains(RUN_CHILD)
@@ -338,6 +350,17 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         "publication operations require replaceFile",
                     ));
                 }
+                if matches!(
+                    svc.name.as_str(),
+                    "zzAluHostFsInspect" | "zzAluHostFsOpenRead"
+                ) && visibility.toolchain(&svc.operations[0].span)
+                    && !(sig.name == WALK_ENTRIES && visibility.toolchain(&sig.span))
+                {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "directory traversal requires walkEntries or walkDir",
+                    ));
+                }
                 if svc.name == "zzAluHostFsList"
                     && visibility.toolchain(&svc.operations[0].span)
                     && !(sig.name == READ_DIR && visibility.toolchain(&sig.span))
@@ -448,7 +471,10 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 if callee.name == REPLACE_FILE && visibility.toolchain(&callee.span) {
                     return Err(fail("a worker cannot publish a file"));
                 }
-                if serving && callee.name == READ_DIR && visibility.toolchain(&callee.span) {
+                if serving
+                    && matches!(callee.name.as_str(), READ_DIR | WALK_ENTRIES)
+                    && visibility.toolchain(&callee.span)
+                {
                     return Err(fail(
                         "a connection callback cannot block its worker on directory enumeration",
                     ));
@@ -664,6 +690,7 @@ pub fn emit(
         ("Resolve", "RESOLVE"),
         ("Spawn", "CHILD"),
         ("FsList", "LIST_DIR"),
+        ("FsInspect", "WALK_DIR"),
         ("FsOpenWrite", "PUBLISH"),
     ] {
         if names.contains(service) {
@@ -700,6 +727,9 @@ pub fn emit(
     }
     if names.contains("FsList") {
         c.push_str(include_str!("list.c"));
+    }
+    if names.contains("FsInspect") {
+        c.push_str(include_str!("walk.c"));
     }
     if names.contains("Spawn") {
         c.push_str(include_str!("child.c"));
@@ -945,6 +975,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                     let scoped = match service {
                         "Spawn" => &[("ChildWait", "wait"), ("SignalSend", "cancel")][..],
                         "FsOpenWrite" => PUBLICATION,
+                        "FsInspect" => &[("FsList", "scan"), ("FsOpenRead", "descend")],
                         "WasiFileRead" => {
                             &[("WasiPreopens", "directories"), ("WasiOpen", "openAt")]
                         }
