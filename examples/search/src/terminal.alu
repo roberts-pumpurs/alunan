@@ -1,0 +1,12 @@
+use std::io::{Stdout, WriteFailure, writeAll};
+
+pub fn writeColor(path: Bytes, digits: Bytes, line: Bytes)
+    -> Result<Unit, WriteFailure> needs Stdout, Stall {
+    writeAll(b"\x1b[35m")?;
+    writeAll(path)?;
+    writeAll(b"\x1b[0m:\x1b[32m")?;
+    writeAll(digits)?;
+    writeAll(b"\x1b[0m:")?;
+    writeAll(line)?;
+    writeAll(b"\n")
+}

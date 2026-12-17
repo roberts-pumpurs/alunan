@@ -30,7 +30,15 @@ The result is `<stdin>:2:openChecked` followed by a newline.
 
 ## Command
 
-`search PATTERN [FILE ...]` takes no flags. A leading dash is literal.
+```text
+search [--json | --color] [--] PATTERN [FILE ...]
+```
+
+Choose at most one output option. Only `--json`, `--color` and `--` have
+special meaning before the pattern. Use `search -- --color` to find the
+literal bytes `--color`, or `search --json -- --color` to get those hits
+as JSON. After the pattern, every argument names a file.
+
 Use a nonempty, case-sensitive byte pattern without LF. The host cannot
 pass NUL in an argument. With no files, the command reads stdin. A file
 named `-` is an ordinary file.
@@ -39,10 +47,27 @@ Each file must be a basename under the granted directory. The command
 rejects leading dots, slashes, links and directories. It reads files
 in argument order, including repeated names. It applies no ignore rules.
 
-Each matching line produces `path:line:text` and LF, even when the input
-lacks a final LF. Line numbers start at 1 for each input. Only LF ends
-a line. The command preserves CR, NUL and invalid UTF-8 bytes. It writes
-the filename as supplied, without escaping colons or newlines.
+## Output
+
+Only LF ends a line. Each matching line produces one result, even if the
+pattern occurs twice. Line numbers start at 1 for each input. The command
+preserves CR, NUL and invalid UTF-8 bytes. It ends each result with LF
+even when the input lacks a final LF.
+
+By default, `search` writes `path:line:text` with the filename as supplied.
+`--color` makes the path magenta and the line number green, even in a pipe.
+Both modes pass through any control bytes in the filename and text.
+
+Use `--json` for scripts. Each line contains a JSON object. Decode
+`path_hex` and `line_hex` as lowercase hexadecimal byte pairs. If line 2
+of stdin is `hit`, then `search --json hit` prints this record.
+
+```json
+{"path_hex":"3c737464696e3e","line_number":2,"line_hex":"686974"}
+```
+
+Check the exit status before accepting the stream. A write failure can
+leave a partial record. Diagnostics go to stderr.
 
 | Exit | Meaning |
 | --- | --- |
@@ -50,9 +75,10 @@ the filename as supplied, without escaping colons or newlines.
 | 1 | The search succeeded without a match. |
 | 2 | The arguments, grant, allocation or I/O failed. Earlier output can remain on stdout. |
 
-The command runs serially. It has no recursive traversal, globs, regex,
-Unicode case folding, color or JSON output. See
-[ADR 0330](../../docs/adr/0330-literal-search.md) for the file and stream contracts.
+The command runs serially. It has no recursive traversal, globs, regex or
+Unicode case folding. See [ADR 0330](../../docs/adr/0330-literal-search.md)
+for file access and [ADR 0370](../../docs/adr/0370-search-output.md)
+for output formats.
 
 The [library](src/lib.alu) exports `search::matches(line, pattern)`.
 It returns false for an empty pattern. The command checks for LF in the
@@ -89,3 +115,18 @@ pattern across two reads, CRLF, binary data, missing grants, an error
 after a match and files five directories deep. The pipe checks pause
 the reader, then try resuming it, closing it and interrupting the writer
 in separate runs.
+
+## Check the output modes
+
+```sh
+python3 -B examples/search/verify_json.py target/search
+python3 -B examples/search/verify_color.py target/search
+python3 -B examples/search/verify_output.py target/search
+```
+
+The JSON check compares decoded records with the original input bytes.
+It reports a skip if the filesystem rejects an invalid UTF-8 filename.
+The color check compares plain and colored output byte for byte with
+their expected records. The last check covers option parsing, missing
+grants, a missing file after a hit, output before EOF and readers that
+pause or close the pipe.
