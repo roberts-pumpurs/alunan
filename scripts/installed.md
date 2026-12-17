@@ -22,3 +22,27 @@ printf 'bark\noak\n' | ./grep ark
 The executable runs without Alunan. The tool versions used for this
 compiler build are in `macos-toolchain.txt`. Dependency notices are
 in `notices/`.
+
+## Build the WebSocket example
+
+The example READMEs describe a source checkout. In this installation,
+use `bin/alunan` from the extracted directory. The package checks and
+builds use the included lockfile.
+
+```sh
+(cd examples/websocket && ../../bin/alunan check --locked)
+(cd examples/websocket && ../../bin/alunan build --locked)
+ws=examples/websocket/target/aarch64-apple-darwin/websocket
+ALUNAN_THREADS=all ALUNAN_LISTEN=127.0.0.1:8080 "$ws/server"
+```
+
+The server listens on the local machine and starts one worker per
+available CPU. In a second terminal in the extracted directory, run
+
+```sh
+ws=examples/websocket/target/aarch64-apple-darwin/websocket
+ALUNAN_CONNECT=127.0.0.1:8080 "$ws/client" 127.0.0.1:8080 /echo hello
+```
+
+The client prints `hello`. Press Control-C in the server terminal to stop it.
+The two executables can run without the compiler.
