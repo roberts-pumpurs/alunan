@@ -697,6 +697,7 @@ fn check_with_budget(
     // cause Spacer to unroll the whole loop. The symbolic word must
     // still fit each usize literal, or i < 10 can overflow i + 1 at 3.
     let mut largest = 1;
+    let mut fixed_arrays = Vec::new();
     let mut target_bounds = Vec::new();
     for inst in body.blocks.values().flat_map(|b| &b.instructions) {
         match inst.op {
@@ -709,11 +710,13 @@ fn check_with_budget(
             Op::Constant(n) if body.locals[inst.dest].0 == Ty::Usize => largest = largest.max(n),
             Op::Bytes(ref bytes) => largest = largest.max(bytes.len()),
             Op::SliceLiteral(ref parts) => largest = largest.max(parts.len()),
-            Op::Array(_, n) => target_bounds.push(initial[inst.dest].eq(Int::from_u64(n as u64))),
+            Op::Array(_, n) => {
+                fixed_arrays.push(inst.dest);
+                target_bounds.push(initial[inst.dest].eq(Int::from_u64(n as u64)));
+            }
             _ => {}
         }
     }
-    let has_fixed_arrays = !target_bounds.is_empty();
     target_bounds.push(max.eq(Int::from_u64(
         crate::adr_0069_compilation_targets::maximum() as u64,
     )));
@@ -732,6 +735,7 @@ fn check_with_budget(
         .map(|_| Int::fresh_const("observed"))
         .collect::<Vec<_>>();
     locals.extend_from_slice(&prior);
+    let mut fixed_slice_end = false;
     let mut checks = Vec::new();
     let mut forwarding = Vec::new();
     for (id, block) in body.blocks.iter() {
@@ -800,11 +804,18 @@ fn check_with_budget(
                     Op::Bits(Bits::Left | Bits::Right, x, count) => {
                         state[*count].lt(body.locals[*x].0.unsigned_bits().unwrap() as i64)
                     }
-                    Op::Slice(array, start, end) => Bool::and(&[
-                        state[*start].ge(0),
-                        state[*start].le(&state[*end]),
-                        state[*end].le(&state[*array]),
-                    ]),
+                    Op::Slice(array, start, end) => {
+                        if fixed_arrays.contains(array)
+                            && state[*end].as_u64().is_some_and(|n| n > 0)
+                        {
+                            fixed_slice_end = true;
+                        }
+                        Bool::and(&[
+                            state[*start].ge(0),
+                            state[*start].le(&state[*end]),
+                            state[*end].le(&state[*array]),
+                        ])
+                    }
                     Op::ByteRef(bytes, ByteIndex::First) => state[*bytes].gt(0),
                     Op::Index(array, i)
                     | Op::ByteRef(array, ByteIndex::At(i))
@@ -1128,16 +1139,18 @@ fn check_with_budget(
     let symbolic = !body.repeated_blocks().is_empty();
     if checks.len() > 1 {
         let site = &body.sites[body.blocks[body.entry].site];
-        if symbolic {
+        // A symbolic array can be shorter than a constant slice end. Query
+        // the declared lengths first in that case. A loop bounded by a read
+        // count still needs symbolic lengths to avoid unrolling the buffer.
+        if symbolic && !fixed_slice_end {
             let any = Bool::or(&checks.iter().map(|c| &c.violation).collect::<Vec<_>>());
             if query(&any, site, "combined")? == SatResult::Unsat {
                 return Ok(forwarding);
             }
         }
-        // A symbolic array can be shorter than its declared length. Without
-        // arrays, retrying the whole loop at full word width can exhaust the
-        // budget before we identify the failing operation.
-        if !symbolic || has_fixed_arrays {
+        // Without arrays, retrying at full word width can exhaust the budget
+        // before we identify the failing operation.
+        if !symbolic || !fixed_arrays.is_empty() {
             let any = Bool::or(&checks.iter().map(|c| &c.target).collect::<Vec<_>>());
             if query(&any, site, "combined target")? == SatResult::Unsat {
                 return Ok(forwarding);
@@ -1313,6 +1326,30 @@ mod tests {
         assert_eq!(&short[error.span], "right[i]");
         assert!(error.message.contains("cannot prove the byte index"));
         assert!(!error.message.contains("inconclusive"));
+    }
+
+    #[test]
+    fn fixed_slice_after_a_loop_requires_both_bounds_and_progress() {
+        let source = "fn fill() -> u8 {
+            let mut data = [0u8; 8];
+            let mut i = 0;
+            while i < 8 {
+                data[i] = 1u8;
+                i += 1;
+            }
+            let part = &data[0..8];
+            part[0]
+        }";
+        crate::compiler::compile(source).unwrap();
+        let long = source.replace("0..8", "0..9");
+        let error = crate::compiler::compile(&long).err().unwrap();
+        assert_eq!(&long[error.span], "&data[0..9]");
+        assert!(error.message.contains("cannot prove the slice range"));
+
+        let stalled = source.replace("i += 1;", "i += 0;");
+        let error = crate::compiler::compile(&stalled).err().unwrap();
+        assert_eq!(&stalled[error.span], "i < 8");
+        assert!(error.message.contains("cannot prove loop progress"));
     }
 
     #[test]
