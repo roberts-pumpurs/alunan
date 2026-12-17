@@ -601,7 +601,15 @@ impl Builder<'_> {
         let signature = &self.signatures[method.function];
         let argument = match (root, &receiver.kind) {
             (MethodRoot::Enum(_), _) => Some(receiver),
-            (MethodRoot::Record(_), Kind::Member(..)) if signature.is_byte_step() => Some(receiver),
+            (MethodRoot::Record(_), Kind::Member(..))
+                if signature.has_only_mut_self()
+                    && matches!(
+                        signature.result,
+                        Ty::Optional(OptionItem::U8) | Ty::Result(ResultShape::OptionalByte, _)
+                    ) =>
+            {
+                Some(receiver)
+            }
             (MethodRoot::Record(_), Kind::Name(local)) => {
                 crate::adr_0019_cleanup_ownership::receiver(
                     signature,

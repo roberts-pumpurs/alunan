@@ -388,9 +388,8 @@ fn transfer(
             },
         );
     }
-    // A view of an owned field borrows the record slot, even if the
-    // record itself contains no borrowed fields. A receiver can lend
-    // the same storage through a method's declared return sources.
+    // A whole &mut receiver lends its own slot through `from self`,
+    // even when its fields only hold views of external storage.
     let mut lend = |owner: Place, view: Place| {
         new.insert(
             (
@@ -421,6 +420,9 @@ fn transfer(
         Op::Copy(src) | Op::LendFields(src, _)
             if let Ty::SelfRef(record, _) | Ty::Fields(record, _) = ty =>
         {
+            if matches!(ty, Ty::SelfRef(_, Some(_))) {
+                lend(Place::whole(*src), Place::whole(inst.dest));
+            }
             for (i, field) in aliases.records.get(record).fields.iter().enumerate() {
                 if field.ty.holds_buffer() {
                     let source = if let Op::LendFields(_, indices) = &inst.op {
@@ -519,7 +521,9 @@ fn transfer(
             Op::Take(src) => body.locals[*src].0.borrowed_view(),
             _ => true,
         } && view_inputs(body, &inst.op).any(|x| x == view);
-        let writes = if storage_field(body, aliases, origin.owner) {
+        let whole_receiver =
+            origin.owner.field.is_none() && body.locals[owner].0.record().is_some();
+        let writes = if whole_receiver || storage_field(body, aliases, origin.owner) {
             let shared = crate::ownership::Loan {
                 place: origin.owner,
                 access: crate::ownership::Access::Shared,
@@ -601,10 +605,14 @@ fn transfer(
             let inherited = match &inst.op {
                 Op::FindText(source, _) => *source == view,
                 Op::Call(_, args, _) => from.iter().any(|source| {
-                    args[source.param] == view
-                        && (source.field.is_none()
-                            || place.field.is_none()
-                            || source.field == place.field)
+                    if args[source.param] != view {
+                        return false;
+                    }
+                    // A stored lifetime selects the field's input, not the receiver slot.
+                    if whole_receiver && origin.site == view {
+                        return source.field.is_none();
+                    }
+                    source.field.is_none() || place.field.is_none() || source.field == place.field
                 }),
                 _ => {
                     ty.borrowed_view()
@@ -798,6 +806,18 @@ fn analyze<const PRUNE: bool>(
                     // Only the success path carries the borrowed payload.
                     out.loans.retain(|(view, _), _| view.local != result);
                 }
+            }
+            if let Exit::Branch { test, yes, no } = block.exit
+                && next == no
+                && yes != no
+                && let Some(Instruction {
+                    dest,
+                    op: Op::IsSome(option),
+                    ..
+                }) = block.instructions.last()
+                && *dest == test
+            {
+                out.loans.retain(|(view, _), _| view.local != *option);
             }
             if let Some(live) = &live {
                 out.loans

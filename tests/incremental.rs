@@ -5328,6 +5328,61 @@ fn fallible_finite_cursor_rechecks_the_proof_and_option_moves() {
 }
 
 #[test]
+fn lending_cursor_rechecks_loans_and_progress_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/lending-cursor.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    assert!(trace(home, &file).contains("reuse arithmetic(scan)"));
+
+    let conflict = "invalidate borrowed bytes";
+    for (old, new, reason) in [
+        ("move saved", "saved", "use move to transfer an Option"),
+        (
+            "match &saved",
+            "discard pairs.next(); match &saved",
+            conflict,
+        ),
+        ("if !keep", "pairs.at = 0; if !keep", conflict),
+        ("if tail", "discard pairs.next(); if tail", conflict),
+        ("pause();", "discard pairs.next(); pause();", conflict),
+        ("-> Int needs Suspend", "-> Int", "pause requires Suspend"),
+        (
+            "if view.len()",
+            "if count == 0 { discard pairs.next(); discard view.len(); break; } if view.len()",
+            conflict,
+        ),
+        ("self.at = i + 1;", "", "cursor progress for `at`"),
+        (
+            "self.at = i + 1;",
+            "if data.len() > 255 { return Some(data); } self.at = i + 1;",
+            "cursor progress for `at`",
+        ),
+        ("count += 1;", "pairs.at = 0; count += 1;", "reset `at`"),
+        (
+            "fn scan",
+            "fn escape(data: Bytes) -> Option<Bytes> from data {
+                let mut pairs = Pairs { data, at: 0 };
+                for view from pairs.next() { return Some(view); }
+                None
+            }
+            fn scan",
+            "borrowed bytes could escape their owner",
+        ),
+        (
+            "impl Pairs",
+            "trait Source { fn next(&mut self) -> Option<Bytes>; } impl Pairs",
+            "a trait method cannot return a borrowed view",
+        ),
+    ] {
+        let errors = rejected_edits(home, &file, &source.replace(old, new));
+        assert!(errors.contains(reason), "{errors}");
+    }
+}
+
+#[test]
 fn value_cursor_rechecks_the_step_and_repeating_paths_after_edits() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();
