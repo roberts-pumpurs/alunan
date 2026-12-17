@@ -33,7 +33,7 @@ def grant(root):
     return {"ALUNAN_DIR_READ_SearchRoot": f"managed:{root}"}
 
 
-def reference(root, pattern, *files, data=b""):
+def reference(root, pattern, *files, data=b"", statuses=(0, 1)):
     result = subprocess.run(
         [*RG, pattern, *(files or ["-"])],
         cwd=root,
@@ -42,7 +42,7 @@ def reference(root, pattern, *files, data=b""):
         timeout=TIMEOUT,
         check=False,
     )
-    if result.returncode not in (0, 1):
+    if result.returncode not in statuses:
         raise AssertionError(f"rg failed in {root}: {result.stderr!r}")
     return result.returncode, result.stdout
 
@@ -69,12 +69,15 @@ def check(binary, root, args, data=b"", expected=None):
         [binary, *args],
         env=grant(root) if root else {},
         input=data,
-        stdout=subprocess.PIPE,
+        capture_output=True,
         check=False,
         timeout=TIMEOUT,
     )
+    case = f"{root} {args[:5]} stdin={len(data)}"
+    if result.returncode != 2 and result.stderr:
+        raise AssertionError(f"{case}: unexpected stderr {result.stderr!r}")
     compare(
-        f"{root} {args[:5]} stdin={len(data)}",
+        f"{case} stderr={result.stderr!r}",
         expected,
         result.returncode,
         result.stdout,
@@ -133,19 +136,19 @@ def check_contract(binary, root):
         ("hit", str(root / "z")),
         ("hit", "child/data"),
         ("hit", "child"),
-        ("hit", "missing"),
     ]:
         check(binary, root, args, b"hit\n", expected=(2, b""))
     for args in [("hit",), ("hit", "z")]:
         check(binary, None, args, b"hit\n", expected=(2, b""))
-    check(binary, root, ("hit", "-a", "missing"), expected=(2, b"-a:1:hit\n"))
+    for args in [("hit", "missing"), ("hit", "-a", "missing")]:
+        check(binary, root, args, expected=reference(root, *args, statuses=(2,)))
     directory = os.open(root, os.O_RDONLY)
     try:
         result = subprocess.run(
             [binary, "hit"],
             env=grant(root),
             stdin=directory,
-            stdout=subprocess.PIPE,
+            capture_output=True,
             check=False,
             timeout=TIMEOUT,
         )
@@ -157,7 +160,11 @@ def check_contract(binary, root):
 @contextmanager
 def paused_writer(command, env):
     with subprocess.Popen(
-        command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE
+        command,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     ) as child:
         try:
             ready, _, _ = select.select([child.stdout], [], [], TIMEOUT)
@@ -200,15 +207,20 @@ def main(binary):
             check(binary, directory, args, data)
         check_contract(binary, root)
         check_pipe(binary, root)
-        lines = 0
+        count = lines = 0
         for directory, files in snapshot_groups(root.parent / "snapshot"):
+            count += len(files)
             output = check(binary, directory, ("openChecked", *files))
             lines += output.count(b"\n")
-        if lines != 41:
+            check(binary, directory, ("absent-pattern-2969554-zz", *files))
+        if (count, lines) != (1652, 41):
             raise AssertionError(
-                f"expected 41 matching lines in {SNAPSHOT}, got {lines}"
+                f"{SNAPSHOT}: expected 1652 files and 41 matching lines, "
+                f"got {count} files and {lines} matches"
             )
-        print(f"Search checks passed. {lines} matching lines in {SNAPSHOT}.")
+        print(
+            f"Search checks passed. {count} files and {lines} matching lines in {SNAPSHOT}."
+        )
 
 
 if __name__ == "__main__":
