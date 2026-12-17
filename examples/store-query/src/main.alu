@@ -1,0 +1,75 @@
+use alloc::{Allocator, Buffer, OutOfMemory, Sequence, appendGrowing};
+use std::fs::*;
+use std::io::{ReadError, Stdin, Stdout, readToEnd, writeAll};
+use store_index::{Missing, emptyIndex, lookup, rebuild};
+use store_log::Stop;
+
+struct Store implements PathPolicy { const pattern: Bytes = b"store.log" }
+
+struct ValueRange { start: usize, size: usize }
+
+enum QueryError { Corrupt, InvalidRange, UnexpectedEof }
+
+type Failure = QueryError | Missing | ReadError | OutOfMemory | Overflow;
+
+fn locate<A>(file: &mut ReadFile<Store>, key: Bytes, alloc: &mut Allocator<A>)
+    -> Result<ValueRange, Failure> needs FsRead<Store>, Alloc<A>, Free<A>, Stall {
+    let mut snapshot: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move snapshot, alloc);
+    let mut chunk = [0u8; 4096];
+    loop {
+        let n = readInto(file, &mut chunk)?;
+        if n == 0 { break; }
+        discard checkedAdd(snapshot.len(), n)?;
+        appendGrowing(&mut snapshot, &chunk[0..n], alloc)?;
+    }
+
+    let data = snapshot.bytes();
+    let mut index = emptyIndex();
+    let entries = rebuild(data, &mut index, alloc)?;
+    defer Sequence.free(move entries, alloc);
+    if index.stop == Stop.Corrupt { return Err(QueryError.Corrupt); }
+    let entry = lookup(&index, entries.items(), data, key)?;
+    if entry.keyStart > entry.keyEnd || entry.keyEnd > entry.valueStart ||
+        entry.valueStart > entry.valueEnd || entry.valueEnd > index.end || index.end > data.len() {
+        return Err(QueryError.InvalidRange);
+    }
+    Ok(ValueRange { start: entry.valueStart, size: entry.valueEnd - entry.valueStart })
+}
+
+fn query<A>(
+    file: &mut ReadFile<Store>, buf: &mut [u8], keyLen: { n: usize | n <= buf.len() }, alloc: &mut Allocator<A>
+) -> Result<{ n: usize | n <= buf.len() }, Failure> needs FsRead<Store>, Alloc<A>, Free<A>, Stall {
+    let range = locate(file, &buf[0..keyLen], alloc)?;
+    let { start, size } = move range;
+    if size > buf.len() { return Err(QueryError.InvalidRange); }
+    let mut at = 0;
+    while at < size {
+        let offset = checkedAdd(start, at)?;
+        let n = readAt(file, offset, &mut buf[at..size])?;
+        if n == 0 { return Err(QueryError.UnexpectedEof); }
+        at += n;
+    }
+    Ok(size)
+}
+
+fn main<A>(root: &ReadDir<Store>, alloc: &mut Allocator<A>) -> Int
+    needs Stdin, Stdout, FsOpenRead<Store>, FsRead<Store>, FsClose<Store>, Alloc<A>, Free<A>, Stall {
+    let mut buf = [0u8; 65535];
+    let Ok(n) = readToEnd(&mut buf) else { return 2; };
+    let mut file = match root.openRead(Store.pattern) {
+        Ok(f) => move f,
+        Err(_) => -> ReadFile<Store> { return 2; },
+    };
+    let result = query(&mut file, &mut buf, n, alloc);
+    let Ok(_closed) = ReadFile.close(move file) else { return 2; };
+    match move result {
+        Ok(size) => {
+            let Ok(_written) = writeAll(&buf[0..size]) else { return 2; };
+            0
+        },
+        Err(Missing.Absent) => 1,
+        Err(QueryError.Corrupt) => 4,
+        Err(_) => 2,
+    }
+}
