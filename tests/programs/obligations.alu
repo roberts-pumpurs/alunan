@@ -36,3 +36,23 @@ fn parity(limit: usize) -> Bool {
     }
     odd
 }
+
+fn containsZero(data: Bytes) -> Bool {
+    let mut i = 0;
+    while i < data.len() {
+        if data[i] == 0u8 { return true; }
+        i += 1;
+    }
+    false
+}
+
+fn nested(rows: usize, columns: usize) -> usize {
+    let mut i = 0;
+    let mut j = 0;
+    while i < rows {
+        j = 0;
+        while j < columns { j += 1; }
+        i += 1;
+    }
+    j
+}

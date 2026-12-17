@@ -32,6 +32,17 @@ fn fuel(program: &Program, index: usize, seen: &mut Map<usize, Option<usize>>) -
     Some(total)
 }
 
+fn scalar(ty: Ty, word: &str) -> Option<(&'static str, &str)> {
+    Some(match ty {
+        Ty::Bool => ("bool", "2"),
+        Ty::U8 => ("u8", "256"),
+        Ty::U32 => ("u32", "2^32"),
+        Ty::U64 => ("u64", "2^64"),
+        Ty::Usize => ("usize", word),
+        _ => return None,
+    })
+}
+
 // Try a single loop with an increasing word. Its guard, progress and
 // return still have to reduce in Lean. Keep arbitrary values in every
 // other temporary so the induction cannot depend on the first iteration.
@@ -49,7 +60,27 @@ fn counted(
     let Exit::Branch { yes, no, .. } = head.exit else {
         return None;
     };
-    let step = &body.blocks[yes];
+    let first = &body.blocks[yes];
+    let mut search = String::new();
+    let step = if let Exit::Branch { yes, no, .. } = first.exit {
+        let hit = &body.blocks[yes];
+        if !matches!(hit.exit, Exit::Return(_))
+            || !first
+                .instructions
+                .iter()
+                .any(|i| matches!(i.op, Op::Index(..)))
+        {
+            return None;
+        }
+        search = format!(
+            include_str!("search.lean"),
+            test = first.instructions.len() + 1,
+            hit = hit.instructions.len() + 1
+        );
+        &body.blocks[no]
+    } else {
+        first
+    };
     let exit = &body.blocks[no];
     if step.exit != Exit::Jump(header) || !matches!(exit.exit, Exit::Return(_)) {
         return None;
@@ -58,25 +89,33 @@ fn counted(
         Op::Binary(Binary::Add, x, _) if inst.dest == x && body.locals[x].0 == Ty::Usize => Some(x),
         _ => None,
     })?;
-    // A second value updated across the back edge needs its own invariant.
-    let initialized = |x| {
-        export.root_slots.get(x).is_some_and(|&n| n < params.len())
-            || start.instructions.iter().any(|inst| inst.dest == x)
-    };
-    if step
-        .instructions
-        .iter()
-        .chain(&head.instructions)
-        .any(|inst| inst.dest != counter && initialized(inst.dest))
+    // A value initialized before the loop and reassigned in it must
+    // remain in range at every entry, including the first one.
+    let mut carried = Map::new();
+    for inst in [head, first, step]
+        .into_iter()
+        .flat_map(|b| &b.instructions)
     {
-        return None;
+        let x = inst.dest;
+        let slot = *export.root_slots.get(x)?;
+        if x != counter && (slot < params.len() || start.instructions.iter().any(|i| i.dest == x)) {
+            carried.insert(slot, body.locals[x].0);
+        }
     }
+    let mut invariant = String::new();
+    let mut intro = String::new();
+    let word = format!("2^{bits}");
     let index = *export.root_slots.get(counter)?;
     let mut other = Vec::new();
     let mut slots = Vec::new();
     for slot in 0..export.root_slots.iter().count() {
         slots.push(if slot == index {
             "some (.scalar .usize i)".to_owned()
+        } else if let Some(&ty) = carried.get(&slot) {
+            let (tag, limit) = scalar(ty, &word)?;
+            write!(invariant, "∀ k{slot} : Nat, k{slot} < {limit} → ").unwrap();
+            write!(intro, " k{slot} valid{slot}").unwrap();
+            format!("some (.scalar .{tag} k{slot})")
         } else if let Some(value) = params.get(slot) {
             format!("some ({value})")
         } else {
@@ -89,6 +128,9 @@ fn counted(
         bits = bits,
         slots = slots.join(", "),
         other = other.join(" "),
+        invariant = invariant,
+        search = search,
+        intro = intro,
         args = params.join(", "),
         start = start.instructions.len() + 1,
         head = head.instructions.len() + 1,
@@ -114,11 +156,6 @@ fn generate(
     let bits = crate::adr_0069_compilation_targets::current().bits;
     for (i, (_, ty)) in sig.params.iter().enumerate() {
         let (tag, limit) = match ty {
-            Ty::Bool => ("bool", "2"),
-            Ty::U8 => ("u8", "256"),
-            Ty::U32 => ("u32", "2^32"),
-            Ty::U64 => ("u64", "2^64"),
-            Ty::Usize => ("usize", "2^p.bits"),
             Ty::Unit => {
                 args.push(".scalar .unit 0".into());
                 continue;
@@ -135,12 +172,9 @@ fn generate(
                 lists.push(i);
                 continue;
             }
-            _ => {
-                return Err(format!(
-                    "automatic totality does not support parameter {}",
-                    i + 1
-                ));
-            }
+            _ => scalar(*ty, "2^p.bits").ok_or_else(|| {
+                format!("automatic totality does not support parameter {}", i + 1)
+            })?,
         };
         write!(params, "∀ (x{i} : Nat), x{i} < {limit} → ").unwrap();
         write!(intro, " x{i} h{i}").unwrap();

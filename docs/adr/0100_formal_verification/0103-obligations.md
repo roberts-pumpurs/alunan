@@ -9,7 +9,8 @@ named proofs for transitive axiom dependencies. The
 The transition lemmas still require manual proofs.
 [Automatic totality](../0180-automatic-totality.md) covers closed
 acyclic functions with scalar and byte inputs and [counting
-loops](../0184-counted-loops.md) with one changing word.
+loops](../0184-counted-loops.md) with scalar state and an optional
+early exit on a byte comparison.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

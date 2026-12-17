@@ -1,3 +1,5 @@
+attribute [local cbv_opaque] byteAt?
+
 @[local cbv_opaque] def finishes (s : State) : Prop :=
   ∃ v, Steps program s (.returned v []) ∧ v.valid program.bits program.root.result
 

@@ -1,9 +1,10 @@
 """Prove ordinary functions, then break subtraction safety and loop progress."""
+
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ALUNAN = ROOT / "target/debug/alunan"
@@ -13,7 +14,9 @@ SOURCE = ROOT / "tests/programs/obligations.alu"
 def prove(item, *options, status=0):
     result = subprocess.run(
         [ALUNAN, "prove-lean", "--item", item, *options, SOURCE],
-        capture_output=True, text=True,
+        capture_output=True,
+        check=False,
+        text=True,
     )
     assert result.returncode == status, result.stderr
     if status == 0:
@@ -24,7 +27,11 @@ def prove(item, *options, status=0):
 
 def lean(*args, status=0):
     result = subprocess.run(
-        ["lean", *args], cwd=work, capture_output=True, text=True,
+        ["lean", *args],
+        cwd=work,
+        capture_output=True,
+        check=False,
+        text=True,
         env={**os.environ, "LEAN_PATH": str(work)},
     )
     assert result.returncode == status, result.stdout + result.stderr
@@ -35,7 +42,8 @@ with tempfile.TemporaryDirectory() as directory:
     work = Path(directory)
     source = prove("distance").stdout
     graph = subprocess.check_output(
-        [ALUNAN, "dump-lean", "--item", "distance", SOURCE], text=True,
+        [ALUNAN, "dump-lean", "--item", "distance", SOURCE],
+        text=True,
     )
     shutil.copyfile(ROOT / "verification/Alunan.lean", work / "Alunan.lean")
     lean("-o", "Alunan.olean", "Alunan.lean")
@@ -44,11 +52,14 @@ with tempfile.TemporaryDirectory() as directory:
     lean("-o", "Subject.olean", "Subject.lean")
     failure = lean("Obligations.lean", status=1)
     assert "unsolved goals" in failure and "x0" in failure and "x1" in failure, failure
-    print("Lean rejected subtraction on the wrong branch and showed the input hypotheses")
+    print(
+        "Lean rejected subtraction on the wrong branch and showed the input hypotheses"
+    )
 
     loop = prove("count").stdout
     graph = subprocess.check_output(
-        [ALUNAN, "dump-lean", "--item", "count", SOURCE], text=True,
+        [ALUNAN, "dump-lean", "--item", "count", SOURCE],
+        text=True,
     )
     assert graph.count(".constant 1") == 1
     (work / "Subject.lean").write_text(graph.replace(".constant 1", ".constant 0"))
@@ -58,11 +69,34 @@ with tempfile.TemporaryDirectory() as directory:
     assert "i + 1" in failure and "i.add 0" in failure, failure
     print("Lean rejected the back edge that leaves the counter unchanged")
 
+    search = prove("containsZero").stdout
+    graph = subprocess.check_output(
+        [ALUNAN, "dump-lean", "--item", "containsZero", SOURCE],
+        text=True,
+    )
+    # The word holding the length has the same type as the byte index.
+    assert graph.count(".index 0 6") == 1
+    (work / "Subject.lean").write_text(graph.replace(".index 0 6", ".index 0 4"))
+    (work / "Obligations.lean").write_text(search)
+    lean("-o", "Subject.olean", "Subject.lean")
+    failure = lean("Obligations.lean", status=1)
+    assert "omega" in failure and "x0" in failure, failure
+    print("Lean rejected the read at the end of the slice")
+
 prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
-loop = prove("parity", status=2)
-for expected in ["open obligation for parity", "obligations.alu", "-- exit", "unsolved goals", "∃ fuel"]:
+prove("parity")
+loop = prove("nested", status=2)
+for expected in [
+    "open obligation for nested",
+    "obligations.alu",
+    "-- exit",
+    "unsolved goals",
+    "∃ fuel",
+]:
     assert expected in loop.stderr, loop.stderr
 assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
-print("Proved both counters, two calls and a guarded byte read. Parity needs an invariant.")
+print(
+    "Proved both counters, two calls and a guarded byte read. Proved parity and byte search. Nested loops leave a fuel goal."
+)

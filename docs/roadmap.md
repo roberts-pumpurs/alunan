@@ -21,8 +21,9 @@ the remaining P2 extensions.
 2. **Partial.** [Automatic totality](adr/0180-automatic-totality.md)
    handles acyclic graphs and [counting loops](adr/0184-counted-loops.md).
    Run `python3 -Bu tests/obligations.py` for changed guards, byte reads,
-   helper calls and a missing increment. Next, preserve the Boolean
-   carried around the `parity` loop alongside the counter.
+   helper calls, a missing increment and a read at the end of a slice.
+   The compiler proves scalar bounds in `parity` and an early return in
+   `containsZero`. Nested loops still require an author proof.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
