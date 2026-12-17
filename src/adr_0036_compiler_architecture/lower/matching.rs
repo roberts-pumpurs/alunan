@@ -158,6 +158,14 @@ impl Builder<'_> {
                 span: input.span.clone(),
             });
             id
+        } else if let Kind::Name(name) = &input.kind
+            && let Some((id, _)) = self.names.get(name)
+            && self.body.success_enums.contains(id)
+        {
+            self.expr(&Expr {
+                kind: Kind::Move(name.clone()),
+                span: input.span.clone(),
+            })?
         } else {
             self.expr(input)?
         };
@@ -589,6 +597,9 @@ impl Builder<'_> {
                         Op::UnwrapError(value, 0)
                     };
                     self.borrowed_payload(r, exclusive, projection, &arm.span)
+                }
+                Test::Result(Case::Ok(_), Some(ResultShape::Payload(member))) => {
+                    self.emit(error_type(member), Op::Payload(value), &arm.span)
                 }
                 Test::Result(Case::Ok(_), success) => {
                     self.emit(success.unwrap().ty(), Op::Payload(value), &arm.span)

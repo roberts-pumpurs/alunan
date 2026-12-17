@@ -163,6 +163,7 @@ pub fn lower(
             limit_sites: Default::default(),
             directory_sites: Default::default(),
             slice_parents: Default::default(),
+            success_enums: Default::default(),
             event_loops: Default::default(),
             borrowed_buffers: Default::default(),
             installations: Vec::new(),
@@ -332,6 +333,15 @@ impl Builder<'_> {
     }
 
     fn assign(&mut self, dest: LocalId, op: Op, span: &Span) {
+        if matches!(self.ty(dest), Ty::Error(_))
+            && match op {
+                Op::Payload(_) => true,
+                Op::Take(src) | Op::Copy(src) => self.body.success_enums.contains(&src),
+                _ => false,
+            }
+        {
+            self.body.success_enums.insert(dest);
+        }
         if let Op::Copy(src) = op
             && matches!(
                 self.ty(dest),
@@ -1580,7 +1590,7 @@ impl Builder<'_> {
             Kind::Name(name) | Kind::FieldLocal(name) => {
                 let (id, mutable) = self.lookup(name, span)?;
                 let ty = self.ty(id);
-                if let Err(mut error) = crate::moves::check_copy(ty, name, span) {
+                if let Err(mut error) = crate::moves::check_copy(&self.body, id, name, span) {
                     if matches!(expr.kind, Kind::FieldLocal(_))
                         && (ty.owns_resource() || matches!(ty, Ty::Record(_) | Ty::Union(_)))
                     {
@@ -2001,6 +2011,9 @@ impl Builder<'_> {
                     )?
                 };
                 let dest = self.local(ty);
+                if matches!(ty, Ty::Error(_)) {
+                    self.body.success_enums.insert(dest);
+                }
                 let success = self.new_block(span);
                 let failure = self.new_block(question);
                 self.exit(
@@ -2905,6 +2918,13 @@ impl Builder<'_> {
                     format!("{name} expects one argument"),
                 ));
             };
+            if let Some(ty @ Ty::Result(shape @ ResultShape::Payload(_), _)) = expected {
+                let value = match arg.kind {
+                    Kind::Member(..) | Kind::Method(..) => self.error_field(arg, shape.ty())?,
+                    _ => self.expect(arg, shape.ty())?,
+                };
+                return Ok((ty, Op::Ok(value)));
+            }
             let expected_value = match expected {
                 Some(Ty::Result(success, _)) => Some(success.ty()),
                 _ => None,
@@ -2937,6 +2957,7 @@ impl Builder<'_> {
                 }
                 ResultShape::U8 => Errors::BOUNDS,
                 ResultShape::Text => Errors::UTF8,
+                ResultShape::Payload(_) => unreachable!("a payload enum needs a declared Result"),
                 ResultShape::RustOwner(_) => {
                     unreachable!("only a Rust call constructs an opaque owner")
                 }

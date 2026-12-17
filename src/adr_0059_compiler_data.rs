@@ -154,6 +154,7 @@ pub enum RecoveryValue {
 pub enum ResultShape {
     RustOwner(crate::adr_0092_binding_generation::OwnerId),
     Enum(crate::aliases::EnumId),
+    Payload(Errors),
     File(FileScope),
     Recovery(crate::adr_0035_library_policies::Record, RecoveryValue),
     Text,
@@ -232,6 +233,7 @@ impl ResultShape {
             Self::OptionalByte => Ty::Optional(OptionItem::U8),
             Self::Nested(s, e) => Ty::Result(s.shape(), e),
             Self::Enum(id) => Ty::Enum(id),
+            Self::Payload(member) => Ty::Error(member),
             Self::Union(set) => Ty::Union(set),
             Self::Scalar(s) => s.ty(),
         }
@@ -915,6 +917,8 @@ pub struct Body {
     pub limit_sites: la_arena::ArenaMap<LocalId, limits::Site>,
     // Each exclusive byte view keeps its immediate parent for reborrows.
     pub slice_parents: la_arena::ArenaMap<LocalId, LocalId>,
+    // Both sides use Ty::Error. Only an owned Ok binding permits bare match.
+    pub success_enums: std::collections::BTreeSet<LocalId>,
     // An event loop with a live owner needs a feasible path to cleanup.
     pub event_loops: la_arena::ArenaMap<BlockId, crate::adr_0046_never::EventLoop>,
     // A borrowed Ok(buffer) points into its Result for the entire arm.

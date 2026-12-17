@@ -30,6 +30,7 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
             "cannot copy an append handle, pass it by mutable borrow"
         }
         Ty::Buffer(_) | Ty::Allocator(_) => "cannot copy a buffer or allocator",
+        Ty::Error(_) if body.success_enums.contains(&id) => "cannot copy a payload enum, use move",
         Ty::Error(_) | Ty::BorrowedError(_) => "cannot copy an error, inspect it by reference",
         Ty::ByteArray => "cannot copy an exclusive reference to an array",
         _ => "copy requires a fixed byte array in this subset",
@@ -37,17 +38,22 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
     Err(Error::new(span.clone(), message))
 }
 
-pub fn check_copy(ty: Ty, name: &str, span: &Span) -> Result<()> {
-    let message = match ty {
+pub fn check_copy(body: &Body, id: LocalId, name: &str, span: &Span) -> Result<()> {
+    let message = match body.locals[id].0 {
         Ty::Receiver(..) | Ty::SelfRef(..) | Ty::Fields(..) => {
             "use the receiver through its declared methods"
         }
         Ty::Record(_) => "use move to transfer a struct or copy to duplicate a Copy value",
         Ty::Error(_) => {
+            let kind = if body.success_enums.contains(&id) {
+                "enum"
+            } else {
+                "error"
+            };
             return Err(Error::new(
                 span.clone(),
                 format!(
-                    "transfer the error with `move {name}` or inspect the error with `match &{name}`"
+                    "transfer the {kind} with `move {name}` or inspect the {kind} with `match &{name}`"
                 ),
             ));
         }
@@ -166,6 +172,7 @@ impl Conflict {
             Ty::OwnedFile(_) => "use of a closed or moved file",
             Ty::Record(_) => "use of a moved struct",
             Ty::Union(_) => "use of a moved union",
+            Ty::Error(_) if body.success_enums.contains(&self.local) => "use of a moved enum",
             Ty::Error(_) => "use of a moved error",
             Ty::Optional(_) => "use of a moved Option",
             _ => "use of a moved result",

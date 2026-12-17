@@ -358,6 +358,153 @@ mod tests {
     use crate::compiler::compile;
     use std::io;
 
+    const LAUNCH: &str = r#"
+enum Launch { Start(usize), Wait, Done }
+enum GraphError { Cycle }
+
+fn claim(ready: Bool) -> Result<Launch, GraphError> {
+    if ready { return Ok(Launch.Start(42)); }
+    Ok(Launch.Wait)
+}
+
+fn main() -> Int {
+    let Ok(next) = claim(true) else { return 1; };
+    match next {
+        Launch.Start(index) => { if index == 42 { return 0; } 2 },
+        Launch.Wait => 3,
+        Launch.Done => 4,
+    }
+}
+"#;
+
+    #[test]
+    fn result_payload_enum_survives_let_else_match_and_propagation() {
+        compile(LAUNCH).unwrap();
+        compile(&format!(
+            "{LAUNCH}
+            type Claim = Result<Launch, GraphError>;
+            fn forward() -> Claim {{
+                let next = claim(true)?;
+                Ok(move next)
+            }}
+            fn poll() -> Int {{
+                match claim(false) {{
+                    Ok(next) => match next {{
+                        Launch.Start(_) => 1, Launch.Wait => 2, Launch.Done => 3,
+                    }},
+                    Err(GraphError.Cycle) => 4,
+                }}
+            }}"
+        ))
+        .unwrap();
+    }
+
+    #[test]
+    fn result_payload_enum_checks_every_variant_and_match_arm() {
+        for (original, replacement, reason) in [
+            (
+                "Launch.Start(42)",
+                "Launch.Unknown(42)",
+                "unknown variant Launch.Unknown",
+            ),
+            ("Launch.Start(42)", "Launch.Start", "requires a payload"),
+            ("Launch.Wait)", "Launch.Wait(0))", "does not take a payload"),
+            ("Launch.Start(42)", "Launch.Start(true)", "expected usize"),
+            (
+                "Launch.Start(42)",
+                "Other.Start(42)",
+                "expected Launch, found Other",
+            ),
+            ("Launch.Done => 4,", "", "missing match arm for Launch.Done"),
+            ("Launch.Start(index)", "Launch.Start", "bind the payload"),
+        ] {
+            let src = format!(
+                "enum Other {{ Start(usize) }} {}",
+                LAUNCH.replace(original, replacement)
+            );
+            let error = compile(&src).err().expect("invalid Launch accepted");
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn result_payload_enum_only_accepts_single_scalar_fields() {
+        for field in ["GraphError", "usize, GraphError", "usize | Bool"] {
+            for declaration in [
+                "type Claim = Result<Launch, GraphError>;",
+                "fn claim() -> Result<Launch, GraphError> { Ok(Launch.Wait) }",
+            ] {
+                let src = format!(
+                    "enum GraphError {{ Cycle }}
+                    enum Launch {{ Wait, Start(usize), Invalid({field}) }}
+                    {declaration}"
+                );
+                let error = compile(&src)
+                    .err()
+                    .expect("invalid success payload accepted");
+                assert!(error.message.contains("one scalar"), "{error:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn result_payload_enum_is_move_only() {
+        for (use_next, reason) in [
+            ("let again = next;", "transfer the enum with `move next`"),
+            ("let again = copy next;", "cannot copy"),
+            ("let again = move next;", "moved enum"),
+            (
+                "discard match next { Launch.Start(_) => 1, Launch.Wait => 2, Launch.Done => 3 };",
+                "moved",
+            ),
+        ] {
+            let src = LAUNCH.replace("match next", &format!("{use_next} match next"));
+            let error = compile(&src).err().expect("reused a moved enum");
+            assert!(error.message.contains(reason), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn result_payload_enum_propagation_still_checks_the_success_path() {
+        let src = r#"
+            enum Launch { Start(usize), Wait }
+            enum GraphError { Cycle }
+            fn read(bytes: Bytes) -> Result<u8, GraphError> {
+                let result: Result<Launch, GraphError> = Ok(Launch.Start(0));
+                let next = (move result)?;
+                match next {
+                    Launch.Start(i) => Ok(bytes[i]),
+                    Launch.Wait => Err(GraphError.Cycle),
+                }
+            }"#;
+        let error = compile(src).err().expect("unchecked byte access");
+        assert!(error.message.contains("byte index"), "{error:?}");
+    }
+
+    #[test]
+    fn result_payload_enum_preserves_borrows_and_error_moves() {
+        let source = r#"
+            enum Launch { Start(usize), Wait }
+            fn poll(r: Result<Launch, Launch>) -> Int {
+                match &r {
+                    Ok(next) => match &next { Launch.Start(_) => 1, Launch.Wait => 2 },
+                    Err(reason) => match &reason { Launch.Start(_) => 3, Launch.Wait => 4 },
+                }
+            }"#;
+        compile(source).unwrap();
+        let borrowed = source.replace("match &next", "match move next");
+        let error = compile(&borrowed).err().expect("moved a borrowed enum");
+        assert!(error.message.contains("borrowed"), "{error:?}");
+        let implicit = source
+            .replace("match &r {", "match move r {")
+            .replace("match &reason", "match reason");
+        let error = compile(&implicit).err().expect("implicitly moved an error");
+        assert!(error.message.contains("move reason"), "{error:?}");
+    }
+
     #[test]
     fn error_positions_require_the_declared_enum_even_with_identical_variants() {
         let source = include_str!("../tests/programs/enum-cause.alu");

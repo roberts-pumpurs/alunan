@@ -287,6 +287,8 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
         Op::BoundCall(_, _, Some(n)) | Op::BoundLiteral(n) | Op::Constant(n) => {
             Int::from_u64(*n as u64)
         }
+        // The enum uses the error representation, but the outer Result succeeded.
+        Op::Ok(x) if matches!(body.locals[*x].0, Ty::Error(_)) => Int::from_i64(0),
         Op::Convert(Conversion::WidenU32 | Conversion::WidenU64 | Conversion::WidenUsize, x)
         | Op::SnapshotLimit(x)
         | Op::Take(x)
