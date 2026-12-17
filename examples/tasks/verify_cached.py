@@ -1,5 +1,6 @@
 """Run python3 -B verify_cached.py /absolute/path/to/alunan."""
 
+import hashlib
 import os
 import shutil
 import signal
@@ -92,19 +93,42 @@ def verify(binary, root):
     run("malformed manifest", [], MANIFEST + b'[tasks.bad]\nargs = [\n', 1)
     invalid = b'[tasks.bad]\ntool = "copy"\nenv = ["X=one", "X=two"]\n'
     run("late invalid request", [], MANIFEST + invalid, 1)
+    invalid = MANIFEST.replace(b'outputs = ["docs.txt"]', b'outputs = ["../docs.txt"]')
+    run("late invalid path", [], invalid, 1)
 
     run("cold build", ["generate", "bundle", "docs"])
     run("unchanged build", [])
+    run("comment only", [], b"# no changes to commands\n" + MANIFEST)
+
+    generated = project / "generated"
+    generated.unlink()
+    generated.symlink_to("notes")
+    run("link in declared output", [], status=2)
+    generated.unlink()
+    run("repair missing output", ["generate"])
+
+    record = root / "cache" / hashlib.sha256(b"generate").hexdigest()
+    record.rename(root / "success")
+    record.symlink_to(root / "success")
+    run("cache lookup error", [], status=2)
+    record.unlink()
+    record.mkdir()
+    generated.unlink()
+    run("cache invalidation error", [], status=2)
+    record.rmdir()
+    run("repair cache", ["generate"])
 
     source = project / "source"
     original = source.read_bytes()
     denied = grants.copy()
     del denied["ALUNAN_ARGV_generate"]
     for change, order, status, env in [
-        ("fail", ["generate"], 37, grants),
+        ("fail", ["generate", "docs"], 37, grants),
         ("denied", [], 2, denied),
         ("wait", ["generate"], 130, grants),
     ]:
+        if change == "fail":
+            (project / "notes").write_text("new notes\n")
         source.write_text(change + "\n")
         run(change, order, status=status, env=env, interrupt=change == "wait")
         if change == "fail":
@@ -117,7 +141,6 @@ def verify(binary, root):
     run("missing output after success", ["generate"], missing, 2)
     run("revert after missing output", ["generate"])
 
-    generated = project / "generated"
     generated.unlink()
     run("removed output", ["generate"])
     generated.write_text("altered\n")
