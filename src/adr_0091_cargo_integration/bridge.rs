@@ -25,8 +25,9 @@ pub struct Archive {
 }
 
 pub struct Bridge {
-    _workspace: Workspace,
+    workspace: Workspace,
     pub archive: Archive,
+    pub native_entropy: bool,
     pub report: String,
 }
 
@@ -85,7 +86,7 @@ impl Bridge {
             metadata,
             target: target.name,
         };
-        let (archive, report) = build.generate(selection, bindings).map_err(|e| {
+        let (archive, mut report) = build.generate(selection, bindings).map_err(|e| {
             let sites = bindings
                 .calls
                 .iter()
@@ -101,11 +102,57 @@ impl Bridge {
                 .join("\n");
             format!("{sites}\n{e}")
         })?;
-        Ok(Self {
-            _workspace: workspace,
+        let entropy = g.nodes[&root.package].rust.native_entropy.as_deref();
+        if let Some(alias) = entropy {
+            let [dep] = bindings.dependencies.as_slice() else {
+                return Err("rust.native-entropy requires a single Rust dependency".into());
+            };
+            if dep.owner != super::relative(&g.root, &root.package)
+                || dep.alias != alias
+                || build.libraries.roots.len() != 1
+                || !archive.native_std
+            {
+                return Err(format!(
+                    "rust.native-entropy = {alias:?} requires a direct Rust std crate with no Cargo dependencies in the root package"
+                ));
+            }
+            let imports = if target.backend == Backend::Darwin {
+                "CCRandomGenerateBytes"
+            } else {
+                "getrandom and poll"
+            };
+            writeln!(
+                report,
+                "Rust native entropy for rust::{alias} via rust.native-entropy = {alias:?} permits {imports}"
+            )
+            .unwrap();
+        }
+        let bridge = Self {
+            workspace,
             archive,
+            native_entropy: entropy.is_some(),
             report,
-        })
+        };
+        if bridge.archive.native_std {
+            bridge
+                .check_imports(bindings)
+                .map_err(|e| format!("target {}: Rust std bridge: {e}", target.name))?;
+        }
+        Ok(bridge)
+    }
+
+    fn check_imports(&self, bindings: &Bindings) -> Result<(), String> {
+        // Force every imported Rust entry into a link without Alunan host
+        // adapters. Their own getrandom and poll imports could mask Rust's.
+        let mut c = String::from("int main(void) { void (*volatile entry)(void);\n");
+        for call in &bindings.calls {
+            let symbol = &call.native.as_ref().unwrap().symbol;
+            writeln!(c, "extern void {symbol}(void); entry = {symbol};").unwrap();
+        }
+        c.push_str("return 0; }");
+        let exe = self.workspace.path().join("imports");
+        crate::adr_0040_compiler_distribution::build(&c, &exe, false, Some(&self.archive))?;
+        crate::host::linked::verify(None, &exe, targets::current(), Some(self))
     }
 }
 

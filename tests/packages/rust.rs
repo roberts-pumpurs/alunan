@@ -1723,6 +1723,98 @@ fn rust_std_needs_the_target_runtime_and_root_authority_even_under_lock() {
 }
 
 #[test]
+fn rust_hashmap_rechecks_native_entropy_without_changing_the_lock_or_output() {
+    let tmp = rust_std_command("rust-hashmap", "counts");
+    let dir = tmp.path();
+    let lock = fs::read(dir.join("alunan.lock")).unwrap();
+    let app = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let grant = r#"native-entropy = "counts""#;
+    let host = report(dir, &["--locked"]);
+    assert!(
+        host.contains("Rust native entropy for rust::counts"),
+        "{host}"
+    );
+    ok(dir, &["run", "--locked"]);
+    ok(dir, &["build", "--locked", "-o", "peak"]);
+    let exe = fs::read(dir.join("peak")).unwrap();
+    write(dir, "alunan.toml", &app.replace(grant, ""));
+    for action in [
+        &["check", "--locked"][..],
+        &["build", "--locked", "-o", "peak"],
+        &["run", "--locked"],
+    ] {
+        err(dir, action, "Rust std needs rust.native-entropy");
+    }
+    assert_eq!(fs::read(dir.join("peak")).unwrap(), exe);
+    write(
+        dir,
+        "alunan.toml",
+        &app.replace(grant, r#"native-entropy = "other""#),
+    );
+    err(
+        dir,
+        &["check", "--locked"],
+        "requires a direct Rust std crate",
+    );
+    write(dir, "alunan.toml", &app.replace("native-std = true", ""));
+    err(dir, &["check", "--locked"], "rust.native-std = true");
+    assert_eq!(fs::read(dir.join("alunan.lock")).unwrap(), lock);
+}
+
+#[test]
+fn rust_native_entropy_cannot_cover_core_unlisted_imports_or_a_second_crate() {
+    let tmp = rust_std_command("rust-hashmap", "counts");
+    let dir = tmp.path();
+    let source = fs::read_to_string(dir.join("counts/src/lib.rs")).unwrap();
+    write(
+        dir,
+        "counts/src/lib.rs",
+        "#![no_std]\npub fn peak_frequency(_: &[u8]) -> u32 { 0 }",
+    );
+    err(
+        dir,
+        &["check", "--locked"],
+        "requires a direct Rust std crate",
+    );
+
+    write(
+        dir,
+        "counts/src/lib.rs",
+        &source.replace(
+            "let mut counts",
+            r#"
+        extern "C" { fn putchar(ch: i32) -> i32; }
+        unsafe { putchar(65); }
+        let mut counts"#,
+        ),
+    );
+    err(
+        dir,
+        &["build", "--locked"],
+        "unexpected native import putchar",
+    );
+
+    write(dir, "counts/src/lib.rs", &source);
+    write(dir, "other/Cargo.toml", &manifest("other"));
+    write(dir, "other/src/lib.rs", "#![no_std]");
+    let app = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    write(
+        dir,
+        "alunan.toml",
+        &format!("{app}\nother = {{ path = 'other' }}\n"),
+    );
+    err(dir, &["check"], "requires a single Rust dependency");
+    write(dir, "alunan.toml", &app);
+    let cargo = fs::read_to_string(dir.join("counts/Cargo.toml")).unwrap();
+    write(
+        dir,
+        "counts/Cargo.toml",
+        &format!("{cargo}\n[dependencies]\nother = {{ path = '../other' }}\n"),
+    );
+    err(dir, &["check"], "with no Cargo dependencies");
+}
+
+#[test]
 fn rust_std_registry_lock_rejects_a_changed_checksum_or_runtime_request() {
     let tmp = rust_std_command("rust-json", "logs");
     let dir = tmp.path();

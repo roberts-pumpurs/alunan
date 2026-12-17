@@ -11,8 +11,11 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/rust-json"
 cp -R examples/rust-json/alunan.toml examples/rust-json/alunan.lock \
     examples/rust-json/src examples/rust-json/logs "$work/rust-json"
+mkdir "$work/rust-hashmap"
+cp -R examples/rust-hashmap/alunan.toml examples/rust-hashmap/alunan.lock \
+    examples/rust-hashmap/src examples/rust-hashmap/counts "$work/rust-hashmap"
 export CARGO_NET_OFFLINE=true
-for example in examples/rust-std "$work/rust-json"; do
+for example in examples/rust-std "$work/rust-json" "$work/rust-hashmap"; do
     (cd "$example" && "$alu" run --locked)
     for cpu in aarch64 x86_64; do
         case "$cpu" in
@@ -25,3 +28,51 @@ for example in examples/rust-std "$work/rust-json"; do
     done
 done
 cmp examples/rust-json/alunan.lock "$work/rust-json/alunan.lock"
+
+original="$PWD/examples/rust-hashmap/alunan.lock"
+cd "$work/rust-hashmap"
+# On Linux the host adapters already import both getrandom and poll.
+# The same command still needs a separate grant for the Rust bridge.
+cat > src/main.alu <<'EOF'
+use std::io::Stdout;
+use std::random::Entropy;
+use foreign rust::counts::peak_frequency;
+
+fn main() -> Int needs Foreign<rust::counts>, Abort, Stall, Entropy, Stdout, Suspend {
+    let mut buffer = [0u8; 1];
+    discard Entropy.fill(&mut buffer);
+    discard Stdout.writeWhenReady(b"ok");
+    if peak_frequency(b"a a") == 2u32 { 0 } else { 1 }
+}
+EOF
+"$alu" build --target aarch64-unknown-linux-gnu --locked -o "$work/mixed"
+mv alunan.toml granted.toml
+sed '/^native-entropy = /d' granted.toml > alunan.toml
+for target in aarch64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+    case "$target" in
+        *darwin)
+            [ "$(uname -s)" = Darwin ] || continue
+            symbol=CCRandomGenerateBytes ;;
+        *linux*) symbol=getrandom ;;
+    esac
+    if "$alu" build --target "$target" --locked -o "$work/denied" 2>error; then
+        echo "accepted Rust entropy without a grant on $target" >&2
+        exit 1
+    fi
+    grep -F "unexpected native import $symbol: Rust std needs rust.native-entropy" error
+done
+
+# A grant for entropy does not admit a standalone poll import.
+mv granted.toml alunan.toml
+cat > counts/src/lib.rs <<'EOF'
+pub fn peak_frequency(_: &[u8]) -> u32 {
+    extern "C" { fn poll(fds: *mut std::ffi::c_void, count: usize, timeout: i32) -> i32; }
+    unsafe { poll(std::ptr::null_mut(), 0, 0) as u32 }
+}
+EOF
+if "$alu" build --target x86_64-unknown-linux-gnu --locked -o "$work/denied" 2>error; then
+    echo "accepted poll without getrandom in the Rust bridge" >&2
+    exit 1
+fi
+grep -F "unexpected native import poll" error
+cmp "$original" alunan.lock

@@ -7,11 +7,12 @@ use object::{Architecture, BinaryFormat, NameOrOrdinal, Object, ObjectKind};
 use std::{collections::BTreeSet, path::Path};
 
 pub fn verify(
-    program: &Program,
+    program: Option<&Program>,
     path: &Path,
     target: Target,
-    native_std: bool,
+    bridge: Option<&crate::adr_0091_cargo_integration::Bridge>,
 ) -> Result<(), String> {
+    let native_std = bridge.filter(|b| b.archive.native_std);
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let image = object::File::parse(&*bytes).map_err(|e| e.to_string())?;
     let (format, arch, libraries): (_, _, &[&str]) = match target.backend {
@@ -45,13 +46,13 @@ pub fn verify(
     for library in image.import_libraries().map_err(|e| e.to_string())? {
         let library = library.map_err(|e| e.to_string())?;
         let name = std::str::from_utf8(library.name()).map_err(|e| e.to_string())?;
-        let backtrace = native_std && format == BinaryFormat::Elf && name == "libdl.so.2";
+        let backtrace = native_std.is_some() && format == BinaryFormat::Elf && name == "libdl.so.2";
         if !libraries.contains(&name) && !backtrace {
             return Err(format!("unexpected native library {name}"));
         }
     }
     let mut allowed = imports(program, target.backend)?;
-    if native_std {
+    if native_std.is_some() {
         // The pinned Rust panic handler formats diagnostics and can read debug
         // images even under panic=abort. These are process-wide imports.
         allowed.extend([
@@ -128,6 +129,7 @@ pub fn verify(
             ]);
         }
     }
+    let mut actual = BTreeSet::new();
     for import in image.imports().map_err(|e| e.to_string())? {
         let import = import.map_err(|e| e.to_string())?;
         let NameOrOrdinal::Name(bytes) = import.name() else {
@@ -139,14 +141,34 @@ pub fn verify(
                 .strip_prefix('_')
                 .ok_or_else(|| format!("unexpected native import {name}"))?;
         }
-        if !allowed.contains(name) {
-            return Err(format!("unexpected native import {name}"));
+        actual.insert(name);
+    }
+    if let Some(bridge) = native_std {
+        let entropy = if format == BinaryFormat::MachO {
+            "CCRandomGenerateBytes"
+        } else {
+            "getrandom"
+        };
+        if actual.contains(entropy) {
+            if bridge.native_entropy {
+                allowed.insert(entropy);
+                if format == BinaryFormat::Elf {
+                    allowed.insert("poll");
+                }
+            } else if !allowed.contains(entropy) {
+                return Err(format!(
+                    "unexpected native import {entropy}: Rust std needs rust.native-entropy in the root package naming the sole Rust dependency"
+                ));
+            }
         }
+    }
+    if let Some(name) = actual.difference(&allowed).next() {
+        return Err(format!("unexpected native import {name}"));
     }
     Ok(())
 }
 
-fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>, String> {
+fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'static str>, String> {
     let darwin = backend == Backend::Darwin;
     // The compiler can lower ordinary copies, comparisons and failure
     // paths to these calls even in a core-only command.
@@ -175,6 +197,10 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
     } else {
         names.extend(["__libc_start_main", "__errno_location", "__tls_get_addr"]);
     }
+    let Some(program) = program else {
+        names.extend(["posix_memalign", "free"]);
+        return Ok(names);
+    };
     if let Some(crate::adr_0091_cargo_integration::Allocator::System) =
         program.aliases.visibility.rust.allocator
     {
