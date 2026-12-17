@@ -1,43 +1,8 @@
 use core::bytes::equal;
-use std::io::{InputFailure, Stdin, readToEnd};
-use task_config::{ConfigError, Span};
-use task_graph::{GraphError, LaunchKind, Outcome, Problem, claim, finish};
-use tasks::{Capacity, prepare, reference, taskAt};
-
-pub enum PlanFailure { Incomplete, Completion, Output }
-
-fn taskName(data: Bytes, task: usize) -> Result<Span, ConfigError> {
-    let current = taskAt(data, task)?;
-    let { name, ..rest } = move current;
-    Ok(move name)
-}
-
-pub fn plan<E: NoRaise>(emit: fn(usize, Bytes) -> Bool needs E)
-    -> Result<usize, InputFailure | ConfigError | GraphError | Capacity | PlanFailure>
-    needs Stdin, Stall, E {
-    let mut buffer = [0u8; 16384];
-    let n = readToEnd(&mut buffer)?;
-    let data = &buffer[0..n];
-    let mut state = [0u8; 256];
-    let count = prepare(data, &mut state)?;
-    if count > state.len() { return Err(Capacity.TooManyTasks); }
-
-    let mut index = 0;
-    while index < count {
-        let launch = claim(data, &mut state[0..count], reference)?;
-        if launch.kind != LaunchKind.Start { return Err(PlanFailure.Incomplete); }
-        let name = taskName(data, launch.task)?;
-        if name.start >= name.end || name.end > data.len() {
-            return Err(GraphError.At(name.start, Problem.InvalidSpan));
-        }
-        if !emit(index, &data[name.start..name.end]) { return Err(PlanFailure.Output); }
-        if !finish(&mut state[0..count], launch.task, Outcome.Succeeded) {
-            return Err(PlanFailure.Completion);
-        }
-        index += 1;
-    }
-    Ok(count)
-}
+use std::io::{Stdin, readToEnd};
+use task_config::ConfigError;
+use task_graph::GraphError;
+use tasks::plan;
 
 fn expect(argv: &[Bytes], index: usize, name: Bytes) -> Bool {
     index < argv.len() && index + 1 < argv.len() && equal(argv[index + 1], name)
@@ -45,7 +10,10 @@ fn expect(argv: &[Bytes], index: usize, name: Bytes) -> Bool {
 
 fn main(argv: &[Bytes]) -> Int needs Stdin, Stall {
     if argv.len() == 0 { return 2; }
-    match plan(bind(expect, argv)) {
+    let mut buffer = [0u8; 16384];
+    let Ok(n) = readToEnd(&mut buffer) else { return 2; };
+    let mut state = [0u8; 256];
+    match plan(&buffer[0..n], &mut state, bind(expect, argv)) {
         Ok(count) => { if count == argv.len() - 1 { 0 } else { 2 } },
         Err(_: ConfigError) => 1,
         Err(_: GraphError) => 1,

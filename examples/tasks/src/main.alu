@@ -1,10 +1,8 @@
-mod bin { pub mod compare; }
-use crate::bin::compare::{PlanFailure, plan};
 use core::fmt::formatInto;
-use std::io::{InputFailure, Stdin, Stdout, Stderr};
+use std::io::{Stdin, Stdout, Stderr, readToEnd};
 use task_config::{ConfigError, Problem};
 use task_graph::{GraphError, Problem as GraphProblem};
-use tasks::Capacity;
+use tasks::{Capacity, PlanFailure, plan};
 
 fn emit(_index: usize, name: Bytes) -> Bool needs Stdout {
     match Stdout.line(name) { Ok(_) => true, Err(_) => false, }
@@ -25,7 +23,10 @@ fn invalid(message: Bytes, offset: usize) -> Int needs Stderr {
 }
 
 fn main() -> Int needs Stdin, Stdout, Stderr, Stall {
-    match plan(emit) {
+    let mut buffer = [0u8; 16384];
+    let Ok(n) = readToEnd(&mut buffer) else { return fail(b"cannot read manifest within 16384 bytes"); };
+    let mut state = [0u8; 256];
+    match plan(&buffer[0..n], &mut state, emit) {
         Ok(_) => 0,
         Err(ConfigError.At(offset, problem)) => {
             let message = match move problem {
@@ -54,7 +55,6 @@ fn main() -> Int needs Stdin, Stdout, Stderr, Stall {
             };
             invalid(message, offset)
         },
-        Err(_: InputFailure) => fail(b"cannot read manifest within 16384 bytes"),
         Err(_: Capacity) => fail(b"manifest exceeds 256 tasks"),
         Err(PlanFailure.Incomplete) => fail(b"no task ready before plan completed"),
         Err(PlanFailure.Completion) => fail(b"task completion rejected"),
