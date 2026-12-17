@@ -9,6 +9,7 @@ import time
 from contextlib import suppress
 from pathlib import Path
 from reprlib import repr as brief
+from shutil import which
 from tempfile import TemporaryDirectory
 
 PACKAGE = Path(__file__).resolve().parent
@@ -62,10 +63,11 @@ def preview(binary):
 
 
 def package(binary, compiler):
-    out, err = b"", b""
-    for args in [
+    commands = [
         ["check", "--locked"], ["fmt", "--check"], ["lint", "--locked"], ["test", "--locked"],
-    ]:
+    ]
+    out, err = b"", b""
+    for args in commands:
         direct = subprocess.run(
             [compiler, *args], cwd=CONFIG, env={}, stdin=subprocess.DEVNULL,
             capture_output=True, timeout=60, check=True,
@@ -74,6 +76,20 @@ def package(binary, compiler):
         err += direct.stderr
     grants = {"ALUNAN_TOOLS": "1", "ALUNAN_TOOL_alunan": compiler, "ALUNAN_ARGV_alunan": "all"}
     expect("package streams", invoke(binary, CONFIG, MANIFEST, grants, 0), (out, err))
+    grants["ALUNAN_TOOL_alunan"] = which("echo")
+    order = b"".join((" ".join(args) + "\n").encode() for args in commands)
+    expect("package launch order", invoke(binary, CONFIG, MANIFEST, grants, 0), (order, b""))
+
+
+def environment(binary, work):
+    data = b'''[tasks.explicit]
+tool = "env"
+env = ["LABEL=two words"]
+[tasks.absent]
+tool = "env"
+'''
+    grants = {"ALUNAN_TOOLS": "1", "ALUNAN_TOOL_env": which("env"), "ALUNAN_ENV_env": "all"}
+    expect("child environments", invoke(binary, work, data, grants, 0), (b"LABEL=two words\n", b""))
 
 
 def probes(binary, work):
@@ -104,35 +120,35 @@ def probes(binary, work):
     for bad in [
         b'[tasks.broken]\nargs = ["missing tool"]\n',
         task("broken", deps=["unknown"]),
+        task("broken", deps=["first", "first"]),
+        task("broken", deps=["broken"]),
         task("broken") + b'env = ["X=one", "X=two"]\n',
     ]:
         out, _ = run(first + bad, [], 1)
         expect("invalid manifest stdout", out, b"")
 
+    expect("missing ALUNAN_TOOLS", run(first, [], 2, {}), (b"", b""))
     errors = set()
     for grants, message in [
         ({"ALUNAN_TOOLS": "1", "ALUNAN_TOOL_probe": sys.executable}, b"denied"),
         (dict(PROBE, ALUNAN_TOOL_probe=work / "missing"), b"start"),
     ]:
-        out, err = run(first, [], 2, grants)
+        out, err = run(first + task("queued"), [], 2, grants)
         expect("launch failure stdout", out, b"")
         if message not in err:
             raise AssertionError(f"expected {message!r} in {err!r}")
         errors.add(err)
     expect("distinct denial and launch errors", len(errors), 2)
+    expect("child exit 127", run(task("child", 127), ["child"], 127), (b"child\0", b"child\xff"))
 
     for name, status in [("full", 0), ("stdout", 0), ("stderr", 0), ("both", 37)]:
         out, err = run(task(name, status) + task("short"), [name, "short"], status)
         expect(f"{name} stdout", out, b"\0o" * 8192 + b"short\0")
-        before, raw, after = err.partition(b"\xffe" * 8192)
-        if not raw or not after.endswith(b"short\xff"):
-            raise AssertionError(f"{name}: incorrect stderr capture or stale bytes")
-        messages = before + after.removesuffix(b"short\xff")
-        if name == "full":
-            expect("exact capacity", messages, b"")
-        for stream in ("stdout", "stderr"):
-            count = messages.count(f"{stream} truncated".encode())
-            expect(f"{name} {stream} truncation", count, int(name in (stream, "both")))
+        messages = b"".join(
+            f"{stream} truncated\n".encode() for stream in ("stdout", "stderr")
+            if name in (stream, "both")
+        )
+        expect(f"{name} stderr", err, b"\xffe" * 8192 + messages + b"short\xff")
 
 
 def cancellation(binary, work):
@@ -179,6 +195,7 @@ def main(compiler):
             )
         preview(work / "tasks")
         package(work / "run", compiler)
+        environment(work / "run", work)
         probes(work / "run", work)
         cancellation(work / "run", work)
     print("Native preview, package execution, task failures, capture and cancellation passed.")
