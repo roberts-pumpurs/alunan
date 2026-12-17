@@ -344,6 +344,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0401. Claim a task only after its prerequisites succeed](adr/0401-task-graph.md) | Implemented for task graphs | Check which jobs can start after a failure or cancellation. |
 | [0402. Run a granted tool and capture both streams](adr/0402-granted-tools.md) | Implemented on native launch threads | Trace executable, argument and environment grants separately. Check both captured prefixes and truncation flags. |
 | [0404. Validate the whole manifest before printing a plan](adr/0404-task-planning.md) | Implemented for serial planning | Trace the declared dependencies that move the first task to the end of the plan. |
+| [0405. Identify a task by its declared fields and observed inputs](adr/0405-task-keys.md) | Implemented for supplied observations | Check which tasks change when a tool, file, dependency or argument changes. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

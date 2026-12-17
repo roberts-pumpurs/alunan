@@ -1,0 +1,6 @@
+[package]
+name = "digest"
+version = "0.1.0"
+
+[dependencies]
+task_key = { path = "../.." }

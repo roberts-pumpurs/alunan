@@ -1,0 +1,77 @@
+use core::bytes::equal;
+use std::io::{Stdin, readExact};
+use task_config::{Span, item, task, validate};
+use task_key::{Field, Sha256, addDependency, addField, addFile, finish, sha256, startKey};
+
+enum Entries { Args, Env, Inputs, Outputs, Deps }
+
+fn addArray(key: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }, data: Bytes, span: &Span, field: Entries)
+    -> Bool needs Stdin, Stall {
+    if span.end == 0 { return true; }
+    if span.start >= span.end || span.end > data.len() { return false; }
+    let mut at = span.start + 1;
+    while at < span.end {
+        let Ok(entry) = item(data, at) else { return false; };
+        if entry.done { return true; }
+        if entry.start > entry.end || entry.end > span.end || entry.next <= at { return false; }
+        let value = &data[entry.start..entry.end];
+        let ok = match field {
+            Entries.Args => addField(&mut key, &mut tail, Field.Argument, value),
+            Entries.Env => addField(&mut key, &mut tail, Field.Environment, value),
+            Entries.Inputs => addField(&mut key, &mut tail, Field.Input, value),
+            Entries.Outputs => addField(&mut key, &mut tail, Field.Output, value),
+            Entries.Deps => {
+                let mut digest = [0u8; 32];
+                let Ok(read) = readExact(&mut digest) else { return false; };
+                addDependency(&mut key, &mut tail, value, &digest[0..32])
+            },
+        };
+        if !ok { return false; }
+        at = entry.next;
+    }
+    false
+}
+
+fn findTask(data: Bytes, expected: Bytes) -> usize {
+    let Ok(count) = validate(data) else { return data.len(); };
+    let mut at = 0;
+    let mut i = 0;
+    while i < count {
+        let Ok(current) = task(data, at) else { return data.len(); };
+        let { next, name, ..rest } = move current;
+        if name.start > name.end || name.end > data.len() { return data.len(); }
+        if equal(&data[name.start..name.end], expected) { return at; }
+        at = next;
+        i += 1;
+    }
+    data.len()
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stall {
+    if argv.len() < 3 { return 1; }
+    let data = argv[1];
+    let name = argv[2];
+    let Ok(current) = task(data, findTask(data, name)) else { return 1; };
+    let { tool, args, deps, inputs, outputs, env, ..rest } = move current;
+    if tool.start > tool.end || tool.end > data.len() { return 1; }
+    let mut tail = [0u8; 64];
+    let mut digest = [0u8; 32];
+    let Ok(read) = readExact(&mut digest) else { return 2; };
+    let mut key = sha256();
+    if !startKey(&mut key, &mut tail, name, &data[tool.start..tool.end], &digest[0..32]) { return 2; }
+    if !addArray(&mut key, &mut tail, data, &args, Entries.Args) ||
+        !addArray(&mut key, &mut tail, data, &env, Entries.Env) ||
+        !addArray(&mut key, &mut tail, data, &inputs, Entries.Inputs) ||
+        !addArray(&mut key, &mut tail, data, &outputs, Entries.Outputs) { return 2; }
+    let mut file = 3;
+    while file < argv.len() {
+        let Ok(observed) = readExact(&mut digest) else { return 2; };
+        if !addFile(&mut key, &mut tail, argv[file], &digest[0..32]) { return 2; }
+        file += 1;
+    }
+    if !addArray(&mut key, &mut tail, data, &deps, Entries.Deps) { return 2; }
+    finish(&mut key, &mut tail, &mut digest);
+    let mut expected = [0u8; 32];
+    let Ok(result) = readExact(&mut expected) else { return 2; };
+    if equal(&digest[0..32], &expected[0..32]) { 0 } else { 3 }
+}

@@ -94,8 +94,10 @@ The [planner](adr/0404-task-planning.md) connects the
 `format`, `lint` and `test` in that order. A cycle leaves stdout empty.
 The preview assumes each command succeeds.
 [Granted tools](adr/0402-granted-tools.md) capture both output streams and
-return the direct child's status. The [implementation checklist](implementation.md#task-runner)
-tracks the remaining work on scheduling and invalidation.
+return the direct child's status. [Task keys](adr/0405-task-keys.md) distinguish
+a change to `check`, which also affects `test`, from an edit to a comment.
+The [implementation checklist](implementation.md#task-runner) tracks actual
+launches, filesystem observations and reuse of earlier results.
 
 ## Implementation order
 

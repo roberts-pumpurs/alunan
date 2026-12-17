@@ -1,0 +1,185 @@
+use core::bytes::copyBytes;
+
+pub struct Sha256 {
+    a: u32, b: u32, c: u32, d: u32,
+    e: u32, f: u32, g: u32, h: u32,
+    length: u64,
+}
+
+pub fn sha256() -> Sha256 {
+    Sha256 {
+        a: 0x6a09e667u32, b: 0xbb67ae85u32, c: 0x3c6ef372u32, d: 0xa54ff53au32,
+        e: 0x510e527fu32, f: 0x9b05688cu32, g: 0x1f83d9abu32, h: 0x5be0cd19u32,
+        length: 0u64,
+    }
+}
+
+fn word(bytesIn: { b: Bytes | b.len() == 4 }) -> u32 {
+    let high = bitOr(shiftLeft(widenU32(bytesIn[0]), 24), shiftLeft(widenU32(bytesIn[1]), 16));
+    let low = bitOr(shiftLeft(widenU32(bytesIn[2]), 8), widenU32(bytesIn[3]));
+    bitOr(high, low)
+}
+
+fn storeWord(dest: { b: &mut [u8] | b.len() == 4 }, n: u32) -> Unit {
+    dest[0] = lowByte(shiftRight(n, 24));
+    dest[1] = lowByte(shiftRight(n, 16));
+    dest[2] = lowByte(shiftRight(n, 8));
+    dest[3] = lowByte(n);
+}
+
+fn rotateRight(x: u32, count: { n: usize | n <= 32 }) -> u32 {
+    rotateLeft(x, 32 - count)
+}
+
+fn expand(block: { b: Bytes | b.len() == 64 }, schedule: { s: &mut [u8] | s.len() == 256 }) -> Unit {
+    copyBytes(block, &mut schedule);
+    let mut i = 64;
+    while i <= 252 {
+        let x = word(&schedule[i - 60..i - 56]);
+        let y = word(&schedule[i - 8..i - 4]);
+        let s0 = bitXor(bitXor(rotateRight(x, 7), rotateRight(x, 18)), shiftRight(x, 3));
+        let s1 = bitXor(bitXor(rotateRight(y, 17), rotateRight(y, 19)), shiftRight(y, 10));
+        let sum = wrappingAdd(word(&schedule[i - 64..i - 60]), word(&schedule[i - 28..i - 24]));
+        storeWord(&mut schedule[i..i + 4], wrappingAdd(sum, wrappingAdd(s0, s1)));
+        i += 4;
+    }
+}
+
+struct Round implements Copy { k: u32 }
+
+fn compress(state: &mut Sha256, block: { b: Bytes | b.len() == 64 }) -> Unit {
+    let rounds = &[
+        Round { k: 0x428a2f98u32 }, Round { k: 0x71374491u32 }, Round { k: 0xb5c0fbcfu32 },
+        Round { k: 0xe9b5dba5u32 }, Round { k: 0x3956c25bu32 }, Round { k: 0x59f111f1u32 },
+        Round { k: 0x923f82a4u32 }, Round { k: 0xab1c5ed5u32 }, Round { k: 0xd807aa98u32 },
+        Round { k: 0x12835b01u32 }, Round { k: 0x243185beu32 }, Round { k: 0x550c7dc3u32 },
+        Round { k: 0x72be5d74u32 }, Round { k: 0x80deb1feu32 }, Round { k: 0x9bdc06a7u32 },
+        Round { k: 0xc19bf174u32 }, Round { k: 0xe49b69c1u32 }, Round { k: 0xefbe4786u32 },
+        Round { k: 0x0fc19dc6u32 }, Round { k: 0x240ca1ccu32 }, Round { k: 0x2de92c6fu32 },
+        Round { k: 0x4a7484aau32 }, Round { k: 0x5cb0a9dcu32 }, Round { k: 0x76f988dau32 },
+        Round { k: 0x983e5152u32 }, Round { k: 0xa831c66du32 }, Round { k: 0xb00327c8u32 },
+        Round { k: 0xbf597fc7u32 }, Round { k: 0xc6e00bf3u32 }, Round { k: 0xd5a79147u32 },
+        Round { k: 0x06ca6351u32 }, Round { k: 0x14292967u32 }, Round { k: 0x27b70a85u32 },
+        Round { k: 0x2e1b2138u32 }, Round { k: 0x4d2c6dfcu32 }, Round { k: 0x53380d13u32 },
+        Round { k: 0x650a7354u32 }, Round { k: 0x766a0abbu32 }, Round { k: 0x81c2c92eu32 },
+        Round { k: 0x92722c85u32 }, Round { k: 0xa2bfe8a1u32 }, Round { k: 0xa81a664bu32 },
+        Round { k: 0xc24b8b70u32 }, Round { k: 0xc76c51a3u32 }, Round { k: 0xd192e819u32 },
+        Round { k: 0xd6990624u32 }, Round { k: 0xf40e3585u32 }, Round { k: 0x106aa070u32 },
+        Round { k: 0x19a4c116u32 }, Round { k: 0x1e376c08u32 }, Round { k: 0x2748774cu32 },
+        Round { k: 0x34b0bcb5u32 }, Round { k: 0x391c0cb3u32 }, Round { k: 0x4ed8aa4au32 },
+        Round { k: 0x5b9cca4fu32 }, Round { k: 0x682e6ff3u32 }, Round { k: 0x748f82eeu32 },
+        Round { k: 0x78a5636fu32 }, Round { k: 0x84c87814u32 }, Round { k: 0x8cc70208u32 },
+        Round { k: 0x90befffau32 }, Round { k: 0xa4506cebu32 }, Round { k: 0xbef9a3f7u32 },
+        Round { k: 0xc67178f2u32 }
+    ];
+    let mut schedule = [0u8; 256];
+    expand(block, &mut schedule);
+    let mut a = state.a;
+    let mut b = state.b;
+    let mut c = state.c;
+    let mut d = state.d;
+    let mut e = state.e;
+    let mut f = state.f;
+    let mut g = state.g;
+    let mut h = state.h;
+    let mut i = 0;
+    while i < rounds.len() {
+        let offset = i + i + i + i;
+        let w = word(&schedule[offset..offset + 4]);
+        let k = rounds[i].k;
+        let s1 = bitXor(bitXor(rotateRight(e, 6), rotateRight(e, 11)), rotateRight(e, 25));
+        let choose = bitXor(g, bitAnd(e, bitXor(f, g)));
+        let t1 = wrappingAdd(wrappingAdd(h, s1), wrappingAdd(choose, wrappingAdd(k, w)));
+        let s0 = bitXor(bitXor(rotateRight(a, 2), rotateRight(a, 13)), rotateRight(a, 22));
+        let majority = bitOr(bitAnd(a, b), bitAnd(c, bitOr(a, b)));
+        let t2 = wrappingAdd(s0, majority);
+        h = g;
+        g = f;
+        f = e;
+        e = wrappingAdd(d, t1);
+        d = c;
+        c = b;
+        b = a;
+        a = wrappingAdd(t1, t2);
+        i += 1;
+    }
+    state.a = wrappingAdd(state.a, a);
+    state.b = wrappingAdd(state.b, b);
+    state.c = wrappingAdd(state.c, c);
+    state.d = wrappingAdd(state.d, d);
+    state.e = wrappingAdd(state.e, e);
+    state.f = wrappingAdd(state.f, f);
+    state.g = wrappingAdd(state.g, g);
+    state.h = wrappingAdd(state.h, h);
+}
+
+fn tailLength(length: u64) -> { n: usize | n < 64 } {
+    bitAnd(widenUsize(lowByte(length)), 63)
+}
+
+// Reuse the same tail for all updates and finish. Its initial contents do not matter.
+pub fn update(state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }, data: Bytes) -> Bool {
+    let Ok(total) = checkedAdd(state.length, widenU64(data.len())) else { return false; };
+    if total > 0x1fffffffffffffffu64 { return false; }
+    let used = tailLength(state.length);
+    state.length = total;
+    let mut start = 0;
+    if used > 0 {
+        let space = 64 - used;
+        if data.len() < space {
+            copyBytes(data, &mut tail[used..64]);
+            return true;
+        }
+        copyBytes(&data[0..space], &mut tail[used..64]);
+        compress(&mut state, &tail[0..64]);
+        start = space;
+    }
+    while start <= data.len() && data.len() - start >= 64 {
+        compress(&mut state, &data[start..start + 64]);
+        start += 64;
+    }
+    copyBytes(&data[start..data.len()], &mut tail);
+    true
+}
+
+fn pad(state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }) -> Unit {
+    let used = tailLength(state.length);
+    tail[used] = 0x80u8;
+    let mut i = used + 1;
+    if i > 56 {
+        while i < 64 {
+            tail[i] = 0u8;
+            i += 1;
+        }
+        compress(&mut state, &tail[0..64]);
+        i = 0;
+    }
+    while i < 56 {
+        tail[i] = 0u8;
+        i += 1;
+    }
+    let mut bits = shiftLeft(state.length, 3);
+    i = 64;
+    while i > 56 {
+        i -= 1;
+        tail[i] = lowByte(bits);
+        bits = shiftRight(bits, 8);
+    }
+    compress(&mut state, &tail[0..64]);
+}
+
+pub fn finish(
+    state: &mut Sha256,
+    tail: { b: &mut [u8] | b.len() == 64 },
+    dest: { b: &mut [u8] | b.len() == 32 }
+) -> Unit {
+    pad(&mut state, &mut tail);
+    storeWord(&mut dest[0..4], state.a);
+    storeWord(&mut dest[4..8], state.b);
+    storeWord(&mut dest[8..12], state.c);
+    storeWord(&mut dest[12..16], state.d);
+    storeWord(&mut dest[16..20], state.e);
+    storeWord(&mut dest[20..24], state.f);
+    storeWord(&mut dest[24..28], state.g);
+    storeWord(&mut dest[28..32], state.h);
+}

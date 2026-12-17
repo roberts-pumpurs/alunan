@@ -1,0 +1,17 @@
+use std::io::{Stdin, Stdout, writeAll};
+use task_key::{finish, sha256, update};
+
+fn main() -> Int needs Stdin, Stdout, Stall {
+    let mut state = sha256();
+    let mut tail = [0xffu8; 64];
+    // Move the split point through every position in a 64-byte block.
+    let mut chunk = [0u8; 8191];
+    loop {
+        let Ok(n) = Stdin.read(&mut chunk) else { return 1; };
+        if n == 0 { break; }
+        if !update(&mut state, &mut tail, &chunk[0..n]) { return 2; }
+    }
+    let mut digest = [0u8; 32];
+    finish(&mut state, &mut tail, &mut digest);
+    match writeAll(&digest[0..32]) { Ok(_) => 0, Err(_) => 3, }
+}
