@@ -17,6 +17,7 @@ use std::{
 
 const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
        alunan fmt [--check] [FILE | --workspace | -p PACKAGE | --package PACKAGE]
+       alunan check --json [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME]
        alunan check --suspension-sites FILE
        alunan lint inspect
        alunan test [--workspace | -p PACKAGE] [--locked] [--filter TEXT]
@@ -77,10 +78,10 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
             }
             "--workspace" => opts.workspace = true,
             "--check" if cmd == "fmt" && !opts.check => opts.check = true,
-            "--trace" if cmd == "build" || cmd == "check" => opts.trace = true,
+            "--trace" if matches!(cmd, "build" | "check" | "lint") => opts.trace = true,
             "--suspension-sites" if cmd == "check" => opts.suspension_sites = true,
             "--locked" => opts.locked = true,
-            "--json" if cmd == "verify" => opts.json = true,
+            "--json" if cmd == "verify" || cmd == "check" && !opts.json => opts.json = true,
             "--host" if cmd == "explain" => opts.host = true,
             "-o" if cmd == "build" && opts.output.is_none() => {
                 opts.output = Some(iter.next().ok_or(USAGE)?.into())
@@ -107,6 +108,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
     if opts.file.is_some()
         && (opts.package.is_some() || opts.bin.is_some() || opts.workspace || opts.locked)
         || opts.package.is_some() && opts.workspace
+        || opts.suspension_sites && (opts.json || opts.file.is_none())
         || cmd == "test" && (opts.file.is_some() || opts.bin.is_some() || opts.target.is_some())
         || cmd == "fmt" && (opts.bin.is_some() || opts.target.is_some() || opts.locked)
         || cmd == "explain" && !opts.host
@@ -470,13 +472,9 @@ pub fn command() -> Result<u8, String> {
         }
         return crate::lint::inspect(&Graph::discover()?);
     }
-    let cmd = if lint { "check" } else { cmd };
     let opts = options(cmd, args)?;
     let test = cmd == "test";
-    let cmd = if test { "check" } else { cmd };
-    if opts.suspension_sites && (lint || opts.file.is_none()) {
-        return Err(USAGE.into());
-    }
+    let cmd = if lint || test { "check" } else { cmd };
     if cmd == "verify"
         && (opts.file.is_some()
             || opts.bin.is_some()
