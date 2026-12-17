@@ -11,6 +11,7 @@ enum zzAluHostConnectError { Refused, TimedOut, Cancelled, Io(usize), NameNotFou
 enum zzAluHostSocketCloseError { Interrupted, Io(usize) }
 effect zzAluHostResolve {
     fn lookup() -> Bool;
+    fn matches(authority: Bytes) -> Bool;
 }
 effect zzAluHostNetConnect {
     fn open() -> Bool;

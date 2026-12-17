@@ -16,7 +16,9 @@ pub const SERVE: &str = "zzAluHostServe";
 pub const CONNECTION_RESULTS: &str = "zzAluHostConnectionResults";
 pub const RESOLVED_RESULTS: &str = "zzAluHostResolvedConnectionResults";
 pub const RESOLVED_CONNECT: &str = "zzAluHostWithResolvedConnection";
+pub const RESOLVED_CONNECT_TO: &str = "zzAluHostWithResolvedConnectionTo";
 pub const CONNECT: &str = "zzAluHostWithConnection";
+const CONNECT_SCOPES: &[&str] = &[CONNECT, RESOLVED_CONNECT, RESOLVED_CONNECT_TO];
 pub const STREAM: &str = "zzAluHostTcpStream";
 pub const SENSOR: &str = "zzAluHostSensorPort";
 pub const LAMP: &str = "zzAluHostLamp";
@@ -112,6 +114,7 @@ pub fn chip_service(service: &str) -> bool {
 pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     let mut files = Vec::new();
     let transfer = items.contains(READ_TRANSFERRED);
+    let connect = CONNECT_SCOPES.iter().any(|s| items.contains(*s));
     macro_rules! select {
         ($file:literal) => {
             files.push((
@@ -140,9 +143,10 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
         select!("transfer.alu");
     }
     if transfer
-        || items.iter().any(|s| {
-            stream_service(s) || matches!(s.as_str(), STREAM | SERVE | CONNECT | RESOLVED_CONNECT)
-        })
+        || connect
+        || items
+            .iter()
+            .any(|s| stream_service(s) || matches!(s.as_str(), STREAM | SERVE))
     {
         select!("stream.alu");
     }
@@ -164,7 +168,7 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     if items.contains(SERVE) {
         select!("serve.alu");
     }
-    if items.contains(CONNECT) || items.contains(RESOLVED_CONNECT) {
+    if connect {
         select!("connect.alu");
     }
     if items.contains(LINE) {
@@ -267,7 +271,7 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         "OpenError" | "CloseError" => any(&["ReadDir", "AppendDir", "OpenError", "CloseError"]),
         "SyncError" => items.contains("FsSync"),
         STREAM => {
-            any(&[SERVE, CONNECT, RESOLVED_CONNECT]) || items.iter().any(|s| stream_service(s))
+            items.contains(SERVE) || any(CONNECT_SCOPES) || items.iter().any(|s| stream_service(s))
         }
         EVENTS => any(&[
             LINE,
@@ -283,12 +287,13 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         "zzAluHostMark" => items.contains("zzAluHostMonoNow"),
         "zzAluHostClockError" => any(&["zzAluHostMonoNow", "zzAluHostWallNow"]),
         "zzAluHostNetAccept" => items.contains(SERVE),
-        RESOLVED_RESULTS | "zzAluHostResolve" => items.contains(RESOLVED_CONNECT),
+        RESOLVED_CONNECT => items.contains(RESOLVED_CONNECT_TO),
+        RESOLVED_RESULTS | "zzAluHostResolve" => any(&[RESOLVED_CONNECT, RESOLVED_CONNECT_TO]),
         CONNECTION_RESULTS => items.contains(CONNECT),
         "zzAluHostConnectError" | "zzAluHostSocketCloseError" | "zzAluHostNetConnect" => {
-            any(&[CONNECT, RESOLVED_CONNECT])
+            any(CONNECT_SCOPES)
         }
-        "zzAluHostNetClose" => any(&[CONNECT, RESOLVED_CONNECT, SERVE]),
+        "zzAluHostNetClose" => items.contains(SERVE) || any(CONNECT_SCOPES),
         "zzAluHostLineConfigure" => items.contains(LINE),
         "zzAluHostTransferError" => any(&[READ_TRANSFERRED, "zzAluHostHandleExport"]),
         "zzAluHostPublishCleanup" => any(&[
@@ -434,19 +439,23 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
             }
         }
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
-            if let Op::Call(Target::Operation { service, .. }, ..) = &inst.op {
+            if let Op::Call(Target::Operation { service, slot, .. }, ..) = &inst.op {
                 let svc = &program.interfaces[*service];
                 if matches!(
                     name(&svc.name),
                     "NetAccept" | "NetConnect" | "NetClose" | "Resolve"
                 ) && visibility.toolchain(&svc.operations[0].span)
+                    && !(sig.name == RESOLVED_CONNECT_TO
+                        && visibility.toolchain(&sig.span)
+                        && name(&svc.name) == "Resolve"
+                        && svc.operations[*slot].name == "matches")
                 {
                     return Err(crate::diagnostic::Error::new(
                         body.sites[inst.site].clone(),
                         if name(&svc.name) == "Resolve" {
-                            "name resolution requires withResolvedConnection"
+                            "name resolution requires withResolvedConnection or withResolvedConnectionTo"
                         } else {
-                            "socket acquisition and close require serve or withConnection or withResolvedConnection"
+                            "socket acquisition and close require serve or withConnection or withResolvedConnection or withResolvedConnectionTo"
                         },
                     ));
                 }

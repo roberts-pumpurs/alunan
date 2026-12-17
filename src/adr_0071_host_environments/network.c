@@ -189,6 +189,7 @@ enum { MAX_DESTINATIONS = 8 };
 static TcpEndpoint destinations[MAX_DESTINATIONS];
 static size_t destination_count;
 static char hostname[254];
+static size_t hostname_len;
 static uint16_t service_port;
 
 static int resolver_grants(const char *name, const char *allowed) {
@@ -214,6 +215,7 @@ static int resolver_grants(const char *name, const char *allowed) {
   if (i == label || name[i - 1] == '-' ||
       (name[label] >= '0' && name[label] <= '9') || name[i] != ':')
     return 0;
+  hostname_len = i;
   service_port = parse_port(name + i + 1);
   if (!service_port)
     return 0;
@@ -235,6 +237,16 @@ static int resolver_grants(const char *name, const char *allowed) {
   }
   remote = destinations[0];
   return 1;
+}
+
+static _Bool Resolve_matches(void *ctx, Bytes authority) {
+  size_t end = authority.len;
+  for (unsigned port = ntohs(service_port); port; port /= 10) {
+    if (!end || authority.data[--end] != '0' + port % 10)
+      return 0;
+  }
+  return end == hostname_len + 1 && authority.data[hostname_len] == ':' &&
+         !memcmp(authority.data, hostname, hostname_len);
 }
 
 static int matches_grant(const struct addrinfo *answer, const TcpEndpoint *grant) {

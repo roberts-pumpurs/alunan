@@ -1029,6 +1029,7 @@ pub fn resolve(
             crate::host::CONNECT
                 | crate::host::CONNECTION_RESULTS
                 | crate::host::RESOLVED_CONNECT
+                | crate::host::RESOLVED_CONNECT_TO
                 | crate::host::RESOLVED_RESULTS
         ) && out.defs.aliases.visibility.toolchain(&f.header.span)
         {

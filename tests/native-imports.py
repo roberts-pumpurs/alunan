@@ -91,6 +91,10 @@ fn main() -> Int needs NetConnect, NetClose, Stall, Suspend {
         "withConnection", "withResolvedConnection"
     )
     reject(numeric, named, b"unexpected native import")
+    checked = named.replace("withResolvedConnection", "withResolvedConnectionTo").replace(
+        "To(visit)", 'To(b"echo.test:81", visit)'
+    )
+    reject(numeric, checked, b"unexpected native import")
     deadline = numeric.replace("NetConnect,", "NetReceive, NetConnect,").replace(
         "-> Int { 0 }",
         "-> Int needs NetReceive, Suspend { discard NetReceive.deadline(stream, 25u32); 0 }",

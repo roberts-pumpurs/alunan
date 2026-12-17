@@ -32,3 +32,13 @@ fn zzAluHostWithResolvedConnection<T, E: NoRaise>(
     let (work, closed) = zzAluHostResolvedConnectionResults(visit);
     finish(move work, move closed)
 }
+
+fn zzAluHostWithResolvedConnectionTo<T, E: NoRaise>(
+    authority: Bytes, visit: fn(&zzAluHostTcpStream) -> T needs E
+) -> Result<T, FinishError<T, zzAluHostConnectError, zzAluHostSocketCloseError>>
+    needs zzAluHostResolve, zzAluHostNetConnect, zzAluHostNetClose, Stall, Suspend, E {
+    if !zzAluHostResolve.matches(authority) {
+        return Err(FinishError.Work(zzAluHostConnectError.AddressDenied));
+    }
+    zzAluHostWithResolvedConnection(visit)
+}

@@ -60,6 +60,8 @@ for cpu in aarch64 x86_64; do
     "$alu" build --target "$target" tests/library/spi.alu -o "$dir/spi"
     "$alu" build --target "$target" tests/library/signed-int.alu -o "$dir/signed"
     "$alu" build --target "$target" tests/library/nested-streams.alu -o "$dir/nested"
+    "$alu" build --target "$target" tests/library/authority.alu -o "$dir/authority"
+    cp tests/library/authority.py "$dir/"
     "$alu" dump-c --target "$target" tests/library/inherited.alu > "$dir/inherited.c"
     compile -D_GNU_SOURCE tests/library/closed-streams.c "$dir/inherited.c" -o "$dir/inherited"
     "$alu" build --target "$target" tests/library/inherited-file.alu -o "$dir/inherited-file"
@@ -77,7 +79,7 @@ for cpu in aarch64 x86_64; do
         "$alu" dump-c --target "$target" "tests/library/$fixture.alu" > "$dir/$fixture.c"
         compile -include "$PWD/tests/library/$fixture.c" "$dir/$fixture.c" -o "$dir/$fixture"
     done
-    docker run --rm --platform "linux/$arch" --network none \
+    docker run --rm --platform "linux/$arch" --network none --add-host echo.test:127.0.0.1 \
         -v "$dir:/checks:ro" python:3.12-slim sh -ec '
             cd /checks
             python3 shared.py ./shared ./shared-errors
@@ -101,6 +103,7 @@ for cpu in aarch64 x86_64; do
             ./transfers
             ./transfers oversized
             ALUNAN_RESOLVE=echo.test:81 ALUNAN_CONNECT="[::1]:81,127.0.0.1:81" ./resolution
+            python3 authority.py ./authority echo.test
             visits=$(ALUNAN_CONNECT=127.0.0.1:1 ./connection-errors)
             test "$visits" = "$(printf "visit\nvisit\nvisit")"
             ALUNAN_CONNECT=127.0.0.1:1 ./tcp-deadlines
