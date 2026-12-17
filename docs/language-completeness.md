@@ -128,6 +128,8 @@ subset leaves the rest of a proposal open.
 | 0222 | [Check which dispatcher branches return a reservation](adr/0222-admission-returns.md) checks the compiled return paths and relates their increments to the capacity proof. | Trust the IR decoder, slot ownership, completion flag and context switches. Calling unmap cannot establish successful reclamation. |
 | 0223 | [Keep the event byte borrowed through DMA cancellation](adr/0223-scoped-event-dma.md) checks reuse after acknowledgement in the linked Thumb image under three cancellation schedules. | One virtual device. Physical timing, cache visibility and nested interrupts need separate evidence. |
 | 0232 | [Grant native entropy to one Rust std crate](adr/0232-rust-native-entropy.md) runs a default `HashMap` on all three supported native targets. A second link keeps host imports from masking missing Rust grants. | One direct Rust crate without Cargo dependencies. Symbol checks cannot constrain foreign code at runtime. |
+| 0234 | [Trace partial writes in writeAll](adr/0234-partial-writes.md) compares the real `writeAll` loop in Lean, the interpreter and generated C after a two-byte write. Replaying a prefix preserves the result but fails the trace check. | One short write. Only Lean and C see the raw oversized count. The interpreter receives the checked error. |
+| 0236 | [Check the compiled checksum caller for every byte](adr/0236-checksum-byte-arguments.md) relates the compiled probe for all 256 inputs to the Aeneas entry, the two loans and the replayed answers. | Trust the LLVM decoder, ABI, compilation and synchronous loan assumptions. The command keeps its specialized check. |
 
 ### What changed after writing the WebSocket pair
 

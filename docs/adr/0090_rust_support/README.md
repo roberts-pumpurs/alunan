@@ -22,7 +22,9 @@ deferred releases. The [generic imports](../0133-rust-generic-imports.md)
 select slice loans and constant lengths. The toolchain admits the
 shared checksum and two [synchronous visitors](../0134-rust-visitors.md)
 in that crate. The [word counter](../../../examples/rust-std/README.md)
-exercises [native std](../0179-native-rust-std.md).
+exercises [native std](../0179-native-rust-std.md). The
+[hash map](../../../examples/rust-hashmap/README.md) needs a separate
+[entropy grant](../0232-rust-native-entropy.md) to seed the default hasher.
 
 ## Decisions in this series
 

@@ -76,4 +76,5 @@ does not represent a machine address.
 The source search finds the caller, but Clang's specialization and
 merged stores require reading the optimized body. A different lowering
 can require a new decoder. The native check covers this invocation
-alone. The all-byte theorem remains about the graph and Rust model.
+alone. [ADR 0236](0236-checksum-byte-arguments.md) checks a second
+build in which the compiled function takes a byte argument.

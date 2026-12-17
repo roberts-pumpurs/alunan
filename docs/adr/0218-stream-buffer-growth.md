@@ -95,6 +95,8 @@ append, strings and multiple allocators remain outside this subset.
 
 The checks assume exact requested capacities and synchronous host replies.
 They omit command arguments, diagnostics, OS retries, partial writes and
-terminal delivery. The probes inject the two errors at the host callbacks.
+terminal delivery. [ADR 0234](0234-partial-writes.md) checks partial
+writes through the standard library's byte writer. The stream probes
+inject both errors at the host callbacks.
 Agreement on these inputs does not prove that the backends agree for
 arbitrary streams, patterns, schedules or allocation failures.

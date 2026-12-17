@@ -67,7 +67,11 @@ the remaining P2 extensions.
    interpreter and native code at five read boundaries and two allocation
    failures. A cancelled read causes no write. A broken pipe at EOF
    causes one write attempt. Both paths release the buffer once.
-   Next, compare a short write followed by failure across all three.
+   The [partial write test](adr/0234-partial-writes.md) checks
+   that `writeAll` offers `cd` after two bytes of `abcd` succeed. Test
+   zero, error, success and an oversized count. Only Lean and C see the
+   raw invalid count. Next, compare two short writes across suspension
+   in `writeAllWhenReady`.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run
@@ -101,8 +105,11 @@ the remaining P2 extensions.
    checks both byte orders even when the checksum stays the same.
    [Ordered calls](adr/0211-checksum-answers.md) check different answers
    from the same entry after a byte changes. The [native caller](adr/0220-native-checksum-caller.md)
-   check covers `incrementSum(255u8)` on arm64 macOS. Other inputs
-   still need evidence for the native pointers and lifetimes.
+   check covers `incrementSum(255u8)` on arm64 macOS. A separate
+   [compiled probe](adr/0236-checksum-byte-arguments.md) takes every
+   byte argument. Five mutations still return true for all 256 inputs.
+   Lean must reject each. Pointer provenance and synchronous returns
+   remain assumptions.
 
 ## P0. Keep the reference programs working
 
