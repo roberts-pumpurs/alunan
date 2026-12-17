@@ -210,6 +210,13 @@ needs one observable result across the service, database and live clients.
       against optimized C. Report application performance and build cost
       alongside MLIR as each [target migrates](post-wave-6.md#wave-11-switch-supported-targets-to-mlir).
 
+## Library boundaries
+
+- [x] [Inventory reserved roots, implicit names and public paths](adr/1100-library-inventory.md).
+      Check imports and record the caller search at a fixed revision.
+- [ ] Build Base64 outside the source tree. Migrate callers and check their
+      output, dependencies and host grants before removing the old export.
+
 ## Check and run grep
 
 - [x] Parse the [runnable matcher](../examples/line.alu) directly from source.

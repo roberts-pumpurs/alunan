@@ -240,6 +240,7 @@ subset leaves the rest of a proposal open.
 | 0731 | The [issue handler](adr/0731-issue-service.md) checks access before storage. Committed edits return the event bytes. | The caller supplies the role. Lost write replies need reconciliation. Live delivery remains separate. |
 | 0800 | [Build phase measurements](adr/0800-application-build-phases.md) separate checking, emission and the native driver for four applications. | Two samples per state on a busy arm64 Mac. Clang and linker CPU time overlap the driver wall time. |
 | 0801 | The [WebSocket mask benchmark](adr/0801-websocket-mask.md) tests interpreter output, native C and independent objects before timing. | Measures repeated calls on one buffer. No application speedup or MLIR result follows from these C samples. |
+| 1100 | The [library inventory](adr/1100-library-inventory.md) records 250 declaration paths, 59 implicit names and their callers. | Moving 151 paths into packages is a proposal. Import checks alone cannot show whether a name works as a type. |
 
 ### What changed after writing the WebSocket pair
 

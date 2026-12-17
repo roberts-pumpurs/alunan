@@ -259,6 +259,13 @@ compiled and linked C. The native driver used 88% to 95% of the elapsed
 time. These are measurements on a busy arm64 Mac. [Wave 7](post-wave-6.md#wave-7-make-edits-fast-and-start-the-mlir-comparison)
 starts by testing whether unchanged builds can skip both steps.
 
+### Library boundaries
+
+The [library inventory](research/library-inventory.md) records 250 public
+declaration paths. [Wave 9](adr/1100-library-inventory.md) proposes
+moving 151 into explicit packages. Start with Base64. Check every caller
+against the external package before retiring the compiler export.
+
 ## Implementation order
 
 Keep P0 green throughout. The following five priorities link each
