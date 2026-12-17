@@ -1744,6 +1744,7 @@ static {result} alu_rust_{index}({view}) {{
             // Wrap only the callback. Emit the ordinary checked body and its cleanup.
             let (method, job) = match sig.name.as_str() {
                 crate::host::SPLIT => ("splitOnWorkers", "SplitJob"),
+                crate::host::PARTITION => ("partitionOnWorkers", "PartitionJob"),
                 crate::host::MUTATE => ("mutateOnWorker", "MutableByteJob"),
                 _ => ("consumeOnWorker", "ByteJob"),
             };

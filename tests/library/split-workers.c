@@ -12,16 +12,15 @@
 #ifdef __linux__
 static int affinity(pid_t pid, size_t bytes, cpu_set_t *mask) {
   CPU_ZERO_S(bytes, mask);
-  CPU_SET_S(0, bytes, mask);
-  if (!getenv("ONE_CPU"))
-    CPU_SET_S(1, bytes, mask);
+  for (int i = 0; i < (getenv("ONE_CPU") ? 1 : 6); i++)
+    CPU_SET_S(i, bytes, mask);
   return 0;
 }
 #define sched_getaffinity affinity
 #else
 static long processors(int key) {
   if (key == _SC_NPROCESSORS_ONLN)
-    return getenv("ONE_CPU") ? 1 : 2;
+    return getenv("ONE_CPU") ? 1 : 6;
   return sysconf(key);
 }
 #define sysconf processors
@@ -29,7 +28,8 @@ static long processors(int key) {
 
 static pthread_t parent;
 static char *block;
-static int started, joined;
+static void *table;
+static size_t started, joined, workers = 2;
 static _Atomic unsigned arrived;
 
 static void mark(char state) {
@@ -44,16 +44,35 @@ static void *allocate_block(size_t size) {
   mark('a');
   return block = malloc(size);
 }
+static void *allocate_table(size_t count, size_t width) {
+  if (table || !count || count > 6)
+    abort();
+  if (getenv("FAIL_TABLE")) {
+    mark('x');
+    return NULL;
+  }
+  workers = count;
+  mark('t');
+  return table = calloc(count, width);
+}
 static void release_block(void *ptr) {
-  if (ptr != block || !pthread_equal(parent, pthread_self()) ||
-      joined != started || memcmp(block + 5, "XYZ", 3))
+  if (!pthread_equal(parent, pthread_self()) || joined != started)
+    abort();
+  if (table && ptr == table) {
+    table = NULL;
+    mark('d');
+    free(ptr);
+    return;
+  }
+  if (table || ptr != block || memcmp(block + 5, "XYZ", 3))
     abort();
   mark('r');
   free(ptr);
 }
 static int start(pthread_t *thread, const pthread_attr_t *attr,
                  void *(*callback)(void *), void *arg) {
-  if (started == 1 && getenv("FAIL_SECOND"))
+  if ((started == 1 && getenv("FAIL_SECOND")) ||
+      (started == 2 && getenv("FAIL_THIRD")))
     return EAGAIN;
   int rc = pthread_create(thread, attr, callback, arg);
   if (!rc) {
@@ -70,7 +89,7 @@ static int join(pthread_t thread, void **result) {
   if (rc)
     return rc;
   joined++;
-  if (getenv("FAIL_JOIN") && joined == 2) {
+  if (getenv("FAIL_JOIN") && joined == workers) {
     if (signal(SIGABRT, aborted) == SIG_ERR)
       abort();
     mark('f');
@@ -88,24 +107,40 @@ static ssize_t observe(int fd, const void *data, size_t size) {
     mark('p');
     return write(fd, data, size);
   }
-  unsigned part;
-  if (data == block && size == 2 && !memcmp(data, "LL", 2))
-    part = 1;
-  else if (data == block + 2 && size == 3 && !memcmp(data, "RRR", 3))
-    part = 2;
-  else
+  static const char *const slices[][6] = {
+      [1] = {"AAAAA"},
+      [2] = {"LL", "RRR"},
+      [3] = {"AA", "BB", "C"},
+      [6] = {"A", "B", "C", "D", "E", ""},
+  };
+  unsigned part = 0;
+  size_t offset = 0;
+  for (size_t i = 0; i < workers; i++) {
+    const char *slice = slices[workers][i];
+    if (!slice)
+      abort();
+    size_t len = strlen(slice);
+    if (len ? (data == block + offset && size == len && !memcmp(data, slice, len))
+            : (size == 5 && !memcmp(data, "empty", 5))) {
+      part = 1u << i;
+      break;
+    }
+    offset += len;
+  }
+  if (!part)
     abort();
   if (part == 1 && getenv("CANCEL") && raise(SIGTERM))
     abort();
   mark('w');
-  // Neither callback can return until both writes are in progress.
+  // Keep every callback in its write until all slices have arrived.
   if (atomic_fetch_or(&arrived, part) & part)
     abort();
-  while (atomic_load(&arrived) != 3)
+  while (atomic_load(&arrived) != (1u << workers) - 1)
     sched_yield();
   return size;
 }
 
+#define calloc allocate_table
 #define malloc allocate_block
 #define free release_block
 #define write observe

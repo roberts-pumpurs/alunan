@@ -304,8 +304,7 @@ static intptr_t run_group(Job *jobs, size_t count, void *context, Worker invoke)
 #endif
 
 #ifdef ALU_PARALLEL
-static intptr_t run_parallel(void *context, Worker invoke) {
-  size_t count = Threads_count(NULL);
+static intptr_t run_sized_group(size_t count, void *context, Worker invoke) {
   if (!count)
     return 2;
   Job *jobs = calloc(count, sizeof *jobs);
@@ -314,6 +313,30 @@ static intptr_t run_parallel(void *context, Worker invoke) {
   intptr_t status = run_group(jobs, count, context, invoke);
   free(jobs);
   return status;
+}
+static intptr_t run_parallel(void *context, Worker invoke) {
+  return run_sized_group(Threads_count(NULL), context, invoke);
+}
+#endif
+
+#ifdef ALU_PARTITION_WORKERS
+typedef struct {
+  void *context;
+  intptr_t (*invoke)(void *, size_t, Array);
+  Array data;
+} PartitionJob;
+static intptr_t run_partition(void *ptr, size_t index, size_t count) {
+  PartitionJob *job = ptr;
+  size_t width = job->data.len / count;
+  size_t extra = job->data.len % count;
+  size_t start = index * width + (index < extra ? index : extra);
+  Array part = {job->data.data + start, width + (index < extra)};
+  return job->invoke(job->context, index, part);
+}
+static intptr_t partition_workers(void *ptr, size_t count, Array data) {
+  PartitionJob *job = ptr;
+  job->data = data;
+  return run_sized_group(count, job, run_partition);
 }
 #endif
 

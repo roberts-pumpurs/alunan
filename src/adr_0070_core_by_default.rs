@@ -172,6 +172,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "consumeOnWorker",
             "mutateOnWorker",
             "splitOnWorkers",
+            "partitionOnWorkers",
         ],
     ),
     (
@@ -318,6 +319,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
             | "consumeOnWorker"
             | "mutateOnWorker"
             | "splitOnWorkers"
+            | "partitionOnWorkers"
             | "readPreopened"
             | "exchangeLoopback"
             | "readTransferred"
@@ -352,6 +354,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::thread", "consumeOnWorker") => crate::host::CONSUME.into(),
                 ("std::thread", "mutateOnWorker") => crate::host::MUTATE.into(),
                 ("std::thread", "splitOnWorkers") => crate::host::SPLIT.into(),
+                ("std::thread", "partitionOnWorkers") => crate::host::PARTITION.into(),
                 ("std::wasi", _)
                 | ("std::fs::publish" | "std::fs::walk" | "std::fs::transfer", _)
                 | ("std::fs", "FsList" | "ListError")

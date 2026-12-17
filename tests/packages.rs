@@ -459,30 +459,48 @@ fn mutate_on_worker_returns_the_original_storage_to_the_parent() {
     );
 }
 
-#[test]
-fn split_on_workers_joins_both_ranges_before_parent_access() {
+fn observe_worker_slices(method: &str, source: &str, script: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let source = include_str!("library/split-workers.alu");
     let launch = with_faults(dir.path(), source, include_str!("library/split-workers.c"));
     let status = Command::new("sh")
-        .arg("tests/library/split-workers.sh")
+        .arg(script)
         .arg(launch.get_program())
         .status()
         .unwrap();
     assert!(status.success());
     let report = ok(dir.path(), &["explain", "--host", "caller.alu"]);
     let text = String::from_utf8(report.stdout).unwrap();
-    assert!(text.contains("binding Threads.splitOnWorkers  ALUNAN_THREADS=all"));
-    assert!(text.contains("main -> splitOnWorkers -> Threads.count"));
-    err(
-        dir.path(),
-        &["check", "--target", "wasm32-wasip2", "caller.alu"],
-        "no binding for Threads",
+    assert!(text.contains(&format!("binding Threads.{method}  ALUNAN_THREADS=all")));
+    assert!(text.contains(&format!("main -> {method} -> Threads.count")));
+    for target in ["wasm32-wasip2", "wasm32-wasip3", "thumbv6m-none-eabi"] {
+        err(
+            dir.path(),
+            &["check", "--target", target, "caller.alu"],
+            "no binding for Threads",
+        );
+    }
+}
+
+#[test]
+fn split_on_workers_joins_both_ranges_before_parent_access() {
+    observe_worker_slices(
+        "splitOnWorkers",
+        include_str!("library/split-workers.alu"),
+        "tests/library/split-workers.sh",
     );
 }
 
 #[test]
-fn split_on_workers_accepts_empty_parts_and_excludes_spare_capacity() {
+fn partition_on_workers_joins_every_range_before_parent_access() {
+    observe_worker_slices(
+        "partitionOnWorkers",
+        include_str!("library/partition-workers.alu"),
+        "tests/library/partition-workers.sh",
+    );
+}
+
+#[test]
+fn worker_slices_accept_empty_parts_and_exclude_spare_capacity() {
     let dir = tempfile::tempdir().unwrap();
     let source = include_str!("library/split-workers.alu")
         .replace("discard Stdout.write(&data[0..data.len()]);", "")
@@ -491,17 +509,21 @@ fn split_on_workers_accepts_empty_parts_and_excludes_spare_capacity() {
             "if data.len() == 0 { return 9; }",
         )
         .replace("if index == 0 { return 17; }", "");
-    for (input, at, status, expected) in [
-        ("abcde", 0, 9, "RRRRR"),
-        ("abcde", 2, 0, "LLRRR"),
-        ("abcde", 5, 9, "LLLLL"),
-        ("abcde", 6, 2, "abcde"),
-        ("", 0, 9, ""),
-        ("", 1, 2, ""),
+    for (method, input, argument, status, expected) in [
+        ("splitOnWorkers", "abcde", 0, 9, "RRRRR"),
+        ("splitOnWorkers", "abcde", 2, 0, "LLRRR"),
+        ("splitOnWorkers", "abcde", 5, 9, "LLLLL"),
+        ("splitOnWorkers", "abcde", 6, 2, "abcde"),
+        ("splitOnWorkers", "", 0, 9, ""),
+        ("splitOnWorkers", "", 1, 2, ""),
+        ("partitionOnWorkers", "abcde", 2, 0, "LLLRR"),
+        ("partitionOnWorkers", "abcd", 2, 0, "LLRR"),
+        ("partitionOnWorkers", "", 2, 9, ""),
     ] {
         let caller = source
+            .replace("splitOnWorkers", method)
             .replace("abcde", input)
-            .replace("buffer, 2, worker", &format!("buffer, {at}, worker"));
+            .replace("buffer, 2, worker", &format!("buffer, {argument}, worker"));
         write(dir.path(), "caller.alu", &caller);
         ok(dir.path(), &["build", "caller.alu", "-o", "linked"]);
         let out = Command::new(dir.path().join("linked"))
@@ -513,15 +535,33 @@ fn split_on_workers_accepts_empty_parts_and_excludes_spare_capacity() {
         } else {
             (status, expected)
         };
-        assert_eq!(out.status.code(), Some(code), "{input} at {at}");
-        assert_eq!(out.stdout, bytes.as_bytes(), "{input} at {at}");
+        assert_eq!(
+            out.status.code(),
+            Some(code),
+            "{method}({input}, {argument})"
+        );
+        assert_eq!(
+            out.stdout,
+            bytes.as_bytes(),
+            "{method}({input}, {argument})"
+        );
     }
 }
 
 #[test]
 fn split_on_workers_requires_exclusive_access_and_an_isolated_callback() {
+    check_worker_loan(include_str!("library/split-workers.alu"));
+}
+
+#[test]
+fn partition_on_workers_requires_exclusive_access_and_an_isolated_callback() {
+    let source =
+        include_str!("library/split-workers.alu").replace("splitOnWorkers", "partitionOnWorkers");
+    check_worker_loan(&source);
+}
+
+fn check_worker_loan(source: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let source = include_str!("library/split-workers.alu");
     for (invalid, reason) in [
         (
             source
@@ -564,8 +604,8 @@ fn split_on_workers_requires_exclusive_access_and_an_isolated_callback() {
         (
             source
                 .replace(
-                    "Threads, splitOnWorkers",
-                    "Threads, parallel, splitOnWorkers",
+                    "use std::thread::{Threads,",
+                    "use std::thread::{Threads, parallel,",
                 )
                 .replace(
                     "fn worker",

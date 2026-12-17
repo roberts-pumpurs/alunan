@@ -1080,6 +1080,7 @@ pub fn readable(message: &str) -> String {
             if [
                 "Parallel",
                 "SplitOnWorkers",
+                "PartitionOnWorkers",
                 "WithLine",
                 "WithConnection",
                 "Serve",

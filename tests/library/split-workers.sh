@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-unset ALUNAN_THREADS ONE_CPU CANCEL FAIL_SECOND FAIL_JOIN
+unset ALUNAN_THREADS ONE_CPU CANCEL FAIL_SECOND FAIL_THIRD FAIL_JOIN
 trace=$(mktemp)
 trap 'rm -f "$trace"' EXIT
 check() {
