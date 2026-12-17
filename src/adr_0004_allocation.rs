@@ -136,5 +136,60 @@ impl Buffer {
     }
 }
 
+// Guest allocations use the target record layout. Interpreter values have
+// their own host representation, just as they do in a local variable.
+pub struct Sequence<T> {
+    items: Vec<T>,
+    block: Vec<u8>,
+    capacity: usize,
+    stride: usize,
+}
+
+impl<T> Sequence<T> {
+    pub fn new(stride: usize) -> Self {
+        Self {
+            items: Vec::new(),
+            block: Vec::new(),
+            capacity: 0,
+            stride,
+        }
+    }
+
+    pub fn items(&self) -> &[T] {
+        &self.items
+    }
+
+    pub fn append(&mut self, item: T, allocator: &mut dyn Allocator) -> Result<(), Failure> {
+        if self.items.len() == self.capacity {
+            let capacity = self
+                .capacity
+                .checked_mul(2)
+                .ok_or(Failure::OutOfMemory)?
+                .max(1);
+            let bytes = capacity
+                .checked_mul(self.stride)
+                .filter(|&n| n <= crate::adr_0069_compilation_targets::maximum())
+                .ok_or(Failure::OutOfMemory)?;
+            self.items
+                .try_reserve_exact(capacity - self.items.len())
+                .map_err(|_| Failure::OutOfMemory)?;
+            let next = allocator.allocate(bytes)?;
+            let old = std::mem::replace(&mut self.block, next);
+            if self.capacity != 0 {
+                allocator.free(old);
+            }
+            self.capacity = capacity;
+        }
+        self.items.push(item);
+        Ok(())
+    }
+
+    pub fn free(self, allocator: &mut dyn Allocator) {
+        if self.capacity != 0 {
+            allocator.free(self.block);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
