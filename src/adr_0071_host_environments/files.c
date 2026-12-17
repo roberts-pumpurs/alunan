@@ -72,10 +72,17 @@ static int open_regular(int root, Bytes name, int access, int *out) {
   char path[PATH_MAX];
   memcpy(path, name.data, name.len);
   path[name.len] = 0;
-  char *slash = strchr(path, '/');
-  if (*path == '.' || slash == path ||
-      (slash && (!slash[1] || slash[1] == '.' || strchr(slash + 1, '/'))))
-    return OPEN_FAILURE(Denied);
+  const char *component = path;
+  for (;;) {
+    if (!*component || *component == '.' || *component == '/')
+      return OPEN_FAILURE(Denied);
+    const char *slash = strchr(component, '/');
+    if (!slash)
+      break;
+    if (component != path && access != O_RDONLY)
+      return OPEN_FAILURE(Denied);
+    component = slash + 1;
+  }
   int flags = access | O_NONBLOCK | O_CLOEXEC;
   int fd;
 #ifdef __linux__
