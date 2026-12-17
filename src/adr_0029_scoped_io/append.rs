@@ -58,7 +58,21 @@ pub trait File {
     fn close(&self) -> std::io::Result<()>;
 }
 
+#[cfg(test)]
+thread_local! {
+    pub static SCANS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
 pub fn matches(pattern: &[u8], path: &[u8]) -> bool {
+    #[cfg(test)]
+    {
+        let (parts, paths) = SCANS.get();
+        SCANS.set(if pattern == b"*" {
+            (parts + 1, paths)
+        } else {
+            (parts, paths + 1)
+        });
+    }
     fn split(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
         let at = bytes.iter().position(|&b| b == b'/')?;
         Some((&bytes[..at], &bytes[at + 1..]))

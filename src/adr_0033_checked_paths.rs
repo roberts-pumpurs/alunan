@@ -57,12 +57,15 @@ impl Signature {
     }
 }
 
+struct PathRule {
+    policy: Option<Record>,
+    component: bool,
+}
+
 // Only a direct invocation of the byte matcher with the policy's own
 // pattern and the original parameter can replace an open's spelling check.
-fn path_rule(sig: &Signature, body: &Body, constants: &Constants) -> bool {
-    let Some(policy) = &sig.policy else {
-        return false;
-    };
+fn path_rule(sig: &Signature, body: &Body, constants: &Constants) -> Option<PathRule> {
+    let policy = sig.policy.as_ref()?;
     if policy.contract != "PathPolicy"
         || !sig.captures.is_empty()
         || !sig.needs.is_empty()
@@ -71,35 +74,45 @@ fn path_rule(sig: &Signature, body: &Body, constants: &Constants) -> bool {
         || sig.result != Ty::Bool
         || body.blocks.len() != 1
     {
-        return false;
+        return None;
     }
     let block = &body.blocks[body.entry];
     let [pattern, test] = block.instructions.as_slice() else {
-        return false;
+        return None;
     };
     let Op::MatchesPath(rule, raw) = test.op else {
-        return false;
+        return None;
     };
     if rule != pattern.dest
         || Some(raw) != body.locals.iter().next().map(|(id, _)| id)
         || block.exit != Exit::Return(Some(test.dest))
     {
-        return false;
+        return None;
     }
-    match (policy.record, &pattern.op) {
+    let component = match (policy.record, &pattern.op) {
         (Some(r), Op::Bytes(bytes)) => {
-            matches!(constants.get(r, "pattern", &body.sites[pattern.site]), Ok(Some(p)) if p == *bytes)
+            if !matches!(constants.get(r, "pattern", &body.sites[pattern.site]), Ok(Some(p)) if p == *bytes)
+            {
+                return None;
+            }
+            bytes.as_ref() == b"*"
         }
-        (None, Op::Call(Target::Abstract(field), args, None)) => {
-            field == "PathPolicy.pattern" && args.is_empty()
+        (None, Op::Call(Target::Abstract(field), args, None))
+            if field == "PathPolicy.pattern" && args.is_empty() =>
+        {
+            false
         }
-        _ => false,
-    }
+        _ => return None,
+    };
+    Some(PathRule {
+        policy: policy.record,
+        component,
+    })
 }
 
 pub struct Rules {
     classes: Vec<Option<usize>>,
-    paths: HashMap<usize, Option<Record>>,
+    paths: HashMap<usize, PathRule>,
 }
 
 impl Rules {
@@ -113,8 +126,7 @@ impl Rules {
             .iter()
             .zip(bodies)
             .enumerate()
-            .filter(|(_, (sig, body))| path_rule(sig, body, constants))
-            .map(|(i, (sig, _))| (i, sig.policy.as_ref().unwrap().record))
+            .filter_map(|(i, (sig, body))| path_rule(sig, body, constants).map(|rule| (i, rule)))
             .collect();
         let mut classes = vec![None; bodies.len()];
         let mut rules = HashMap::new();
@@ -133,8 +145,16 @@ impl Rules {
         Self { classes, paths }
     }
 
+    pub fn proves_component(&self, predicate: usize) -> bool {
+        self.paths
+            .get(&predicate)
+            .is_some_and(|rule| rule.component)
+    }
+
     pub fn proves_path(&self, predicate: usize, policy: Option<Record>) -> bool {
-        self.paths.get(&predicate) == Some(&policy)
+        self.paths
+            .get(&predicate)
+            .is_some_and(|rule| rule.policy == policy)
     }
 
     pub fn contains(&self, function: usize) -> bool {
