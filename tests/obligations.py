@@ -11,9 +11,9 @@ ALUNAN = ROOT / "target/debug/alunan"
 SOURCE = ROOT / "tests/programs/obligations.alu"
 
 
-def prove(item, *options, status=0):
+def prove(item, *options, source=SOURCE, status=0):
     result = subprocess.run(
-        [ALUNAN, "prove-lean", "--item", item, *options, SOURCE],
+        [ALUNAN, "prove-lean", "--item", item, *options, source],
         capture_output=True,
         check=False,
         text=True,
@@ -194,6 +194,39 @@ with tempfile.TemporaryDirectory() as directory:
         assert "omega could not prove" in failure, failure
     print("Lean rejected unchanged sums, underflow in each arm and overflow after a missed break")
 
+    # With columns = 3, (1, 0) becomes (0, 3). The sum increases.
+    (work / "Obligations.lean").write_text(prove("resetPair").stdout)
+    graph = subprocess.check_output(
+        [ALUNAN, "dump-lean", "--item", "resetPair", SOURCE], text=True,
+    )
+    for before, after in [
+        ("13, .constant 1", "13, .constant 0"),  # Stall the column.
+        ("14, .constant 1", "14, .constant 2"),  # Underflow at row 1.
+        (".binary .sub 2 14", ".copy 0"),  # Reset both words and repeat.
+        ("⟨[], .jump 1⟩", "⟨[], .jump 7⟩"),  # Cycle without visiting the header.
+    ]:
+        assert graph.count(before) == 1
+        (work / "Subject.lean").write_text(graph.replace(before, after))
+        lean("-o", "Subject.olean", "Subject.lean")
+        failure = lean("Obligations.lean", status=1)
+        assert "omega could not prove" in failure, failure
+    print("Lean rejected a stalled column, row underflow and both cycles")
+
+    # The resettable counter occupies the earlier slot.
+    clock = work / "clock.alu"
+    clock.write_text("""fn tick(minutes: usize) -> usize {
+    let mut seconds = 0;
+    let mut left = minutes;
+    while left > 0 || seconds > 0 {
+        if seconds > 0 { seconds -= 1; }
+        else { left -= 1; seconds = 59; }
+    }
+    left
+}
+""")
+    prove("tick", source=clock)
+
+prove("resetPair", "--target", "wasm32-wasip2")
 prove("reducePair", "--target", "wasm32-wasip2")
 prove("full", "--target", "wasm32-wasip2")
 prove("seek", "--target", "wasm32-wasip2")
@@ -209,16 +242,18 @@ prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
 prove("parity")
-loop = prove("resetPair", status=2)
+loop = prove("matches", source=SOURCE.with_name("comptime.alu"), status=2)
 for expected in [
-    "open obligation for resetPair",
-    "obligations.alu",
+    "open obligation for matches",
+    "comptime.alu",
     "-- exit",
     "unsolved goals",
-    "x0",
-    "x1",
+    "x0.length <",
+    "x1.length <",
+    "bytes0 :",
+    "bytes1 :",
     "∃ fuel",
 ]:
     assert expected in loop.stderr, loop.stderr
 assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
-print("Proved reducePair at both widths. A counter reset still leaves a fuel goal.")
+print("Proved reducePair and resetPair at both widths. matches still shows both input bounds.")
