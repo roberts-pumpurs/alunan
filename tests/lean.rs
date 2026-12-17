@@ -362,6 +362,16 @@ fn claim() -> Result<Launch, GraphError> { Ok(Launch.Start(0)) }",
 }
 
 #[test]
+fn record_payload_enum_export_stops_at_the_result_type() {
+    let error = export(Path::new("tests/programs/issue-step.alu"), "nextIssue").unwrap_err();
+    assert!(
+        error.contains("Lean export does not support type Result<Step, DecodeError>")
+            && error.contains("issue-step.alu:5:"),
+        "{error}"
+    );
+}
+
+#[test]
 fn cursor_export_preserves_the_error_declaration_and_rejects_larger_layouts() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("cursor.alu");

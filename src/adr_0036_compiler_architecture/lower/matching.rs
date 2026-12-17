@@ -621,6 +621,10 @@ impl Builder<'_> {
                     let ty = match c.payload.field(index) {
                         recover::Field::Error(e) => error_type(e),
                         recover::Field::Value(set) => set.shape().ty(),
+                        recover::Field::Record(record) if borrow.is_some() => {
+                            Ty::SelfRef(record, None)
+                        }
+                        recover::Field::Record(record) => Ty::Record(record),
                         recover::Field::Owner(_) => success.unwrap().ty(),
                     };
                     self.emit(ty, Op::UnwrapError(input, index), &arm.span)

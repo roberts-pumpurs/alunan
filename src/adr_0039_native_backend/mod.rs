@@ -8,7 +8,10 @@ use crate::{
     patterns::Case,
     stream::Failure,
 };
-use std::{collections::BTreeSet, fmt::Write};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+};
 
 fn paired(t: Ty) -> bool {
     matches!(t, Ty::Error(e) | Ty::BorrowedError(e) | Ty::Result(_, e) if e.paired())
@@ -84,6 +87,32 @@ pub(crate) fn record_layout(
         layout = layout.extend(member).ok()?.0;
     }
     Some(layout.pad_to_align())
+}
+
+fn enum_tag(t: Ty) -> Option<u32> {
+    match t {
+        Ty::Error(e) | Ty::BorrowedError(e) if e.single() => Some(e.tag()),
+        Ty::Result(ResultShape::Payload(e), _) => Some(e.tag()),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+struct RecordEnums {
+    by_tag: BTreeMap<u32, BTreeSet<usize>>,
+}
+
+impl RecordEnums {
+    fn tag(&self, t: Ty) -> Option<u32> {
+        enum_tag(t).filter(|tag| self.by_tag.contains_key(tag))
+    }
+
+    fn ty(&self, t: Ty) -> std::borrow::Cow<'static, str> {
+        match self.tag(t) {
+            Some(tag) => format!("Enum{tag}").into(),
+            None => ty(t),
+        }
+    }
 }
 
 fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
@@ -216,7 +245,8 @@ fn tag(member: Errors) -> String {
 
 // A propagation or match can widen or narrow the error set. Copy a
 // second field only when both layouts can carry a two-field failure.
-fn forward(source: String, from: Ty, to: Ty) -> String {
+fn forward(source: String, from: Ty, to: Ty, enums: &RecordEnums) -> String {
+    let ty = |t| enums.ty(t);
     if matches!((from, to), (Ty::Union(_), Ty::Union(_))) && ty(from) != ty(to) {
         return format!("({}){{.tag={source}.tag, .value={source}.value}}", ty(to));
     }
@@ -295,7 +325,10 @@ fn success_fields(value: &str, layout: Ty) -> String {
     }
 }
 
-fn success_payload(result: &str, dest: Ty) -> String {
+fn success_payload(result: &str, dest: Ty, enums: &RecordEnums) -> String {
+    if let Some(tag) = enums.tag(dest) {
+        return format!("retag{tag}({result}, {tag})");
+    }
     match dest {
         Ty::Union(_) => format!(
             "({}){{.tag={result}.variant, .value={result}.value}}",
@@ -315,7 +348,9 @@ fn statement(
     body: &Body,
     captures: usize,
     aliases: &crate::aliases::Aliases,
+    enums: &RecordEnums,
 ) -> String {
+    let ty = |t| enums.ty(t);
     let local = |id| binding(id, captures);
     let scalar_bits = |id: LocalId| {
         if body.locals[id].0 == Ty::Float {
@@ -326,7 +361,9 @@ fn statement(
     };
     // A union value and a nested error never occupy the same first field.
     let error_value = |id: LocalId| {
-        if matches!(body.locals[id].0, Ty::Union(_)) {
+        if let Ty::Record(r) = body.locals[id].0 {
+            format!(".r{}={}", r.id, local(id))
+        } else if matches!(body.locals[id].0, Ty::Union(_)) {
             let from = local(id);
             format!(".cause={from}.tag, .value={from}.value")
         } else {
@@ -393,7 +430,7 @@ fn statement(
         Op::WrapError(x, c) => {
             let from = body.locals[*x].0;
             let to = body.locals[inst.dest].0;
-            let source = forward(local(*x), from, to);
+            let source = forward(local(*x), from, to, enums);
             let wrap = format!(
                 "{dst}.member = {dst}.cause; {dst}.cause_variant = {dst}.variant; {dst}.cause = {dst}.error; {dst}.variant = {}; {dst}.error = {};",
                 c.index + 1,
@@ -412,6 +449,17 @@ fn statement(
                 ty(body.locals[inst.dest].0),
                 local(*owner)
             )
+        }
+        Op::UnwrapError(x, 0)
+            if enums.tag(body.locals[*x].0).is_some()
+                && let Ty::Record(r) | Ty::SelfRef(r, _) = body.locals[inst.dest].0 =>
+        {
+            let borrow = if matches!(body.locals[inst.dest].0, Ty::SelfRef(..)) {
+                "&"
+            } else {
+                ""
+            };
+            format!("{borrow}{}.r{}", local(*x), r.id)
         }
         Op::UnwrapError(x, 0) if matches!(body.locals[inst.dest].0, Ty::SelfRef(..)) => {
             format!("&{}.record", local(*x))
@@ -442,6 +490,7 @@ fn statement(
                 crate::recover::Field::Owner(crate::recover::CleanupOwner::Buffer(_)) => {
                     format!(".buffer=*{a}")
                 }
+                crate::recover::Field::Record(_) => unreachable!("record variants have one field"),
                 crate::recover::Field::Value(_) => error_value(*first_id),
                 crate::recover::Field::Error(_) => format!(
                     ".cause={a}.error, .cause_variant={a}.variant, .member={a}.cause, .value={a}.value"
@@ -580,7 +629,12 @@ fn statement(
         {
             format!("&{}", local(*x))
         }
-        Op::Copy(x) => forward(local(*x), body.locals[*x].0, body.locals[inst.dest].0),
+        Op::Copy(x) => forward(
+            local(*x),
+            body.locals[*x].0,
+            body.locals[inst.dest].0,
+            enums,
+        ),
         Op::Take(x) | Op::MoveBuffer(x) => local(*x),
         Op::Payload(x) if body.locals[*x].0.nested_result() => format!("{}.inner", local(*x)),
         Op::Payload(x) if matches!(body.locals[inst.dest].0, Ty::SelfRef(..)) => {
@@ -609,7 +663,7 @@ fn statement(
         Op::Utf8(x) => format!("validate_utf8({})", local(*x)),
         Op::Utf8Incomplete(x) => format!("{}.error == UTF8_INCOMPLETE", local(*x)),
         Op::Payload(x) | Op::ReadSuccess(x) => {
-            success_payload(&local(*x), body.locals[inst.dest].0)
+            success_payload(&local(*x), body.locals[inst.dest].0, enums)
         }
         Op::Utf8Offset(x) | Op::PanicCode(x) => format!("{}.value", local(*x)),
         Op::Inject(id, member) => format!(
@@ -935,6 +989,9 @@ fn statement(
             };
             format!("{writer}.call({writer}.context, {})", local(*x))
         }
+        Op::Ok(x) if let Some(tag) = enums.tag(body.locals[inst.dest].0) => {
+            format!("retag{tag}({}, OK)", local(*x))
+        }
         Op::Ok(x) if body.locals[inst.dest].0.text_result() => {
             format!("(TextResult){{.error=OK,.text={}}}", local(*x))
         }
@@ -943,7 +1000,7 @@ fn statement(
         {
             // A catch removes the outer error member from the inner result.
             // That member may have been the only two-field variant.
-            let value = forward(local(*x), body.locals[*x].0, inner.ty());
+            let value = forward(local(*x), body.locals[*x].0, inner.ty(), enums);
             format!(
                 "({}){{.error=OK, .inner={value}}}",
                 ty(body.locals[inst.dest].0)
@@ -1042,14 +1099,17 @@ fn statement(
     format!("{dst} = {expr};")
 }
 
-fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
+fn exit(e: &Exit, result: Ty, captures: usize, body: &Body, enums: &RecordEnums) -> String {
     let local = |id| binding(id, captures);
     match *e {
         Exit::Diverge => ";".into(),
         Exit::Return(Some(x)) if matches!(result, Ty::Buffer(_)) => {
             format!("return *{};", local(x))
         }
-        Exit::Return(Some(x)) => format!("return {};", forward(local(x), body.locals[x].0, result)),
+        Exit::Return(Some(x)) => format!(
+            "return {};",
+            forward(local(x), body.locals[x].0, result, enums)
+        ),
         Exit::Return(None) if result == Ty::Unit => "return 0;".into(),
         Exit::Return(None) => "abort();".into(),
         Exit::Jump(next) => format!("goto {};", label(next)),
@@ -1079,7 +1139,7 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
             } else if body.locals[result].0.nested_result() {
                 format!("{x}.inner")
             } else {
-                success_payload(&x, body.locals[dest].0)
+                success_payload(&x, body.locals[dest].0, enums)
             };
             format!(
                 "if ({x}.error != OK) goto {}; {} = {payload}; goto {};",
@@ -1103,24 +1163,30 @@ fn services(sig: &Signature) -> impl Iterator<Item = usize> + '_ {
 
 // Buffer parameters are pointers to caller slots. Return the header
 // itself so no pointer into the callee frame can escape.
-fn return_type(result: Ty) -> std::borrow::Cow<'static, str> {
+fn return_type(result: Ty, enums: &RecordEnums) -> std::borrow::Cow<'static, str> {
     match result {
         Ty::Buffer(_) => "Buffer".into(),
-        other => ty(other),
+        other => enums.ty(other),
     }
 }
 
-fn prototype(sig: &Signature, i: usize, method: bool) -> String {
-    adapter_prototype(sig, i, method, 0)
+fn prototype(sig: &Signature, i: usize, method: bool, enums: &RecordEnums) -> String {
+    adapter_prototype(sig, i, method, 0, enums)
 }
-fn adapter_prototype(sig: &Signature, i: usize, method: bool, bound: usize) -> String {
+fn adapter_prototype(
+    sig: &Signature,
+    i: usize,
+    method: bool,
+    bound: usize,
+    enums: &RecordEnums,
+) -> String {
     let i = adapter(i, bound);
     let mut args = Vec::new();
     if method {
         args.push("void *context".to_owned());
     }
     for (n, (_, t)) in sig.params.iter().enumerate().skip(bound) {
-        args.push(format!("{} v{}", ty(*t), n + sig.captures.len()));
+        args.push(format!("{} v{}", enums.ty(*t), n + sig.captures.len()));
     }
     if !method {
         for (slot, id) in services(sig).enumerate() {
@@ -1133,7 +1199,7 @@ fn adapter_prototype(sig: &Signature, i: usize, method: bool, bound: usize) -> S
     let result = if sig.result == Ty::Never {
         "_Noreturn void".into()
     } else {
-        return_type(sig.result)
+        return_type(sig.result, enums)
     };
     let prefix = if method { "method" } else { "f" };
     format!("static {result} {prefix}{i}({})", args.join(", "))
@@ -1146,6 +1212,7 @@ fn interfaces(
     program: &Program,
     methods: &BTreeSet<usize>,
     required: &BTreeSet<usize>,
+    enums: &RecordEnums,
 ) {
     for &i in required {
         let service = &program.interfaces[i];
@@ -1165,11 +1232,11 @@ fn interfaces(
         writeln!(c, "// {}\ntypedef struct {{", service.name).unwrap();
         for (slot, op) in service.operations.iter().enumerate() {
             let mut args = vec![std::borrow::Cow::Borrowed("void *")];
-            args.extend(op.params.iter().map(|(_, t)| ty(*t)));
+            args.extend(op.params.iter().map(|(_, t)| enums.ty(*t)));
             writeln!(
                 c,
                 "    void *ctx{slot}; {} (*op{slot})({}); // {}",
-                return_type(op.result),
+                return_type(op.result, enums),
                 args.join(", "),
                 op.name
             )
@@ -1184,7 +1251,7 @@ fn interfaces(
         }
         c.push_str("typedef struct {\n");
         for (n, (_, t)) in f.captures.iter().enumerate() {
-            writeln!(c, "    {} *v{n};", ty(*t)).unwrap();
+            writeln!(c, "    {} *v{n};", enums.ty(*t)).unwrap();
         }
         for (slot, id) in services(f).enumerate() {
             writeln!(c, "    S{id} s{slot};").unwrap();
@@ -1475,6 +1542,7 @@ static {result} alu_rust_{index}({view}) {{
         .iter()
         .flat_map(|&i| program.bodies[i].locals.values().map(|l| l.0));
     let mut values = BTreeSet::new();
+    let mut members = BTreeSet::new();
     let mut slices = BTreeSet::new();
     let mut results = BTreeSet::new();
     let mut recoveries = BTreeSet::new();
@@ -1486,6 +1554,9 @@ static {result} alu_rust_{index}({view}) {{
     let mut union = false;
     let mut float = false;
     for layout in locals.chain(parameters) {
+        if let Some(tag) = enum_tag(layout) {
+            members.insert(tag);
+        }
         capability |= matches!(layout, Ty::Capability(..));
         directory |= matches!(layout, Ty::AppendDir(_)) || layout.owns_file();
         arena |= layout == Ty::Arena;
@@ -1505,6 +1576,20 @@ static {result} alu_rust_{index}({view}) {{
             projections.insert((record.id, writes));
         } else if let Some(record) = layout.record() {
             values.insert(record.id);
+        }
+    }
+    let mut enums = RecordEnums::default();
+    for (member, _, variants) in program.aliases.enums() {
+        if !members.contains(&member.tag()) || program.aliases.leaf(member) {
+            continue;
+        }
+        for index in 0..variants.len() {
+            if let Some(payload) = program.aliases.payload(member, index)
+                && let crate::recover::Field::Record(r) = payload.first
+            {
+                enums.by_tag.entry(member.tag()).or_default().insert(r.id);
+                values.insert(r.id);
+            }
         }
     }
     // Fields resolve before their enclosing declaration. Walk backwards
@@ -1645,6 +1730,14 @@ static {result} alu_rust_{index}({view}) {{
             }
         }
     }
+    for (tag, records) in &enums.by_tag {
+        c.push_str("typedef struct { RESULT_HEADER; union { struct { uint64_t value, second; };");
+        for id in records {
+            write!(c, " R{id} r{id};").unwrap();
+        }
+        writeln!(c, " }}; }} Enum{tag};").unwrap();
+        writeln!(c, "static Enum{tag} retag{tag}(Enum{tag} v, uint8_t error) {{ v.error = error; return v; }}").unwrap();
+    }
     let operations = || {
         used.iter()
             .flat_map(|&i| program.bodies[i].blocks.values())
@@ -1707,6 +1800,7 @@ static {result} alu_rust_{index}({view}) {{
             .chain(callbacks.iter().filter(|(_, n)| *n == 0).map(|(i, _)| *i))
             .collect(),
         &required,
+        &enums,
     );
     let lines = source
         .match_indices('\n')
@@ -1722,7 +1816,7 @@ static {result} alu_rust_{index}({view}) {{
         writeln!(
             c,
             "{};",
-            prototype(&program.signatures[i], i, methods.contains(&i))
+            prototype(&program.signatures[i], i, methods.contains(&i), &enums)
         )
         .unwrap();
     }
@@ -1734,7 +1828,7 @@ static {result} alu_rust_{index}({view}) {{
         if bound > 0 {
             c.push_str("typedef struct {\n");
             for (n, (_, t)) in sig.params[..bound].iter().enumerate() {
-                writeln!(c, "    {} const *v{n};", ty(*t)).unwrap();
+                writeln!(c, "    {} const *v{n};", enums.ty(*t)).unwrap();
             }
             for (slot, service) in services(sig).enumerate() {
                 writeln!(c, "    S{service} s{slot};").unwrap();
@@ -1763,7 +1857,7 @@ static {result} alu_rust_{index}({view}) {{
         writeln!(
             c,
             "{} {{ {ret}f{i}({}); }}",
-            adapter_prototype(sig, i, true, bound),
+            adapter_prototype(sig, i, true, bound, &enums),
             args.join(", ")
         )
         .unwrap();
@@ -1798,7 +1892,7 @@ static {result} alu_rust_{index}({view}) {{
             "\n// {} at line {}\n{} {{",
             sig.name,
             line(&sig.span),
-            prototype(&program.signatures[i], i, methods.contains(&i))
+            prototype(&program.signatures[i], i, methods.contains(&i), &enums)
         )
         .unwrap();
         if connection {
@@ -1868,7 +1962,7 @@ static {result} alu_rust_{index}({view}) {{
                 )
                 .unwrap();
             } else if l.0 != Ty::Never {
-                writeln!(c, "    {} {};", ty(l.0), local(id)).unwrap();
+                writeln!(c, "    {} {};", enums.ty(l.0), local(id)).unwrap();
             }
         }
         let frame = reserve && frames::frame(body) > 0;
@@ -1919,7 +2013,7 @@ static {result} alu_rust_{index}({view}) {{
                 writeln!(
                     c,
                     "    {} // line {}",
-                    statement(inst, body, captures, &program.aliases),
+                    statement(inst, body, captures, &program.aliases, &enums),
                     line(&body.sites[inst.site])
                 )
                 .unwrap();
@@ -1933,7 +2027,7 @@ static {result} alu_rust_{index}({view}) {{
             writeln!(
                 c,
                 "    {} // line {}",
-                exit(&block.exit, sig.result, captures, body),
+                exit(&block.exit, sig.result, captures, body, &enums),
                 line(&body.sites[block.site])
             )
             .unwrap();

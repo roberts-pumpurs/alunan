@@ -898,8 +898,7 @@ pub fn resolve(
             .declare(name, parameter, contract, ty)?;
     }
     let (mut generic, mut functions) = crate::aliases::generics::partition(&aliases, functions);
-    crate::aliases::resolve(&mut out.defs.aliases, aliases, &functions)?;
-    out.defs.aliases.resolve_payloads(payloads)?;
+    crate::aliases::resolve(&mut out.defs.aliases, aliases, &functions, payloads)?;
     out.defs.constants =
         crate::adr_0035_library_policies::constants::resolve(&out.defs.aliases, constants)?;
     for (_, _, parameter, _, _) in &services {

@@ -124,6 +124,8 @@ enum Value<'a> {
     Array(Box<[u8]>),
     SlicePair([(usize, usize, usize); 2]),
     Record(Box<[Value<'a>]>),
+    RecordVariant(Errors, usize, Box<[Value<'a>]>),
+    RecordVariantSuccess(Errors, usize, Box<[Value<'a>]>),
     Receiver(usize),
     FieldAddress(usize, usize),
     Fields(usize, &'a [usize]),
@@ -197,6 +199,12 @@ impl<'v> Value<'v> {
             Self::FieldAddress(slot, i) => Self::FieldAddress(slot, i),
             Self::Fields(slot, indices) => Self::Fields(slot, indices),
             Self::Record(ref fields) => Self::Record(fields.iter().map(Self::copy).collect()),
+            Self::RecordVariant(member, index, ref fields) => {
+                Self::RecordVariant(member, index, fields.iter().map(Self::copy).collect())
+            }
+            Self::RecordVariantSuccess(member, index, ref fields) => {
+                Self::RecordVariantSuccess(member, index, fields.iter().map(Self::copy).collect())
+            }
             Self::ResultPair(parts) => Self::ResultPair(parts),
             Self::Bytes(b) => Self::Bytes(b),
             Self::Parts(base, parts) => Self::Parts(base, parts),
@@ -347,6 +355,18 @@ impl<'v> Value<'v> {
         }
     }
 
+    fn nested_success(&self) -> Option<Self> {
+        match self {
+            Self::NestedSuccess(inner) => Some(Self::load_result(*inner)),
+            Self::RecordVariantSuccess(member, index, fields) => Some(Self::RecordVariant(
+                *member,
+                *index,
+                fields.iter().map(Self::copy).collect(),
+            )),
+            _ => None,
+        }
+    }
+
     fn result(&self) -> Result<usize, Fault> {
         // A successful view, union or owner uses its ordinary representation.
         if matches!(
@@ -359,8 +379,12 @@ impl<'v> Value<'v> {
                 | Self::Record(_)
                 | Self::File(_)
                 | Self::NestedSuccess(_)
+                | Self::RecordVariantSuccess(..)
         ) {
             return Ok(0);
+        }
+        if let Self::RecordVariant(member, index, _) = self {
+            return Err(Fault::Plain(Failure::Variant(*member, *index)));
         }
         if let Self::OwnedFailure(_, error, _)
         | Self::RecordFailure(_, error)
@@ -431,7 +455,10 @@ fn field_slot(stack: &[Value<'_>], mut slot: usize, mut field: usize) -> (usize,
                 field = indices[field];
                 slot = *parent;
             }
-            Value::Record(_) | Value::RecordFailure(..) | Value::FieldAddress(..) => {
+            Value::Record(_)
+            | Value::RecordVariant(..)
+            | Value::RecordFailure(..)
+            | Value::FieldAddress(..) => {
                 return (slot, field);
             }
             _ => unreachable!("checked struct"),
@@ -445,7 +472,10 @@ fn field_at<'a, 'v>(stack: &'a mut [Value<'v>], slot: usize, field: usize) -> &'
         Value::FieldAddress(parent, index) => field_at(stack, parent, index),
         _ => &mut stack[slot],
     };
-    let (Value::Record(fields) | Value::RecordFailure(fields, _)) = record else {
+    let (Value::Record(fields)
+    | Value::RecordVariant(_, _, fields)
+    | Value::RecordFailure(fields, _)) = record
+    else {
         unreachable!("checked struct")
     };
     &mut fields[field]
@@ -914,9 +944,7 @@ impl Program {
                             case.matches(value.result().map_err(Fault::outer), tag) as usize
                         )
                     }
-                    Op::Payload(id) if let Value::NestedSuccess(inner) = get(*id) => {
-                        Value::load_result(*inner)
-                    }
+                    Op::Payload(id) if let Some(inner) = get(*id).nested_success() => inner,
                     Op::Payload(id) | Op::UnwrapError(id, 0)
                         if matches!(body.locals[instr.dest].0, Ty::SelfRef(..)) =>
                     {
@@ -1408,6 +1436,12 @@ impl Program {
                     Op::EnumError(src, member) => {
                         Value::plain(Err(Failure::Variant(*member, get(*src).scalar())))
                     }
+                    Op::ScalarError(src, c) if matches!(body.locals[*src].0, Ty::Record(_)) => {
+                        let Value::Record(fields) = stack[scope.slot(*src)].take_owned() else {
+                            unreachable!("checked record payload")
+                        };
+                        Value::RecordVariant(c.member, c.index, fields)
+                    }
                     Op::ScalarError(src, c) => Value::Result(Err(Fault::Fields(
                         c.member,
                         c.index,
@@ -1466,9 +1500,10 @@ impl Program {
                     Op::UnwrapError(src, 0)
                         if matches!(body.locals[instr.dest].0, Ty::Record(_)) =>
                     {
-                        let Value::RecordFailure(fields, _) = stack[scope.slot(*src)].take_owned()
+                        let (Value::RecordFailure(fields, _) | Value::RecordVariant(_, _, fields)) =
+                            stack[scope.slot(*src)].take_owned()
                         else {
-                            unreachable!("checked recovery handle")
+                            unreachable!("checked record payload")
                         };
                         Value::Record(fields)
                     }
@@ -1493,6 +1528,7 @@ impl Program {
                             }
                         };
                         match c.payload.first {
+                            Field::Record(_) => unreachable!("record variants have one field"),
                             Field::Value(_) => {
                                 pair(Ok(Payload::save(&stack[scope.slot(*a)])), retry)
                             }
@@ -1572,6 +1608,15 @@ impl Program {
                             || matches!(body.locals[*value].0, Ty::Union(_)) =>
                     {
                         get(*value).copy()
+                    }
+                    Op::Ok(value)
+                        if let Value::RecordVariant(member, index, fields) = get(*value) =>
+                    {
+                        Value::RecordVariantSuccess(
+                            *member,
+                            *index,
+                            fields.iter().map(Value::copy).collect(),
+                        )
                     }
                     Op::Ok(value)
                         if matches!(body.locals[*value].0, Ty::Error(_) | Ty::Result(..)) =>
@@ -1732,8 +1777,8 @@ impl Program {
                                 unreachable!("checked successful buffer")
                             };
                             Value::Buffer(owner)
-                        } else if let Value::NestedSuccess(inner) = get(result) {
-                            Value::load_result(*inner)
+                        } else if let Some(inner) = get(result).nested_success() {
+                            inner
                         } else {
                             Value::Scalar(n)
                         };
