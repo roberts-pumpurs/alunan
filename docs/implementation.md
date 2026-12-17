@@ -105,9 +105,10 @@ first caller. Each step below can fail independently.
       while preserving the return value.
 - [ ] Extract the scheduler's `claim` and `ready` with the dependency
       callback. Reject a claim after cancellation or a failed prerequisite.
-- [ ] Index task names and dependencies once. Compare planned order and
+- [x] [Index task names and dependencies](adr/0415-task-index.md) once. Compare planned order and
       error offsets against the callback implementation. Check duplicate
       names, forward references, missing names and cycles.
+- [ ] Use the indexed preview for `tasks` and keep execution grants unchanged.
 - [ ] Use the index to exercise typed collections and generic iterators.
       Compare allocation failures and cleanup across both engines.
 
@@ -124,6 +125,8 @@ first caller. Each step below can fail independently.
       on truncation or a malformed record.
 - [ ] Check redirects, uploads and connection reuse with independent
       peers. Measure peak memory under a slow consumer.
+- [x] [Reproduce the Rust TLS build refusal](adr/0520-rust-tls-client.md)
+      with the locked client and provider graphs separately.
 - [ ] Check HTTPS identity with an explicit trust root. Reject a wrong
       name or issuer before sending application data.
 

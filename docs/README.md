@@ -355,8 +355,10 @@ driver and interrupt APIs to the rules they depend on.
 | [0412. Run two ready tasks together](adr/0412-parallel-tasks.md) | Implemented for two direct children | Trace which task supplies the first failed status when children finish in reverse order. |
 | [0413. Reuse a task after verifying its inputs and outputs](adr/0413-incremental-tasks.md) | Implemented for serial builds | Find why a task ran again and which changes invalidate its dependents. |
 | [0414. Convert a bounded usize to Int](adr/0414-checked-int-conversion.md) | Implemented for target-sized integers | Find the input bound that justifies converting a child status. |
+| [0415. Index task names and dependencies before preview](adr/0415-task-index.md) | Implemented for preview | Compare lookup costs and trace a cycle to the original dependency. |
 | [0500. Stop at the end of one HTTP/1.1 response](adr/0500-http-response-framing.md) | Implemented for streamed response bytes | Locate the first byte of the next response and the end of the current payload. |
 | [0510. Decode one issue at a time into caller storage](adr/0510-document-records.md) | Implemented for issue arrays | Trace a malformed record to its byte offset and check whether any output escaped. |
+| [0520. Keep TCP in Alunan and use Rust for TLS records](adr/0520-rust-tls-client.md) | Proposed | Find which build inputs block HTTPS and what the client must verify before sending a request. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

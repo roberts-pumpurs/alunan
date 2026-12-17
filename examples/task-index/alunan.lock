@@ -1,0 +1,16 @@
+version = 1
+
+[[package]]
+name = "task_index"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+task_config = "../task-config"
+
+[[package]]
+name = "task_config"
+version = "0.1.0"
+source = "../task-config"
+
+[package.dependencies]

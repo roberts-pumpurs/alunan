@@ -1,0 +1,34 @@
+use task_index::{Edge, GraphError, PlanFailure, Problem, Range, order};
+
+fn testNewlyReadyEarlierDeclarationWins() -> Bool {
+    let rows = &[Range { first: 0, limit: 1 }, Range { first: 1, limit: 1 }, Range { first: 1, limit: 1 }];
+    let edges = &[Edge { target: 1, at: 32 }];
+    let mut tasks = [99u8; 4];
+    let Ok(_done) = order(rows, edges, &mut tasks) else { return false; };
+    tasks[0] == 1u8 && tasks[1] == 0u8 && tasks[2] == 2u8 && tasks[3] == 99u8
+}
+
+fn testCycleSkipsCompletedPrerequisite() -> Bool {
+    let rows = &[Range { first: 0, limit: 2 }, Range { first: 2, limit: 2 }, Range { first: 2, limit: 3 }];
+    let edges = &[Edge { target: 1, at: 32 }, Edge { target: 2, at: 37 }, Edge { target: 0, at: 99 }];
+    let mut tasks = [0u8; 3];
+    match order(rows, edges, &mut tasks) {
+        Err(GraphError.At(at, problem)) => at == 99 && match move problem {
+            Problem.Cycle => true,
+            _: Problem => false,
+        },
+        Ok(_) => false,
+        Err(_) => false,
+    }
+}
+
+fn testUnknownTargetIsNotReady() -> Bool {
+    let rows = &[Range { first: 0, limit: 1 }];
+    let edges = &[Edge { target: 1, at: 32 }];
+    let mut tasks = [99u8; 1];
+    match order(rows, edges, &mut tasks) {
+        Err(PlanFailure.InvalidIndex) => tasks[0] == 99u8,
+        Err(_) => false,
+        Ok(_) => false,
+    }
+}

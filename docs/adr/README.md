@@ -221,8 +221,10 @@ a hardware-independent example before adopting it as a general rule.
 * [0411. Run the package build from the validated task graph](0411-task-execution.md)
 * [0412. Run two ready tasks together](0412-parallel-tasks.md)
 * [0413. Reuse a task after verifying its inputs and outputs](0413-incremental-tasks.md)
+* [0415. Index task names and dependencies before preview](0415-task-index.md)
 * [0500. Stop at the end of one HTTP/1.1 response](0500-http-response-framing.md)
 * [0510. Decode one issue at a time into caller storage](0510-document-records.md)
+* [0520. Keep TCP in Alunan and use Rust for TLS records](0520-rust-tls-client.md)
 
 ### Hardware libraries
 

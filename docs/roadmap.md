@@ -97,6 +97,11 @@ The [planner](adr/0404-task-planning.md) connects the
 A [payload enum](adr/0403-payload-enum-results.md) can attach the task
 index to `Launch.Start` alone. The released scheduler still uses a
 separate kind and index.
+The [indexed preview](adr/0415-task-index.md) reads 128 task declarations
+once each on a reverse chain. The callback preview called the same
+decoder 25,271,101 times for identical output. These measurements
+cover planning only.
+
 The preview assumes each command succeeds. The [serial runner](adr/0411-task-execution.md)
 [prepares every request](adr/0407-task-command.md) before launching
 [granted tools](adr/0402-granted-tools.md). When the format check fails,
@@ -138,7 +143,12 @@ checks a complete JSON array before writing CSV for open issues.
 The next step is a live client. Use [separate lookup and connection
 grants](adr/0150-resolved-tcp.md), check redirect destinations before
 sending another request and test cancellation with an independent peer.
-HTTPS still needs an admitted TLS implementation and explicit trust inputs.
+
+The [TLS probe](adr/0520-rust-tls-client.md) stops before compilation.
+Both rustls 0.23.46 and ring 0.17.14 require build scripts that the Rust
+bridge rejects. HTTPS remains open until an admitted implementation
+verifies the requested name and issuer against an explicit trust root
+before the first HTTP write.
 
 ## Implementation order
 

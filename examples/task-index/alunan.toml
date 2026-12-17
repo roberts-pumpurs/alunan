@@ -1,0 +1,6 @@
+[package]
+name = "task_index"
+version = "0.1.0"
+
+[dependencies]
+task_config = { path = "../task-config" }

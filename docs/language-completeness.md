@@ -208,8 +208,10 @@ subset leaves the rest of a proposal open.
 | 0412 | [Parallel builds](adr/0412-parallel-tasks.md) claim up to two eligible tasks, wait for both children and forward results in claim order. | A free slot waits for its sibling. Parallel and serial runs can choose different task orders and report different first failures. |
 | 0413 | [Cached builds](adr/0413-incremental-tasks.md) rerun the owner of a missing output. An edited tool also changes dependent keys. Failed or interrupted runs leave no reusable success. | Serial execution. A hit requires declared inputs, matching grants, stable files and a private cache. |
 | 0414 | [Checked conversion](adr/0414-checked-int-conversion.md) proves `usize` fits `Int` for the selected target. A single guard preserves every child exit code. | Only `usize` to `Int`. Lean export rejects the conversion. |
+| 0415 | [Indexed preview](adr/0415-task-index.md) resolves names once and keeps the original dependency offsets in typed sequences. | Up to 256 tasks. Execution still uses the callback scheduler. |
 | 0500 | [HTTP response framing](adr/0500-http-response-framing.md) separates headers, payload and unused input. Both engines handle one-byte reads, chunk boundaries and pipelined replies. | GET and HEAD over HTTP/1.1. The caller sets head and line limits, manages transport and decides whether to follow a redirect. |
 | 0510 | [Issue records](adr/0510-document-records.md) decode JSON strings and write CSV rows for open issues. The caller publishes output only after checking the whole array. | A fixed schema and caller-owned buffers. The caller needs a complete body before decoding. |
+| 0520 | The [Rust TLS probe](adr/0520-rust-tls-client.md) reproduces the build refusal for both rustls and ring. | No authenticated transport. The selected graphs require build scripts. |
 
 ### What changed after writing the WebSocket pair
 
