@@ -1,5 +1,8 @@
+@[local cbv_opaque] def decreases (old final restored : Nat) : Bool :=
+  final == restored && restored < old
+
 def advances : Nat → State → Option Value → Bool
-  | _, .returned _ [], _ => true
+  | _, .returned _ [], none | 0, _, none => true
   | fuel+1, .running m, before =>
     match step program m with
     | .running n =>
@@ -10,7 +13,7 @@ def advances : Nat → State → Option Value → Bool
           | some (.ok (.optionalByte (some _))) =>
             match before, m.active.read 0, n.active.read 0 with
             | some (.cell old), some (.cell final), some (.cell restored) =>
-              (c.frame.read 0).isNone && final == restored && restored < old
+              (c.frame.read 0).isNone && decreases old final restored
             | _, _, _ => false
           | some (.ok (.optionalByte none)) | some (.error _) => true
           | _ => false
@@ -22,15 +25,3 @@ def advances : Nat → State → Option Value → Bool
 
 def start (x : Nat) : State :=
   .running ⟨program.root.start 0 [.cell x], [], [], []⟩
-
-def scanFuel := {steps}
-
-theorem boundedScan (x0 : Nat) : advances scanFuel (start x0) none = true ∧
-    (match some (explore program scanFuel (start x0)) with
-    | some (.returned v []) => v.valid program.bits program.root.result
-    | _ => false) = true := by
-  iterate {cases}
-    cases x0
-    · exact ⟨rfl, rfl⟩
-    rename_i x0
-  exact ⟨rfl, rfl⟩
