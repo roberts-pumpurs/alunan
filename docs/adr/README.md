@@ -66,6 +66,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0051. Cleanup on failure](0051-error-cleanup.md)
 * [0052. Cleanup on scope exit](0052-defer.md)
 * [0287. Defer a record release with two allocators](0287-deferred-record-release.md)
+* [0289. Count releases across finite buffer histories](0289-buffer-histories.md)
 * [0093. Foreign types and ownership](0090_rust_support/0093-types-and-ownership.md)
 * [0132. Rust owners](0132-rust-owners.md)
 
@@ -131,6 +132,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0049. Typed raises](0049-typed-raise.md)
 * [0050. Explicit propagation](0050-explicit-propagation.md)
 * [0095. Foreign failure and cleanup](0090_rust_support/0095-failure-and-cleanup.md)
+* [0288. Import a Rust function that returns an optional byte](0288-rust-optional-byte.md)
 * [0128. Rust error codes](0128-rust-error-codes.md)
 * [0224. Iterate by calling a named cursor's next method](0224-iterators.md)
 * [0226. Allow `else if` and inspect a borrowed Result or Option with `if let`](0226-conditionals.md)

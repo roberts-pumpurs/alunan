@@ -321,6 +321,8 @@ driver and interrupt APIs to the rules they depend on.
 | [0285. Lend records to workers at caller-chosen offsets](adr/0285-worker-cuts.md) | Accepted for macOS and Linux | Split a buffer at record boundaries and reject invalid offsets before starting any worker. |
 | [0286. Prove a path from the bytes written into a caller's array](adr/0286-assembled-paths.md) | Accepted for counted copies | Check the directory and stem once each before opening the assembled log path. |
 | [0287. Defer a record release with two allocators](adr/0287-deferred-record-release.md) | Accepted for two live allocator parameters | Follow a field replacement from the scheduled release to the block freed at exit. |
+| [0288. Import a Rust function that returns an optional byte](adr/0288-rust-optional-byte.md) | Accepted for foreign functions | Distinguish an empty slice from one starting with 0 or 255. |
+| [0289. Count releases across finite buffer histories](adr/0289-buffer-histories.md) | Accepted for the Lean machine | Check one release per successful allocation after any finite sequence of growth and clear operations. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

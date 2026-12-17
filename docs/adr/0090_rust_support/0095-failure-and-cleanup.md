@@ -117,6 +117,11 @@ arm64 macOS. The following cases also require checks in Alunan.
 
 ## Prototype evidence
 
+For [`Option<u8>`](../0288-rust-optional-byte.md), the adapter writes
+one byte on `Some` and leaves the slot untouched on `None`. The native
+caller checks the tag before reading the slot. The [linked test](../../../src/adr_0091_cargo_integration/tests.rs)
+checks all 256 values and termination on an invalid tag.
+
 The [hex decoder](../../../examples/rust-hex/README.md) returns
 `Result<u32, u32>`. [ADR 0128](../0128-rust-error-codes.md) defines
 the error mapping. The [boundary test](../../../src/adr_0091_cargo_integration/tests.rs)

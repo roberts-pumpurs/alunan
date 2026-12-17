@@ -131,6 +131,8 @@ input can be a shared slice, a mutable slice or a [fixed array](0093-types-and-o
 Functions without an owner input can return an owner. All functions
 can return a u32 or a [fixed byte array](0093-types-and-ownership.md#fixed-size-results).
 Each result can be the success type of a Result with a [u32 error](../0128-rust-error-codes.md).
+A foreign function can also return [`Option<u8>`](../0288-rust-optional-byte.md)
+directly. The reader checks the enum's definition in `core`.
 The module loader resolves the signature before checking the Alunan
 arguments and the caller's result handling.
 
