@@ -88,6 +88,10 @@ impl Loan {
                 .related(span.clone(), format!("this use still needs the {what}"))
             }
             .related(self.origin.clone(), "borrow starts here");
+            let error = match body.binding_sites.get(owner) {
+                Some(site) => error.related(site.clone(), "owner declared here"),
+                None => error,
+            };
             proofs.exclude(body, &conflict.when, conflict.overlap.as_ref(), error)?;
         }
         Ok(())
@@ -929,13 +933,19 @@ mod tests {
             );
             assert_eq!(out, expected);
         }
-        for conflict in ["buffer.clear();", "array[0] = b'z';"] {
+        for (conflict, owner) in [("buffer.clear();", "buffer"), ("array[0] = b'z';", "array")] {
             let bad = SOURCE.replace(
                 "Stdout.line(alias)?;",
                 &format!("{conflict} Stdout.line(alias)?;"),
             );
             let error = compile(&bad).err().unwrap();
             assert!(error.message.contains("borrowed bytes"), "{error:?}");
+            let start = bad.find(&format!("let mut {owner}")).unwrap() + "let mut ".len();
+            assert_eq!(error.labels()[1].1, "borrow starts here");
+            assert_eq!(
+                error.labels()[2],
+                (start..start + owner.len(), "owner declared here".into())
+            );
         }
         let source = include_str!("../tests/programs/early-clear.alu");
         let error = compile(source).err().unwrap().render("bad.alu", source);

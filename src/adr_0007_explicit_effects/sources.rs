@@ -217,9 +217,8 @@ impl Sources {
         })
     }
 
-    pub fn load(root: &Path) -> std::result::Result<(Self, Vec<Declaration>, Visibility), Failure> {
-        let text = fs::read_to_string(root).map_err(|e| format!("{}: {e}", root.display()))?;
-        let mut sources = Self {
+    pub(crate) fn single(root: &Path, text: String) -> Self {
+        Self {
             files: vec![File {
                 original: None,
                 path: root.to_owned(),
@@ -227,7 +226,12 @@ impl Sources {
             }],
             text,
             by_path: BTreeMap::new(),
-        };
+        }
+    }
+
+    pub fn load(root: &Path) -> std::result::Result<(Self, Vec<Declaration>, Visibility), Failure> {
+        let text = fs::read_to_string(root).map_err(|e| format!("{}: {e}", root.display()))?;
+        let mut sources = Self::single(root, text);
         let (declarations, visibility) = sources.resolve().map_err(|e| e.for_files(&sources))?;
         Ok((sources, declarations, visibility))
     }

@@ -16,6 +16,7 @@ use crate::{adr_0016_typed_blocks::Attempt, defer::Timing};
 mod matching;
 use crate::comptime::Input;
 use crate::lint::{ByteStore, Fact, Operand};
+use crate::syntax::lexer::{Token, tokens};
 use crate::syntax::{Branch, Expr, Kind, Statement, Stmt};
 use crate::{
     data::*,
@@ -78,6 +79,7 @@ enum FieldAllocator {
 }
 
 struct Builder<'a> {
+    source: Option<&'a str>,
     lints: Option<&'a mut Vec<Fact>>,
     suspension_sites: Option<&'a mut Vec<Span>>,
     lint_statement: usize,
@@ -125,10 +127,19 @@ pub fn lower(
     index: usize,
     tree: &[Stmt],
     instance: &super::resolve::instances::Instance,
-    lints: Option<&mut Vec<Fact>>,
-    suspension_sites: Option<&mut Vec<Span>>,
+    diagnostics: Option<&mut super::Diagnostics<'_>>,
 ) -> Result<Lowered> {
     let function = &signatures[index];
+    let (source, lints, suspension_sites) = match diagnostics {
+        Some(d) => (
+            Some(d.sources.text.as_str()),
+            d.lints.as_deref_mut().filter(|_| {
+                instance.source == index && defs.aliases.visibility.root_source(&function.span)
+            }),
+            d.suspension_sites.as_deref_mut(),
+        ),
+        None => (None, None, None),
+    };
     let mut blocks = Arena::new();
     let mut sites = Sites::default();
     let entry = blocks.alloc(Block {
@@ -137,6 +148,7 @@ pub fn lower(
         site: sites.record(&function.span),
     });
     let mut b = Builder {
+        source,
         lints,
         suspension_sites,
         lint_statement: function.span.start,
@@ -163,6 +175,7 @@ pub fn lower(
             sites,
             cleanup_exits: vec![],
             held: Default::default(),
+            binding_sites: Default::default(),
             limit_sites: Default::default(),
             directory_sites: Default::default(),
             slice_parents: Default::default(),
@@ -185,8 +198,37 @@ pub fn lower(
         b.names
             .insert(name.clone(), (local, !matches!(ty, Ty::SelfRef(_, None))));
     }
+    if let (Some(text), Some(header)) = (source, &function.capture_header) {
+        let tokens = tokens(&text[header.clone()], &mut vec![]);
+        let captures = tokens.windows(3).filter_map(|window| match window {
+            [
+                (start, _, end),
+                (_, Token::Fixed(":"), _),
+                (_, Token::Fixed("&"), _),
+            ] => Some(header.start + start..header.start + end),
+            _ => None,
+        });
+        for ((local, _), site) in b.body.locals.iter().zip(captures) {
+            b.body.binding_sites.insert(local, site);
+        }
+    }
+    let header = source.map(|text| tokens(&text[function.span.clone()], &mut vec![]));
     for (i, (name, ty)) in function.params.iter().enumerate() {
         let local = b.local(*ty);
+        if let Some(tokens) = &header {
+            let base = function.span.start;
+            let pos = tokens.partition_point(|t| base + t.0 < function.parameter_type_starts[i]);
+            // A typed parameter precedes its colon. A receiver starts at its type span.
+            let binding = match &tokens[..pos] {
+                [.., binding, (_, Token::Fixed(":"), _)] => Some(binding),
+                _ => tokens[pos..]
+                    .iter()
+                    .find(|t| !matches!(t.1, Token::Fixed("&" | "mut"))),
+            };
+            if let Some((start, _, end)) = binding {
+                b.body.binding_sites.insert(local, base + start..base + end);
+            }
+        }
         b.names.insert(
             name.clone(),
             (
@@ -295,6 +337,38 @@ impl Builder<'_> {
         }
         super::resolve::binding(self.defs, name, site)
     }
+
+    fn pattern_sites(&mut self, names: &[String], pattern: Span) {
+        if names.is_empty() {
+            return;
+        }
+        let Some(text) = self.source else { return };
+        let base = pattern.start;
+        let tokens = tokens(&text[pattern], &mut vec![]);
+        let first = tokens
+            .iter()
+            .rposition(|t| t.1 == Token::Fixed("("))
+            .map_or(0, |i| i + 1);
+        for (name, (start, _, end)) in names.iter().zip(tokens[first..].iter().step_by(2)) {
+            if name != "_" {
+                let id = self.names[name].0;
+                self.body.binding_sites.insert(id, base + start..base + end);
+            }
+        }
+    }
+
+    fn let_site(&mut self, id: LocalId, prefix: Span, mutable: bool) {
+        if let Some(text) = self.source {
+            let base = prefix.start;
+            let tokens = tokens(&text[prefix], &mut vec![]);
+            let (start, _, end) = tokens[1 + usize::from(mutable)];
+            self.body
+                .binding_sites
+                .entry(id)
+                .or_insert(base + start..base + end);
+        }
+    }
+
     fn local(&mut self, ty: Ty) -> LocalId {
         self.body.locals.alloc(Local(ty))
     }
@@ -670,15 +744,19 @@ impl Builder<'_> {
             match &s.kind {
                 Statement::Split(fields, rest, expr) => {
                     self.split_record(fields, rest.as_ref(), expr, &s.span)?;
-                    bindings.extend(
-                        fields
-                            .iter()
-                            .chain(rest.iter().filter(|(name, _)| name != "_"))
-                            .map(|(name, _)| name),
-                    );
+                    for (name, site) in fields
+                        .iter()
+                        .chain(rest.iter().filter(|(name, _)| name != "_"))
+                    {
+                        self.body
+                            .binding_sites
+                            .insert(self.names[name].0, site.clone());
+                        bindings.push(name);
+                    }
                 }
                 Statement::Unpack(names, expr) => {
                     self.unpack_pair(names, expr, &s.span)?;
+                    self.pattern_sites(names, s.span.start..expr.span.start);
                     bindings.extend(names.iter().filter(|n| *n != "_"));
                 }
                 Statement::Defer(timing, expr) => {
@@ -770,6 +848,7 @@ impl Builder<'_> {
                             self.bind_local(value, init, &s.span)
                         }
                     };
+                    self.let_site(id, s.span.start..ty.span.start, *mutable);
                     self.names.insert(name.clone(), (id, *mutable));
                     bindings.push(name);
                 }
@@ -806,6 +885,7 @@ impl Builder<'_> {
                     let writable = *mutable
                         || self.ty(dest) == Ty::ByteArray
                             && self.body.slice_parents.get(dest).is_some();
+                    self.let_site(dest, s.span.start..value.span.start, *mutable);
                     self.names.insert(name.clone(), (dest, writable));
                     bindings.push(name);
                 }

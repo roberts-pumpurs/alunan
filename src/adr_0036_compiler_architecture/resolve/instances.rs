@@ -666,15 +666,6 @@ pub fn lower_all(
     while results.len() < instances.len() {
         let i = results.len();
         let instance = &instances[i];
-        let (lints, suspension_sites) = match &mut diagnostics {
-            Some(d) => (d.lints.as_deref_mut(), d.suspension_sites.as_deref_mut()),
-            None => (None, None),
-        };
-        let lints = lints.filter(|_| {
-            !instance.library
-                && instance.source == i
-                && defs.aliases.visibility.root_source(&signatures[i].span)
-        });
         let mut result = super::super::lower::lower(
             defs,
             signatures,
@@ -684,8 +675,7 @@ pub fn lower_all(
                 None => &trees[instance.source],
             },
             instance,
-            lints,
-            suspension_sites.filter(|_| !instance.library),
+            diagnostics.as_mut().filter(|_| !instance.library),
         );
         if instance.library {
             let site = &signatures[i].span;
