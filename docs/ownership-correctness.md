@@ -33,7 +33,7 @@ macOS with Clang's AddressSanitizer and UndefinedBehaviorSanitizer.
 | [Split and recover a pair](../tests/programs/finish-split.alu) | 4 | 15 | 48 command runs |
 | [Nested slice aliases](../tests/support/nested_ranges.rs) | 84 | 21 | 84 function calls |
 | [Two arenas and a swap](../tests/programs/arena-swap.alu) | 2 | 8 | 4 command runs |
-| [Growth across a join](../tests/programs/arena-join.alu) | 2 | 8 | 4 command runs |
+| [Growth across a join](../tests/programs/arena-join.alu) | 4 | 12 | 8 command runs |
 | [Two files in one grant](../tests/programs/grant-transfer.alu) | 1 | 9 | 19 command runs |
 | [Nested catches and cleanup](../tests/support/exit_scopes.rs) | 2 | 6 | 8 command runs |
 
@@ -323,29 +323,54 @@ Follow `v` and `w` into `saved`. The model checks both paths before
 and after erasure, including the allocator identity on each append
 and release.
 
-Each arena starts with one byte in use. The two-byte replacement
-fits only in the three-byte arena. The
-[test](../tests/support/arena_join.rs) reverses the capacities to
-exercise both outcomes on each arm. It compares the interpreter's
-output with the model. Both engines check that each arena gets its
-own blocks back exactly once before reset.
+#### When can growth release the original allocation?
 
-The [native test](../tests/native_grep.rs) numbers the initial requests
-for `a` and `b` as 1 and 2. Request 3 tries to replace the target.
-Success releases the old block immediately. The two deferred calls
-then release `b` and `a` in that order.
+Search for `Storage` in the [physical model](../tests/support/arena_join.rs).
+At entry to `grow`, requests 1 and 2 hold `a` and `b` in separate arenas.
+Each owner names its current request. A separate table records the
+allocator of every live request. Request 3 needs two bytes. It fits in
+the three-byte arena. In the two-byte arena it fails, leaving the
+owners, live requests and bytes unchanged.
 
-| Target | Result | Lines printed | Release order |
-| --- | --- | --- | --- |
-| `a` | Failure | `a`, `b` | 2, 1 |
-| `a` | Success | `a+`, `b` | 1, 2, 3 |
-| `b` | Failure | `b`, `a` | 2, 1 |
-| `b` | Success | `b+`, `a` | 2, 3, 1 |
+On success both owners still hold their original requests during
+the copy. Only the append can use request 3. Before the old request
+can be released, request 3 must hold the original byte. The model
+then transfers the owner to request 3, releases the old request
+and appends `+`. Compare [Buffer::append](../src/adr_0004_allocation.rs)
+and [append in C](../src/adr_0039_native_backend/runtime.c). The model
+groups the pointer change and release into one step. The two engines
+perform them in opposite orders.
+
+For each target, arena size assignment and declaration order of the
+two defers, the model tries nine actions at every reachable state.
+It can request storage in either pool, copy, or release any of three
+requests in either pool. Exactly one action must succeed until no
+storage remains. The test checks the live table after each step.
+For example, dropping request 1 before copying `a` leaves its owner
+without storage. Allowing either defer to run first gives two legal
+successors where the source requires one.
+
+The [logical model](../src/adr_0014_explicit_cleanup/model.rs) checks
+the release sequence against the version of each block at growth and
+cleanup. Both engines print the bytes predicted by the physical model.
+The [native test host](../tests/native_arena.c) checks both original
+pointers at request 3, the allocator on each release and the copied
+byte when the old request is released. It clears released bytes since
+arena storage stays readable until reset.
+
+| Target | Result | Lines printed | Release order in the fixture | With defers reversed |
+| --- | --- | --- | --- | --- |
+| `a` | Failure | `a`, `b` | 2, 1 | 1, 2 |
+| `a` | Success | `a+`, `b` | 1, 2, 3 | 1, 3, 2 |
+| `b` | Failure | `b`, `a` | 2, 1 | 1, 2 |
+| `b` | Success | `b+`, `a` | 2, 3, 1 | 2, 1, 3 |
 
 Two edits save a view of the target. Two more omit a deferred
-release. The model and compiler reject all four edits.
-Four more edits pass the other allocator to the append or release.
+release. The logical model and compiler reject all four edits.
+Four edits pass the other allocator to the append or release.
 The compiler rejects those during lowering, before graph comparison.
+Four more edits try to read or grow either buffer after `main`
+moves both into `grow`. Each must identify the use of the moved buffer.
 
 #### Which owner reaches the join?
 
@@ -399,10 +424,11 @@ run `cargo build --locked --release` then
 `python3 docs/research/pilot/corpus.py` on arm64 macOS.
 
 The preservation proof covers at most two logical blocks, two owner
-bindings and two shared views. It treats successful growth as one
-version change. The tests check physical replacement, allocator
-identity and release order on specific programs. The proof does
-not cover the temporary third allocation during replacement or
-establish source-to-graph correspondence for arbitrary programs.
+bindings and two shared views. The logical model treats successful
+growth as one version change. The physical model checks the temporary
+third allocation for one growth attempt with two live one-byte buffers
+in separate arenas. It excludes repeated growth and address reuse.
+Neither model establishes source-to-graph correspondence for arbitrary
+programs.
 Concurrency, suspension, cancellation and foreign calls need their
 own execution rules.

@@ -579,57 +579,68 @@ mod arena_join;
 
 #[test]
 fn ownership_model_growth_preserves_the_other_view_at_the_join() {
-    let paths = [0, 1].map(|owner| {
-        (
-            Some(owner == 0),
-            vec![
-                Borrow {
-                    owner: 1 - owner,
-                    slot: 0,
-                },
-                Grow(owner),
-                Borrow { owner, slot: 1 },
-                LastUse(1),
-                LastUse(0),
-                Free(1),
-                Free(0),
-                Return,
-            ],
-        )
-    });
-    for (full, source) in arena_join::programs().into_iter().enumerate() {
-        let program = check(PAIR, &source, &paths).unwrap();
-        for (flag, path) in &paths {
+    let paths = |[first, second]: [usize; 2]| {
+        [0, 1].map(|owner| {
+            (
+                Some(owner == 0),
+                vec![
+                    Borrow {
+                        owner: 1 - owner,
+                        slot: 0,
+                    },
+                    Grow(owner),
+                    Borrow { owner, slot: 1 },
+                    LastUse(1),
+                    LastUse(0),
+                    Free(first),
+                    Free(second),
+                    Return,
+                ],
+            )
+        })
+    };
+    for case in arena_join::programs() {
+        let arms = paths(case.cleanup);
+        let program = check(PAIR, &case.source, &arms).unwrap();
+        for (target, (_, path)) in arms.iter().enumerate() {
+            let expected = case.run(target);
             let mut state = PAIR;
-            let mut expected = Vec::new();
+            let mut releases = String::new();
             for &step in path {
                 assert!(state.permits(step));
-                if step == Grow(full) {
+                if step == Grow(case.full) {
                     continue;
                 }
-                if let LastUse(slot) = step {
-                    let (_, block, replaced) = state.views[slot].unwrap();
-                    expected.push(b"ab"[block]);
-                    if replaced {
-                        expected.push(b'+');
-                    }
-                    expected.push(b'\n');
+                if let Grow(owner) | Free(owner) = step {
+                    let block = state.owners[owner].unwrap();
+                    releases.push(if state.version[block] {
+                        '3'
+                    } else {
+                        ['1', '2'][block]
+                    });
                 }
                 state = state.apply(step);
             }
+            assert_eq!(expected.releases, releases);
             let mut out = vec![];
             let status = program.command(
-                &[b"test".as_slice(), b"left"][..=usize::from(flag.unwrap())],
+                &[b"test".as_slice(), b"left"][..=usize::from(target == 0)],
                 &mut std::io::empty(),
                 &mut out,
                 &mut vec![],
                 &mut crate::allocation::System,
             );
             assert_eq!(status, Some(0));
-            assert_eq!(out, expected, "full={full}, flag={flag:?}");
+            assert_eq!(
+                out,
+                expected.output.as_bytes(),
+                "target={target}\n{}",
+                case.source
+            );
         }
     }
 
+    let paths = paths([1, 0]);
     for (owner, (view, buffer, pool, wrong)) in
         [("v", "a", "left", "right"), ("w", "b", "right", "left")]
             .into_iter()
@@ -657,6 +668,18 @@ fn ownership_model_growth_preserves_the_other_view_at_the_join() {
         }
         let error = check(PAIR, &missing, &leak).err().unwrap();
         assert!(error.message.contains("without Buffer.free"));
+
+        let call = "grow(move a, move b, argv.len() > 1, left, right);";
+        for use_after_move in [
+            format!("{buffer}.bytes()"),
+            format!("appendGrowing(&mut {buffer}, b\"+\", {pool})"),
+        ] {
+            let moved =
+                arena_join::SOURCE.replace(call, &format!("{call} discard {use_after_move};"));
+            let error = compile(&moved).err().expect("used a moved buffer");
+            assert!(error.message.contains("moved buffer"), "{error:?}");
+            assert_eq!(&moved[error.span], use_after_move);
+        }
 
         for arg in [format!("move {buffer}"), format!("&mut {buffer}, b\"+\"")] {
             let bad =
