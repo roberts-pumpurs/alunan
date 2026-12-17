@@ -8,14 +8,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from verify import TIMEOUT, compare, paused_writer
-
-
-def grants(root):
-    return {
-        f"ALUNAN_DIR_{action}": f"managed:{root}"
-        for action in ("LIST", "INSPECT", "DESCEND", "READ_SearchRoot")
-    }
+from verify import TIMEOUT, compare, paused_writer, tree_grants
 
 
 def check(binary, env, args, expected):
@@ -33,7 +26,7 @@ def check(binary, env, args, expected):
 
 def check_inputs(binary, root):
     root.mkdir()
-    env = grants(root)
+    env = tree_grants(root)
     check(binary, env, ["hit"], (1, b""))
     nested = root / ".hidden" / "child"
     nested.mkdir(parents=True)
@@ -51,6 +44,7 @@ def check_inputs(binary, root):
         incomplete = env.copy()
         del incomplete[key]
         check(binary, incomplete, ["hit"], (2, b""))
+        check(binary, {**env, key: str(root)}, ["hit"], (2, b""))
     if os.geteuid() != 0:
         file.chmod(0)
         check(binary, env, ["hit"], (2, b""))
@@ -63,25 +57,23 @@ def limit_descriptors():
 
 def check_close(binary, root):
     root.mkdir()
-    for i in range(96):
-        (root / str(i)).write_bytes(b"hit")
+    names = [str(i) for i in range(96)]
+    for name in names:
+        (root / name).write_bytes(b"hit")
     result = subprocess.run(
         [binary, "hit"],
-        env=grants(root),
+        env=tree_grants(root),
         capture_output=True,
         timeout=TIMEOUT,
         preexec_fn=limit_descriptors,
     )
-    expected = sorted(b"./%d:1:hit\n" % i for i in range(96))
-    lines = sorted(result.stdout.splitlines(keepends=True))
-    compare(
-        "descriptor limit", (0, b"".join(expected)), result.returncode, b"".join(lines)
-    )
+    expected = b"".join(f"./{name}:1:hit\n".encode() for name in sorted(names))
+    compare("descriptor limit", (0, expected), result.returncode, result.stdout)
 
 
 def check_pipe(binary, root):
     root.mkdir()
-    env = grants(root)
+    env = tree_grants(root)
     command = [binary, "hit"]
     line = b"hit" + b"x" * 1020 + b"\n"
     count = 2048
@@ -104,15 +96,19 @@ def check_pipe(binary, root):
             )
         compare("SIGINT", (2, expected[: len(output)]), child.returncode, output)
 
-    # The open file stays readable. Opening the next listed name must fail.
     (root / "next").write_bytes(line * count)
     with paused_writer(command, env) as child:
-        (root / "many").unlink()
         (root / "next").unlink()
         output, _ = child.communicate(timeout=TIMEOUT)
-        if output.startswith(b"./next:"):
-            expected = expected.replace(b"./many:", b"./next:")
         compare("file vanished after a match", (2, expected), child.returncode, output)
+
+    last = b"hit" + b"x" * 1048576
+    (root / "many").write_bytes(last)
+    with paused_writer(command, env) as child:
+        child.send_signal(signal.SIGINT)
+        output, _ = child.communicate(timeout=TIMEOUT)
+        expected = b"./many:1:" + last + b"\n"
+        compare("SIGINT at EOF", (2, expected[: len(output)]), child.returncode, output)
 
 
 def main(binary):

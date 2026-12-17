@@ -33,6 +33,15 @@ def grant(root):
     return {"ALUNAN_DIR_READ_SearchRoot": f"managed:{root}"}
 
 
+def tree_grants(root):
+    return {
+        **grant(root),
+        "ALUNAN_DIR_LIST": f"managed:{root}",
+        "ALUNAN_DIR_INSPECT": f"managed:{root}",
+        "ALUNAN_DIR_DESCEND": f"managed:{root}",
+    }
+
+
 def reference(root, pattern, *files, data=b"", statuses=(0, 1)):
     result = subprocess.run(
         [*RG, pattern, *(files or ["-"])],

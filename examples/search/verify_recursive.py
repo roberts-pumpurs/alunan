@@ -5,14 +5,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from verify import SNAPSHOT, TIMEOUT, compare, extract_snapshot
-
-
-def grants(root):
-    return {
-        f"ALUNAN_DIR_{action}": f"managed:{root}"
-        for action in ("LIST", "INSPECT", "DESCEND", "READ_SearchRoot")
-    }
+from verify import SNAPSHOT, TIMEOUT, compare, extract_snapshot, tree_grants
 
 
 def check_snapshot(binary, tree):
@@ -31,7 +24,7 @@ def check_snapshot(binary, tree):
             raise AssertionError(f"unexpected ripgrep result: {expected!r}")
         result = subprocess.run(
             [binary, pattern],
-            env=grants(tree),
+            env=tree_grants(tree),
             capture_output=True,
             timeout=TIMEOUT,
         )

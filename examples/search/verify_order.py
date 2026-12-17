@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from verify import TIMEOUT, compare, tree_grants
+
 
 def populate(root, names):
     files = []
@@ -27,22 +29,17 @@ def populate(root, names):
 
 
 def check(binary, root, files):
-    grants = {
-        f"ALUNAN_DIR_{action}": f"managed:{root}"
-        for action in ("LIST", "INSPECT", "DESCEND", "READ_SearchRoot")
-    }
     result = subprocess.run(
-        [binary, "hit"], env=grants, capture_output=True, timeout=10
+        [binary, "hit"], env=tree_grants(root), capture_output=True, timeout=TIMEOUT
     )
-    if result.returncode != 0 or result.stderr:
-        raise AssertionError(f"{root}: exit {result.returncode}, {result.stderr!r}")
+    if result.stderr:
+        raise AssertionError(f"{root}: unexpected stderr {result.stderr!r}")
     expected = b"".join(
         b"./" + name + suffix
         for name in sorted(files, key=lambda path: path.split(b"/"))
         for suffix in (b":2:hit first\n", b":3:hit last\n")
     )
-    if result.stdout != expected:
-        raise AssertionError(f"{root}: expected {expected!r}, got {result.stdout!r}")
+    compare(root, (0, expected), result.returncode, result.stdout)
 
 
 def main(binary):

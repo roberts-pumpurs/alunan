@@ -39,5 +39,6 @@ fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>)
         if code == 0 { found = true; }
         start = end + 1;
     }
+    if Threads.stopping() { return 2; }
     if found { 0 } else { 1 }
 }
