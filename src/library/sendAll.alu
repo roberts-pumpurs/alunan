@@ -1,13 +1,39 @@
-use std::net::TcpStream;
-use std::net::NetSend;
+use std::net::{TcpStream, NetSend, WriteDeadline};
 use std::io::WriteError;
 
 pub enum SendFailure { Write(usize, WriteError), WriteZero(usize) }
 
+effect StreamOutput {
+    fn write(stream: &TcpStream, data: Bytes) -> Result<{ n: usize | n <= data.len() }, WriteError>;
+}
+
+handler ProgressWrites implements StreamOutput {
+    fn write(stream: &TcpStream, data: Bytes)
+        -> Result<{ n: usize | n <= data.len() }, WriteError> needs NetSend, Suspend {
+        NetSend.write(stream, data)
+    }
+}
+
+handler DeadlineWrites(deadline: &WriteDeadline) implements StreamOutput {
+    fn write(stream: &TcpStream, data: Bytes)
+        -> Result<{ n: usize | n <= data.len() }, WriteError> needs NetSend, Suspend {
+        NetSend.writeBefore(stream, deadline, data)
+    }
+}
+
 pub fn sendAll(stream: &TcpStream, data: Bytes) -> Result<Unit, SendFailure> needs NetSend, Stall, Suspend {
+    handle sendAllWith(stream, data) with ProgressWrites
+}
+
+pub fn sendAllBefore(stream: &TcpStream, deadline: &WriteDeadline, data: Bytes)
+    -> Result<Unit, SendFailure> needs NetSend, Stall, Suspend {
+    handle sendAllWith(stream, data) with DeadlineWrites(&deadline)
+}
+
+fn sendAllWith(stream: &TcpStream, data: Bytes) -> Result<Unit, SendFailure> needs StreamOutput, Stall {
     let mut at = 0;
     while at < data.len() {
-        let n = match NetSend.write(stream, &data[at..data.len()]) {
+        let n = match StreamOutput.write(stream, &data[at..data.len()]) {
             Ok(n) => n,
             Err(e) => { return Err(SendFailure.Write(at, move e)); },
         };

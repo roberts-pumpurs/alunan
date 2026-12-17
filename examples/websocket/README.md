@@ -69,7 +69,7 @@ the four steps and render the full nine-state graph.
 [ADR 0142](../../docs/adr/0142-stream-replay.md) explains how replay
 calls [connection](src/bin/server.alu) with a simulated stream.
 The one-byte schedule checks the upgrade, pong, text echo and close
-in 326 requests. The [interruption tests](../../docs/adr/0143-stream-interruptions.md)
+in 330 requests. The [interruption tests](../../docs/adr/0143-stream-interruptions.md)
 repeat the exchange with cancellation, timeouts, EOF and zero writes.
 Run `python3 tests/finite.py` from the repository root after the
 [Veil setup](../../docs/adr/0141-finite-models.md#running-the-checks).
@@ -88,7 +88,7 @@ The upgrade calls [SHA-1](../../src/library/sha1.alu) and
 host for random mask bytes. The [masking loop](../../src/library/bytes.alu)
 uses caller storage and requires no host access.
 
-For a failed transfer, follow `readExact` or `sendAll` to the
+For a failed transfer, follow `readExactWith` or `sendAllBefore` to the
 [TCP helpers](../../docs/host/library.md#tcp-transfers). A partial
 length ends the exchange. A complete length in the wrong format
 triggers a protocol close.
@@ -173,6 +173,12 @@ in total. A peer that keeps sending partial lines still loses its slot
 at expiry. The client gives the response headers the same limit and
 reports `WebSocket upgrade timed out` on stderr. Once upgraded, a
 server connection can stay idle between messages.
+
+Each endpoint gives an HTTP request or response ten seconds to write.
+A [single frame](../../docs/adr/0153-tcp-write-deadlines.md) gets
+thirty seconds across the header, mask and payload. A blocked write
+still has a three-second limit. If a timeout cuts an echo short, the
+server releases the socket without appending close bytes.
 
 The server accepts WebSocket version 13. A well-formed request for
 another version gets HTTP 426 with `Sec-WebSocket-Version: 13`, as

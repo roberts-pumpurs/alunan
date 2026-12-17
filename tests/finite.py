@@ -120,7 +120,7 @@ def check_interruptions(runs, phases, schedules):
         after = events[failed["occurrence"] :]
         assert all(e["phase"] == index for e in after)
         writing = cause in ("cancelWrite", "writeZero", "timeoutWrite")
-        operation = "NetSend.write" if writing else read_operation(index)
+        operation = "NetSend.writeBefore" if writing else read_operation(index)
         assert failed["operation"] == (
             "NetReceive.wait" if cause == "cancelWait" else operation
         )
@@ -131,7 +131,8 @@ def check_interruptions(runs, phases, schedules):
         )
         assert accepted == fault["after"]
         if index and cause in ("cancelWait", "cancelRead"):
-            assert all(e["operation"] == "NetSend.write" for e in after)
+            assert after[0]["operation"] == "NetSend.deadline"
+            assert all(e["operation"] == "NetSend.writeBefore" for e in after[1:])
             assert sum(e["transferred"] for e in after) == 4
         else:
             assert not after, (fault, after)
@@ -200,9 +201,10 @@ def fragments(work):
         assert [e["occurrence"] for e in events] == list(range(1, len(events) + 1))
         for index, phase in enumerate(phases):
             requests = [e for e in events if e["phase"] == index]
+            assert sum(e["operation"] == "NetSend.deadline" for e in requests) == bool(phase["output"])
             for op, key, limit in [
                 (read_operation(index), "input", "read"),
-                ("NetSend.write", "output", "write"),
+                ("NetSend.writeBefore", "output", "write"),
             ]:
                 transfers = [e for e in requests if e["operation"] == op]
                 assert sum(e["transferred"] for e in transfers) == len(phase[key])
@@ -457,6 +459,29 @@ def stream_limits(work):
     print(
         "Rejected a launch root and kept the model result at the stream request limit"
     )
+    server.write_text(
+        original.replace(
+            "    match acceptUpgrade",
+            """    let limit = match NetSend.deadline(stream, 0u32) {
+        Ok(value) => move value, Err(_) => { return (); },
+    };
+    let mut buffer = [0u8; 1048576];
+    let mut i = 0;
+    while i < 8 {
+        discard NetSend.writeBefore(stream, &limit, &buffer[0..1048576]);
+        i += 1;
+    }
+    match acceptUpgrade""",
+        )
+    )
+    limited = json.loads(pkg.run("verify", "--locked", "--json", status=2).stdout)
+    assert limited["outcome"] == "established"
+    for run in limited["concrete"]:
+        assert run["outcome"] == "unknown"
+        assert run["work"] >= 7 * 1048576
+        assert len(run["events"]) < 9
+        assert all(e["transferred"] == 0 for e in run["events"])
+    print("Replay charged requested bytes even when no write completed")
     server.write_text(original)
     handshake = work / "src/handshake.alu"
     headers = handshake.read_text()
@@ -471,6 +496,20 @@ def stream_limits(work):
             ("NetReceive.readBefore", 0),
         ]
     print("Expired upgrade deadline stopped replay before the first byte")
+    handshake.write_text(headers.replace("writeDeadline(stream, 10000u32)", "writeDeadline(stream, 0u32)"))
+    expired = json.loads(pkg.run("verify", "--locked", "--json", status=1).stdout)
+    assert expired["outcome"] == "established"
+    for run in expired["concrete"]:
+        fault = run["interruption"]
+        if fault and fault["phase"] == 0 and fault["stop"] in ("timeoutRead", "cancelRead", "eof"):
+            assert run["outcome"] == "matched"
+            continue
+        assert run["outcome"] == "mismatch"
+        assert [(e["operation"], e["transferred"]) for e in run["events"][-2:]] == [
+            ("NetSend.deadline", 0),
+            ("NetSend.writeBefore", 0),
+        ]
+    print("Expired reply deadline stopped replay before the first write")
     handshake.write_text(headers)
     model = work / "model/Fragments.lean"
     cases = work / "model/FragmentCases.lean"

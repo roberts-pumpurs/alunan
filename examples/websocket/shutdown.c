@@ -19,10 +19,22 @@ static void report(char event) {
     abort();
 }
 
-static _Thread_local int sends;
+static _Thread_local int sends, elapsed_ms;
 static ssize_t signal_send(int fd, const void *buf, size_t n, int flags) {
   const char *mode = getenv("TRACE_WORKERS");
   if (mode) {
+    if (!strcmp(mode, "write")) {
+      if (n == 2 && !memcmp(buf, "\x81\x05", 2))
+        elapsed_ms = 29979;
+      if (n == 5 && !memcmp(buf, "hello", 5))
+        return send(fd, buf, 2, flags);
+      if (n == 3 && !memcmp(buf, "llo", 3)) {
+        if (elapsed_ms != 29979)
+          abort();
+        errno = EAGAIN;
+        return -1;
+      }
+    }
     if (!strcmp(mode, "runnable")) {
       sends++;
       return send(fd, buf, n ? 1 : 0, flags);
@@ -54,12 +66,11 @@ static _Thread_local void *task;
 static _Thread_local size_t task_size;
 // A partial upgrade crosses a line boundary at 9.979 seconds. The
 // scheduler must give the incomplete second line only the last 21 ms.
-static _Thread_local int upgrade_ms;
 static ssize_t trace_recv(int fd, void *buf, size_t n, int flags) {
   ssize_t received = recv(fd, buf, n, flags);
   const char *mode = getenv("TRACE_WORKERS");
   if (received > 0 && mode && !strcmp(mode, "upgrade"))
-    upgrade_ms = 9979;
+    elapsed_ms = 9979;
   return received;
 }
 #define recv trace_recv
@@ -67,9 +78,9 @@ static ssize_t trace_recv(int fd, void *buf, size_t n, int flags) {
 static _Thread_local int interrupted, previous_sends;
 static int test_clock(clockid_t id, struct timespec *t) {
   const char *mode = getenv("TRACE_WORKERS");
-  if (mode && !strcmp(mode, "upgrade") && id == CLOCK_MONOTONIC) {
-    t->tv_sec = 1 + upgrade_ms / 1000;
-    t->tv_nsec = (upgrade_ms % 1000) * 1000000;
+  if (mode && (!strcmp(mode, "upgrade") || !strcmp(mode, "write")) && id == CLOCK_MONOTONIC) {
+    t->tv_sec = 1 + elapsed_ms / 1000;
+    t->tv_nsec = (elapsed_ms % 1000) * 1000000;
     return 0;
   }
   int rc = clock_gettime(id, t);
@@ -81,9 +92,9 @@ static int test_clock(clockid_t id, struct timespec *t) {
 // expired read must close, before the next poll on this worker.
 static int test_poll(struct pollfd *fds, nfds_t n, int timeout) {
   const char *mode = getenv("TRACE_WORKERS");
-  if (task && upgrade_ms) {
+  if (task && (elapsed_ms == 9979 || elapsed_ms == 29979)) {
     report(timeout == 21 ? 'T' : 'X');
-    upgrade_ms = 10000;
+    elapsed_ms = !strcmp(mode, "write") ? 30000 : 10000;
     errno = EINTR;
     return -1;
   }

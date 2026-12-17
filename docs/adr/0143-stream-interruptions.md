@@ -17,7 +17,7 @@ rg -n 'onMessage|SessionError.Delivery|Peer.deliver|Cancelled' examples/websocke
 rg -n 'sendAll|SendFailure' src/library/sendAll.alu
 ```
 
-[sendAll](../../src/library/sendAll.alu) returns the number of bytes
+[sendAllBefore](../../src/library/sendAll.alu) returns the number of bytes
 it confirmed before the failure. The [echo handler](../../examples/websocket/src/bin/server.alu)
 returns false. Follow [Session.onMessage](../../examples/websocket/src/frames.alu)
 back to the connection callback. It returns without sending anything

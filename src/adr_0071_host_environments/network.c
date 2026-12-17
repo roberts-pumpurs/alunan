@@ -731,7 +731,7 @@ static Result NetReceive_readBefore(void *ctx, const TcpStream *stream,
   return receive_bytes(stream, dest, &until);
 }
 #endif
-static Result NetSend_write(void *ctx, const TcpStream *stream, Bytes bytes) {
+static Result send_bytes(const TcpStream *stream, Bytes bytes, const int64_t *limit) {
   if (!bytes.len)
     return (Result){0};
   Stream *s = resolve_stream(stream);
@@ -743,8 +743,16 @@ static Result NetSend_write(void *ctx, const TcpStream *stream, Bytes bytes) {
   int64_t until = milliseconds_after(3000);
   if (until < 0)
     return (Result){.error = WRITE_ERROR, .value = errno};
+  if (limit && *limit < until)
+    until = *limit;
   for (;;) {
     fair_turn();
+    // A task can spend its remaining time queued behind another writer.
+    if (limit) {
+      int64_t now = milliseconds_after(0);
+      if (now < 0 || now >= until)
+        return (Result){.error = WRITE_ERROR, .value = now < 0 ? errno : ETIMEDOUT};
+    }
     ssize_t n = send(s->fd, bytes.data, request, 0);
     if (n >= 0) {
       if ((size_t)n > request) {
@@ -759,5 +767,25 @@ static Result NetSend_write(void *ctx, const TcpStream *stream, Bytes bytes) {
     return (Result){.error = WRITE_ERROR, .value = errno};
   }
 }
+static Result NetSend_write(void *ctx, const TcpStream *stream, Bytes bytes) {
+  return send_bytes(stream, bytes, NULL);
+}
+#ifdef WriteDeadlineResult
+static WriteDeadlineResult NetSend_deadline(void *ctx, const TcpStream *stream,
+                                           uint32_t milliseconds) {
+  if (resolve_stream(stream)->invalid)
+    return (WriteDeadlineResult){.error = WRITE_ERROR, .value = IO_BINDING};
+  // A cancelled read can still be followed by a nonblocking close reply.
+  int64_t until = milliseconds_after(milliseconds);
+  if (until < 0)
+    return (WriteDeadlineResult){.error = WRITE_ERROR, .value = errno};
+  return (WriteDeadlineResult){.record = {(uint64_t)until}};
+}
+static Result NetSend_writeBefore(void *ctx, const TcpStream *stream,
+                                 const WriteDeadline *deadline, Bytes bytes) {
+  int64_t until = (int64_t)deadline->f0;
+  return send_bytes(stream, bytes, &until);
+}
+#endif
 
 #endif

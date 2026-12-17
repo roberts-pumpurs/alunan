@@ -2,6 +2,7 @@
 #define _DARWIN_C_SOURCE
 #include <errno.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <time.h>
@@ -35,7 +36,21 @@ static ssize_t test_send(int fd, const void *buf, size_t n, int flags) {
     errno = EPIPE;
     return -1;
   }
-  return send(fd, buf, n, flags);
+  ssize_t sent = send(fd, buf, n, flags);
+  const char *mode = getenv("EXPIRE_SEND");
+  if (mode && sent > 0) {
+    if (!strcmp(mode, "upgrade") && n == 4 && !memcmp(buf, "GET ", 4))
+      expire = 10;
+    if (!strcmp(mode, "frame")) {
+      static size_t left = 16384;
+      if (n == left) {
+        left -= (size_t)sent;
+        if (!left)
+          expire = 30;
+      }
+    }
+  }
+  return sent;
 }
 #define send test_send
 

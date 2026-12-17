@@ -57,6 +57,7 @@ subset leaves the rest of a proposal open.
 | 0071, 0083, 0150 | The [named client](../examples/websocket/src/bin/named.alu) requires [separate lookup and connect grants](adr/0150-resolved-tcp.md). It can try eight distinct endpoints before the first WebSocket write. | One host per launch. System lookup can block and cannot run in a serve callback. |
 | 0089, 0116, 0151 | An [absolute read deadline](adr/0151-tcp-read-deadlines.md) bounds the WebSocket request and response headers. Poll uses the nearest deadline across connection tasks. | Millisecond clock resolution. Completion can run late. An upgraded connection may remain idle. |
 | 0045, 0064, 0152 | The compiler follows [checked reads through helpers](adr/0152-stream-helpers.md). The WebSocket client and relay share a [three-second close deadline](adr/0151-tcp-read-deadlines.md#reading-frames) across all remaining frame reads. | A service request can return zero. The close deadline bounds reads. Writes have their own timeout. |
+| 0089, 0116, 0153 | A [write deadline](adr/0153-tcp-write-deadlines.md) covers each HTTP request, HTTP response or WebSocket frame. A partial echo ends at the confirmed prefix. | The provider limits new attempts. A send already in progress can finish later. |
 
 ### What changed after writing the WebSocket pair
 
@@ -149,7 +150,7 @@ Run `sh examples/websocket/verify-all.sh` on arm64 macOS for the
 Run `python3 tests/native-imports.py` with Zig on PATH for both Linux
 targets. On arm64 macOS it also uses Xcode's command line tools. The
 [test](../tests/native-imports.py) substitutes executables that write
-to stdout, sync a file, resolve a host name or receive socket data.
+to stdout, sync a file, resolve a host name, receive socket data or send it.
 It checks that the original file survives.
 
 | Target | Evidence |

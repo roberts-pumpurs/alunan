@@ -43,7 +43,9 @@ connection overwrite a suspended message.
 
 The program waits without an idle timeout between messages. The first
 read has ten seconds to make progress. Subsequent reads restart a
-30-second deadline on receipt. A blocked write gets three seconds.
+30-second deadline on receipt. A blocked write gets up to
+three seconds. A [frame deadline](0153-tcp-write-deadlines.md) can
+shorten that wait even if earlier writes made progress.
 A successful short transfer advances the caller by the confirmed
 count. The echo loop finishes one reply before reading another message.
 The kernel buffers and bounded input window apply backpressure.

@@ -8,11 +8,11 @@ If the peer closes during an eight-byte length, does the server send a
 protocol error? Can it read the whole length from the buffer?
 
 ```sh
-rg -n 'fn length|LengthError|ReceiveFailure' examples/websocket/src/frames.alu
+rg -n 'fn readLength|readExactWith|ReceiveFailure' examples/websocket/src/frames.alu
 rg -n 'UnexpectedEof|WriteZero|move e' src/library/{readExact,sendAll}.alu
 ```
 
-Follow the question mark on [readExact](../../src/library/readExact.alu)
+Follow the question mark on [readExactWith](../../src/library/readExact.alu)
 back to the match in [receive](../../examples/websocket/src/frames.alu).
 An incomplete length ends the exchange. A complete but malformed
 length triggers close code 1002. Searching for the close code misses

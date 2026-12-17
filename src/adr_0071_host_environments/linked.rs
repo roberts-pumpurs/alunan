@@ -200,7 +200,11 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                     Some("wait" | "deadline") => {}
                     _ => return Err("unrecognized NetReceive operation".into()),
                 },
-                "NetSend" => names.extend(["send"]),
+                "NetSend" => match request.method {
+                    Some("write" | "writeBefore") => names.extend(["send"]),
+                    Some("deadline") => {}
+                    _ => return Err("unrecognized NetSend operation".into()),
+                },
                 "NetClose" => names.extend(["close"]),
                 other => return Err(format!("no native import profile for {other}")),
             }

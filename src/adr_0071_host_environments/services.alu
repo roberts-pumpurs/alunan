@@ -23,7 +23,11 @@ effect zzAluHostNetReceive {
     fn readBefore(stream: &zzAluHostTcpStream, deadline: &zzAluHostReadDeadline, dest: &mut [u8])
         -> Result<{ n: usize | n <= dest.len() }, ReadError> needs Suspend;
 }
+struct zzAluHostWriteDeadline { until: u64 }
 effect zzAluHostNetSend {
+    fn deadline(stream: &zzAluHostTcpStream, milliseconds: u32) -> Result<zzAluHostWriteDeadline, WriteError>;
+    fn writeBefore(stream: &zzAluHostTcpStream, deadline: &zzAluHostWriteDeadline, data: Bytes)
+        -> Result<{ n: usize | n <= data.len() }, WriteError> needs Suspend;
     fn write(stream: &zzAluHostTcpStream, data: Bytes) -> Result<{ n: usize | n <= data.len() }, WriteError> needs Suspend;
 }
 effect zzAluHostNetClose {

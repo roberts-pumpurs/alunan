@@ -43,10 +43,14 @@ static ssize_t test_recv(int fd, void *p, size_t n, int flags) {
   return 3;
 }
 static ssize_t test_send(int fd, const void *p, size_t n, int flags) {
-  if (n == 4 && !memcmp(p, "late", 4)) {
-    static int tried;
-    assert(!tried);
-    tried = 1;
+  if (n == 5 && !memcmp(p, "short", 5)) {
+    seconds++;
+    return 2;
+  }
+  if ((n == 4 && !memcmp(p, "late", 4)) || (n == 7 && !memcmp(p, "stalled", 7))) {
+    static int attempts;
+    attempts++;
+    assert(attempts == (n == 4 ? 1 : 2));
     errno = EAGAIN;
     return -1;
   }

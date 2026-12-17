@@ -1230,7 +1230,7 @@ impl Program {
                                         let result = if REPLAY {
                                             // Replay compares the entire requested write even
                                             // if the provider accepts only one byte.
-                                            if let [_, data] = args.as_slice()
+                                            if let Some(data) = args.last()
                                                 && body.locals[*data].0 == Ty::Bytes
                                             {
                                                 work.charge(get(*data).bytes(stack).len())?;

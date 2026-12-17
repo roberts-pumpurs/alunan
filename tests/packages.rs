@@ -849,20 +849,57 @@ fn absolute_read_deadlines_survive_buffering_and_interrupted_poll() {
 }
 
 #[test]
-fn read_deadlines_neither_expose_nor_accept_clock_ticks() {
+fn tcp_deadlines_neither_expose_nor_accept_clock_ticks() {
     let tmp = tempfile::tempdir().unwrap();
-    for body in [
-        "fn forge() -> ReadDeadline { ReadDeadline { until: 1u64 } }",
-        "fn ticks(d: &ReadDeadline) -> u64 { d.until }",
+    for deadline in ["ReadDeadline", "WriteDeadline"] {
+        for body in [
+            "fn forge() -> Limit { Limit { until: 1u64 } }",
+            "fn ticks(d: &Limit) -> u64 { d.until }",
+        ] {
+            let src = format!("use std::net::{deadline} as Limit; {body} fn main() -> Int {{ 0 }}");
+            write(tmp.path(), "clock.alu", &src);
+            for action in ["check", "build", "run"] {
+                err(
+                    tmp.path(),
+                    &[action, "clock.alu"],
+                    "field `until` is private",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn tcp_write_deadlines_do_not_grant_socket_access() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (limit, needs, diagnostic) in [
+        (
+            "ReadDeadline",
+            "NetSend, Suspend",
+            "expected a receiver from WriteDeadline, found ReadDeadline",
+        ),
+        (
+            "WriteDeadline",
+            "Suspend",
+            "NetSend.writeBefore requires NetSend",
+        ),
+        (
+            "WriteDeadline",
+            "NetSend",
+            "NetSend.writeBefore requires Suspend",
+        ),
     ] {
-        let src = format!("use std::net::ReadDeadline; {body} fn main() -> Int {{ 0 }}");
-        write(tmp.path(), "clock.alu", &src);
+        let src = format!(
+            r#"
+use std::net::{{TcpStream, NetSend, {limit}}};
+fn send(stream: &TcpStream, limit: &{limit}) -> Unit needs {needs} {{
+    discard NetSend.writeBefore(stream, limit, b"x");
+}}
+fn main() -> Int {{ 0 }}"#
+        );
+        write(tmp.path(), "send.alu", &src);
         for action in ["check", "build", "run"] {
-            err(
-                tmp.path(),
-                &[action, "clock.alu"],
-                "field `until` is private",
-            );
+            err(tmp.path(), &[action, "send.alu"], diagnostic);
         }
     }
 }

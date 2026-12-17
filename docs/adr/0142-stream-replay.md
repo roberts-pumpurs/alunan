@@ -57,8 +57,10 @@ continuation instead. Together they check that an empty first or
 middle fragment preserves the message type.
 
 The root sends read, deadline, wait and write requests to the simulated
-stream. A [deadline](0151-tcp-read-deadlines.md) request consumes no
-bytes. Installed handlers execute in Alunan. Replay opens no sockets
+stream. A [read deadline](0151-tcp-read-deadlines.md) or
+[write deadline](0153-tcp-write-deadlines.md) consumes no bytes.
+The setup, pong, echo and close each request one write deadline.
+Installed handlers execute in Alunan. Replay opens no sockets
 and supplies no host grants.
 
 A read stops at the phase boundary. A wait succeeds while input is
@@ -78,9 +80,9 @@ identifies the model action even when every write points to
 
 | Max read | Max write | Requests including waits and deadlines | Result |
 | ---: | ---: | ---: | --- |
-| 4096 | 4096 | 174 | Matched |
-| 2 | 3 | 221 | Matched |
-| 1 | 1 | 326 | Matched |
+| 4096 | 4096 | 178 | Matched |
+| 2 | 3 | 225 | Matched |
+| 1 | 1 | 330 | Matched |
 
 The [tests](../../tests/finite.py) change the handler to echo binary.
 The finite claim still holds. Each uninterrupted replay reports step 4, output byte

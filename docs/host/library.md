@@ -21,7 +21,7 @@ The table includes proposed helpers. Declare effects on
 | io.readExact on stdin | filled destination | Stdin, Stall |
 | io.visitLines on stdin | whether any visit returned true | Stdin, Stall, Alloc<A>, Free<A> and callback effects |
 | net.readExact on a TcpStream | Unit | NetReceive, Stall, Suspend |
-| net.sendAll on a TcpStream | Unit | NetSend, Stall, Suspend |
+| net.sendAll and net.sendAllBefore on a TcpStream | Unit | NetSend, Stall, Suspend |
 | fs.append on an AppendFile<S> | Unit | FsAppend<S> |
 | fs.record on an AppendDir<S> | Unit | FsOpenAppend<S>, FsAppend<S>, FsClose<S> |
 | fs.recordSynced | Unit | fs.record set plus FsSync<S> |
@@ -130,6 +130,13 @@ The duration is in milliseconds. Nonempty reads at expiry return
 `ReadError.TimedOut` without consuming buffered bytes. Empty reads
 return zero. The [WebSocket parser](../../examples/websocket/src/handshake.alu)
 uses one deadline for all the lines in a header block.
+
+Call `NetSend.deadline(stream, 30000u32)` once per frame. On success
+pass the [WriteDeadline](../adr/0153-tcp-write-deadlines.md) to
+`sendAllBefore(stream, &deadline, data)` for the header and again
+for each payload chunk. Use `NetSend.writeBefore` to handle a short
+write directly. A blocked write gets at most three seconds of the
+remaining allowance. Expiry returns `WriteError.TimedOut`.
 
 `NetReceive.wait(stream)` returns `Result<Unit, ReadError>`.
 Match `Ok(_)` before reading. An idle connection can report

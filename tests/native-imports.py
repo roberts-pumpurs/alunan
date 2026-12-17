@@ -92,7 +92,13 @@ fn main() -> Int needs NetConnect, NetClose, Stall, Suspend {
         "let mut buf = [0u8; 1]; discard NetReceive.read(stream, &mut buf);",
     )
     reject(deadline, read, b"unexpected native import recv")
-    print(target, "unexpected stdout, fsync, resolver and recv imports rejected, previous executable preserved")
+    write_deadline = deadline.replace("NetReceive", "NetSend")
+    write = write_deadline.replace(
+        "discard NetSend.deadline(stream, 25u32);",
+        'discard NetSend.write(stream, b"x");',
+    )
+    reject(write_deadline, write, b"unexpected native import send")
+    print(target, "unexpected stdout, fsync, resolver, recv and send imports rejected, previous executable preserved")
 
 
 with tempfile.TemporaryDirectory() as work:

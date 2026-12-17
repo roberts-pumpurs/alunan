@@ -196,6 +196,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0150. Name lookup and TCP access](adr/0150-resolved-tcp.md) | Accepted for macOS and Linux | Check each resolved endpoint against a numeric grant and stop retries before the visitor runs. |
 | [0151. TCP read deadlines](adr/0151-tcp-read-deadlines.md) | Accepted for macOS and Linux | Use one deadline for every line of the WebSocket upgrade. |
 | [0152. Stream helpers](adr/0152-stream-helpers.md) | Accepted for the prototype | Check that every successful path through a frame reader requests input before the loop repeats. |
+| [0153. TCP write deadlines](adr/0153-tcp-write-deadlines.md) | Accepted for macOS and Linux | One deadline bounds every write of a WebSocket frame, including short transfers. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

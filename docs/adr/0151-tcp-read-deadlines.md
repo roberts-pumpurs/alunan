@@ -91,7 +91,7 @@ read through the frame method.
 
 ## Checks
 
-Run `cargo test --locked --test packages read_deadline` and
+Run `cargo test --locked --test packages deadline` and
 `sh tests/linux.sh`. The [clock fixture](../../tests/library/read-deadline.c)
 buffers three bytes and advances to expiry after a one-byte request.
 The [caller](../../tests/library/read-deadline.alu) recovers the

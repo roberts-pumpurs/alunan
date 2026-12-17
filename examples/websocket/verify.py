@@ -21,8 +21,8 @@ from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 
 BIN = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "target/aarch64-apple-darwin/websocket"
-BASE = {k: v for k, v in os.environ.items()
-        if not k.startswith("ALUNAN_") and k not in ("FAIL_ADOPTION", "TRACE_WORKERS", "EXPIRE_UPGRADE", "EXPIRE_CLOSE")}
+FAULTS = {"FAIL_ADOPTION", "TRACE_WORKERS", "EXPIRE_UPGRADE", "EXPIRE_CLOSE", "EXPIRE_SEND", "FAIL_SEND"}
+BASE = {k: v for k, v in os.environ.items() if not k.startswith("ALUNAN_") and k not in FAULTS}
 
 
 def worker_count():
@@ -43,7 +43,7 @@ def unused_port():
 
 async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b"", executable=BIN / "client",
                  fail_send=False, stdout=asyncio.subprocess.PIPE, host_header=None, resolve=None,
-                 expire_upgrade=False, expire_close=False):
+                 expire_upgrade=False, expire_close=False, expire_send=None):
     address = endpoint(port)
     args = [executable, host_header or address, "/echo", message]
     if binary:
@@ -55,6 +55,8 @@ async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b
         env["EXPIRE_UPGRADE"] = "1"
     if expire_close:
         env["EXPIRE_CLOSE"] = "1"
+    if expire_send:
+        env["EXPIRE_SEND"] = expire_send
     if fail_send:
         env["FAIL_SEND"] = "1"
     proc = await asyncio.create_subprocess_exec(*args, env=env,
@@ -129,6 +131,18 @@ async def independent_server(failing_close):
             assert await client(bad.sockets[0].getsockname()[1], "rejected", executable=failing_close, status=2,
                                 diagnostic=b"WebSocket upgrade failed\nTCP close failed\n") == b""
     if failing_close:
+        prefix = asyncio.get_running_loop().create_future()
+
+        async def partial_request(reader, writer):
+            prefix.set_result(await reader.read())
+            writer.close()
+            await writer.wait_closed()
+
+        async with await asyncio.start_server(partial_request, HOST, 0) as slow:
+            assert await client(slow.sockets[0].getsockname()[1], "test", executable=failing_close,
+                                expire_send="upgrade", status=2,
+                                diagnostic=b"WebSocket upgrade timed out\nTCP close failed\n") == b""
+            assert await asyncio.wait_for(prefix, 2) == b"GET "
         assert await client(unused_port(), "refused", executable=failing_close, status=2,
                             diagnostic=b"TCP connection setup and close failed\n") == b""
         print("client retained reply, exchange failure and setup failure across interrupted close", flush=True)
@@ -145,14 +159,14 @@ async def client_protocol_errors(failing_close):
         return bytes(b ^ key[i % 4] for i, b in enumerate(data))
 
     @asynccontextmanager
-    async def exchange(diagnostic, output=b"", status=1, **options):
+    async def exchange(diagnostic, output=b"", status=1, message="test", **options):
         accepted = asyncio.get_running_loop().create_future()
 
         def connected(reader, writer):
             accepted.set_result((reader, writer))
 
         async with asyncio.TaskGroup() as tasks, await asyncio.start_server(connected, HOST, 0) as bad:
-            response = tasks.create_task(client(bad.sockets[0].getsockname()[1], "test", status=status,
+            response = tasks.create_task(client(bad.sockets[0].getsockname()[1], message, status=status,
                                                 diagnostic=diagnostic, **options))
             reader, writer = await asyncio.wait_for(accepted, 2)
             try:
@@ -227,6 +241,14 @@ async def client_protocol_errors(failing_close):
         assert await reader.read() == b""
 
     if failing_close:
+        # Expire after one masked chunk, leaving one byte of payload unsent.
+        async with exchange(b"WebSocket frame write timed out\nTCP close failed\n",
+                            status=2, executable=failing_close, expire_send="frame",
+                            message="--binary-stdin", stdin=bytes(16385)) as (reader, writer, _):
+            writer.write(b"\r\n")
+            assert await reader.readexactly(4) == b"\x82\xfe\x40\x01"
+            key = await reader.readexactly(4)
+            assert await reader.read() == key * 4096
         # Advance to expiry after recv returns the first bytes of a frame.
         for late in [b"\x88", b"\x88\x02", b"\x82\x7e", b"\x8a\x00"]:
             async with exchange(b"WebSocket close timed out\nTCP close failed\n",
@@ -714,16 +736,18 @@ async def worker_storage(binary, mode):
                 assert trace.startswith(b"MII") and trace.endswith(b"U") and b"X" not in trace, trace
             print(f"interrupted poll handled {mode} task, {trace!r}", flush=True)
             return
-        if mode == "upgrade":
-            reader, writer = await first_peer(port, False)
+        if mode in ("upgrade", "write"):
+            reader, writer = await first_peer(port, mode == "write")
             peers.append((reader, writer))
-            writer.write(b"GET /echo HTTP/1.1\r\nHost: ")
+            writer.write(frame(129, b"hello") if mode == "write" else b"GET /echo HTTP/1.1\r\nHost: ")
             await writer.drain()
-            assert await reader.read() == b""
-            assert await proc.stdout.readexactly(3) == b"MTU"
+            expected = b"\x81\x05he" if mode == "write" else b""
+            assert await reader.read() == expected
+            trace = await proc.stdout.readexactly(3)
+            assert trace == b"MTU", trace
             proc.send_signal(signal.SIGTERM)
             assert await proc.wait() == 0
-            print("partial HTTP request expired and released its task", flush=True)
+            print(f"partial {mode} expired and released its task", flush=True)
             return
         if mode == "guard":
             reader, writer = await first_peer(port, False)
@@ -768,7 +792,7 @@ async def worker_storage(binary, mode):
 
 
 async def shutdown_faults(binary):
-    for mode in ("runnable", "deadline", "upgrade", "guard"):
+    for mode in ("runnable", "deadline", "upgrade", "write", "guard"):
         await asyncio.wait_for(worker_storage(binary, mode), 5)
     await asyncio.wait_for(worker_storage(binary, "echo"), 15)
     for request, expected, status in [

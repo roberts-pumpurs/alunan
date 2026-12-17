@@ -113,6 +113,7 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         IRQ0 => any(&[LINE, "zzAluHostLineConfigure"]),
         LAMP => items.contains("zzAluHostLampWrite"),
         "zzAluHostReadDeadline" => items.contains("zzAluHostNetReceive"),
+        "zzAluHostWriteDeadline" => items.contains("zzAluHostNetSend"),
         "zzAluHostRandomError" => items.contains("zzAluHostEntropy"),
         "zzAluHostWallInstant" => items.contains("zzAluHostWallNow"),
         "zzAluHostMark" => items.contains("zzAluHostMonoNow"),
@@ -484,11 +485,17 @@ pub fn emit(
             c.push_str(&format!("\n#define ALU_{flag}\n"));
         }
     }
-    if names.contains("NetReceive") {
-        let id = program.aliases.record("zzAluHostReadDeadline").unwrap().id;
-        c.push_str(&format!(
-            "\n#define ReadDeadlineResult RecordResult{id}\ntypedef R{id} ReadDeadline;\n"
-        ));
+    for (service, record) in [("NetReceive", "ReadDeadline"), ("NetSend", "WriteDeadline")] {
+        if names.contains(service) {
+            let id = program
+                .aliases
+                .record(&format!("{PREFIX}{record}"))
+                .unwrap()
+                .id;
+            c.push_str(&format!(
+                "\n#define {record}Result RecordResult{id}\ntypedef R{id} {record};\n"
+            ));
+        }
     }
     if names.contains("Stdout") || names.contains("Stderr") {
         c.push_str("\n#define ALU_OUTPUT\n");

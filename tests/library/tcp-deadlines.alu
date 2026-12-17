@@ -1,6 +1,35 @@
 use std::net::{TcpStream, NetSend, NetReceive, NetConnect, NetClose, withConnection};
-use std::net::{readExact, ReceiveFailure, sendAll, SendFailure};
+use std::net::{readExact, ReceiveFailure, sendAll, sendAllBefore, SendFailure};
 use std::io::{ReadError, WriteError};
+
+fn boundedWrites(stream: &TcpStream) -> Int needs NetSend, Stall, Suspend {
+    let expired = match NetSend.deadline(stream, 0u32) {
+        Ok(value) => move value, Err(_) => { return 16; },
+    };
+    match NetSend.writeBefore(stream, &expired, b"") {
+        Ok(n) => { if n != 0 { return 17; } }, Err(_) => { return 18; },
+    };
+    match NetSend.writeBefore(stream, &expired, b"expired") {
+        Err(WriteError.TimedOut) => {}, Err(_) => { return 19; }, Ok(_) => { return 20; },
+    };
+    let limit = match NetSend.deadline(stream, 1000u32) {
+        Ok(value) => move value, Err(_) => { return 21; },
+    };
+    match sendAllBefore(stream, &limit, b"short") {
+        Err(SendFailure.Write(count, cause)) => {
+            if count != 2 { return 22; }
+            match move cause { WriteError.TimedOut => {}, _: WriteError => { return 23; }, };
+        },
+        Err(_) => { return 24; }, Ok(_) => { return 25; },
+    };
+    // A longer deadline cannot extend the ordinary three-second wait.
+    let later = match NetSend.deadline(stream, 6000u32) {
+        Ok(value) => move value, Err(_) => { return 26; },
+    };
+    match NetSend.writeBefore(stream, &later, b"stalled") {
+        Err(WriteError.TimedOut) => 0, Err(_) => 27, Ok(_) => 28,
+    }
+}
 
 fn exchange(stream: &TcpStream) -> Int needs NetReceive, NetSend, Stall, Suspend {
     match NetReceive.wait(stream) {
@@ -25,7 +54,7 @@ fn exchange(stream: &TcpStream) -> Int needs NetReceive, NetSend, Stall, Suspend
         Err(WriteError.TimedOut) => {}, Err(_) => {return 12;}, Ok(_) => {return 13;},
     };
     match NetSend.write(stream, b"signal") {
-        Err(WriteError.TimedOut) => 0, Err(_) => 14, Ok(_) => 15,
+        Err(WriteError.TimedOut) => boundedWrites(stream), Err(_) => 14, Ok(_) => 15,
     }
 }
 

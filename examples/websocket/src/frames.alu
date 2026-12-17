@@ -1,7 +1,7 @@
 use core::bytes::{copyBytes, xorCycle, readBig, writeBig, validUtf8};
 use std::net::{TcpStream, StreamInput, ProgressReads, DeadlineReads};
 use std::io::ReadError;
-use std::net::{NetReceive, NetSend, readExactWith, sendAll};
+use std::net::{NetReceive, NetSend, readExactWith, WriteDeadline, sendAllBefore};
 use std::net::{SendFailure, ReceiveFailure};
 use std::random::{Entropy, RandomError};
 
@@ -67,7 +67,15 @@ fn parseOpcode(first: u8) -> Result<Opcode, SessionError> {
     Err(SessionError.Protocol)
 }
 
-fn prefix(stream: &TcpStream, opcode: Opcode, n: usize, role: Role)
+pub fn writeDeadline(stream: &TcpStream, milliseconds: u32)
+    -> Result<WriteDeadline, SendFailure> needs NetSend {
+    match NetSend.deadline(stream, milliseconds) {
+        Ok(value) => Ok(move value),
+        Err(e) => Err(SendFailure.Write(0, move e)),
+    }
+}
+
+fn prefix(stream: &TcpStream, deadline: &WriteDeadline, opcode: Opcode, n: usize, role: Role)
     -> Result<Unit, FrameError | SendFailure> needs NetSend, Stall, Suspend {
     let mut head = [0u8; 10];
     head[0] = bitOr(0x80u8, opcode.wire());
@@ -86,14 +94,15 @@ fn prefix(stream: &TcpStream, opcode: Opcode, n: usize, role: Role)
             10
         }
     };
-    sendAll(stream, &head[0..len])?;
+    sendAllBefore(stream, deadline, &head[0..len])?;
     Ok(())
 }
 
 pub fn sendServer(stream: &TcpStream, opcode: Opcode, data: Bytes)
     -> Result<Unit, FrameError | SendFailure> needs NetSend, Stall, Suspend {
-    prefix(stream, opcode, data.len(), Role.Server)?;
-    sendAll(stream, data)?;
+    let deadline = writeDeadline(stream, 30000u32)?;
+    prefix(stream, &deadline, opcode, data.len(), Role.Server)?;
+    sendAllBefore(stream, &deadline, data)?;
     Ok(())
 }
 
@@ -102,15 +111,16 @@ pub fn sendClient(stream: &TcpStream, opcode: Opcode, data: Bytes)
     let mut mask = [0u8; 4];
     let mut buf = [0u8; 16384];
     Entropy.fill(&mut mask)?;
-    prefix(stream, opcode, data.len(), Role.Client)?;
-    sendAll(stream, &mask[0..4])?;
+    let deadline = writeDeadline(stream, 30000u32)?;
+    prefix(stream, &deadline, opcode, data.len(), Role.Client)?;
+    sendAllBefore(stream, &deadline, &mask[0..4])?;
     let mut at = 0;
     while at < data.len() {
         let mut count = data.len() - at;
         if count > 16384 { count = 16384; }
         copyBytes(&data[at..at + count], &mut buf[0..count]);
         xorCycle(&mut buf[0..count], &mask[0..4]);
-        sendAll(stream, &buf[0..count])?;
+        sendAllBefore(stream, &deadline, &buf[0..count])?;
         at += count;
     }
     Ok(())

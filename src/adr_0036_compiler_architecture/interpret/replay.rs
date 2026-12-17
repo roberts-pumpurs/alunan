@@ -263,7 +263,7 @@ impl Tcp<'_> {
         }
         let service = self.services[provider];
         let op = service.operations[slot].name.as_str();
-        if op != "write"
+        if !matches!(op, "write" | "writeBefore")
             || self.complete()
                 && self
                     .phases
@@ -292,6 +292,15 @@ impl Tcp<'_> {
             stop: None,
             site,
         };
+        let expired = if let [_, deadline, _] = args {
+            let (slot, field) = field_slot(stack, scope.slot(*deadline), 0);
+            let Value::Record(fields) = &stack[slot] else {
+                return Err(Aborted);
+            };
+            fields[field].scalar() == 0
+        } else {
+            false
+        };
         let result = match (op, args) {
             ("deadline", [_, millis]) => {
                 // Model time stays at zero. The trace selects timeouts at
@@ -301,15 +310,6 @@ impl Tcp<'_> {
                 return Ok(Value::Record(Box::new([Value::Scalar(until)])));
             }
             ("read", [_, dest]) | ("readBefore", [_, _, dest]) => {
-                let expired = if let [_, deadline, _] = args {
-                    let (slot, field) = field_slot(stack, scope.slot(*deadline), 0);
-                    let Value::Record(fields) = &stack[slot] else {
-                        return Err(Aborted);
-                    };
-                    fields[field].scalar() == 0
-                } else {
-                    false
-                };
                 let dest = writable(stack, scope.slot(*dest));
                 event.requested = dest.len();
                 if dest.is_empty() {
@@ -321,11 +321,13 @@ impl Tcp<'_> {
                 }
             }
             ("wait", [_]) => self.receive(None, &mut event),
-            ("write", [_, data]) => {
+            ("write", [_, data]) | ("writeBefore", [_, _, data]) => {
                 let bytes = stack[scope.slot(*data)].bytes(stack);
                 event.requested = bytes.len();
                 if bytes.is_empty() {
                     Ok(Ok(0))
+                } else if expired {
+                    Ok(Err(Failure::Write(io::ErrorKind::TimedOut)))
                 } else {
                     self.send(bytes, &mut event)
                 }
