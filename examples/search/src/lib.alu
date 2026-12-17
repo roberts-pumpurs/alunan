@@ -3,7 +3,7 @@ mod output;
 mod paths;
 mod scanner;
 mod terminal;
-pub use crate::output::{options, OptionError, Options, Output, writeMatch};
+pub use crate::output::{options, optionsFrom, OptionError, Options, Output, writeMatch};
 pub use crate::paths::orderedPaths;
 pub use crate::scanner::{Cancellation, fail, failAt, searchFile, searchStdin, validPattern};
 use core::bytes::equal;
