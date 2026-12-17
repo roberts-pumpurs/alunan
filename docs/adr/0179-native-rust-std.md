@@ -47,6 +47,10 @@ accepts ambient process authority. Require Foreign for the selected
 instance, Abort and Stall. The existing byte-sum review remains core
 only. No new function or build script gains review.
 
+[ADR 0232](0232-rust-native-entropy.md) checks std imports in a second
+link without Alunan host adapters. It adds a separate grant for one
+Rust crate that seeds a hash map.
+
 ## Checks
 
 Run `cargo test --locked --test packages rust::` and

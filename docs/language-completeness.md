@@ -127,6 +127,7 @@ subset leaves the rest of a proposal open.
 | 0221 | [Read a fixed-size reply from one WASI TCP peer](adr/0221-wasi-loopback.md) sends a request and reads a bounded reply from one permitted IPv4 loopback endpoint. | The adapter checks the peer. The Wasmtime CLI grants broader network access. No deadline or 0.3.3 support. |
 | 0222 | [Check which dispatcher branches return a reservation](adr/0222-admission-returns.md) checks the compiled return paths and relates their increments to the capacity proof. | Trust the IR decoder, slot ownership, completion flag and context switches. Calling unmap cannot establish successful reclamation. |
 | 0223 | [Keep the event byte borrowed through DMA cancellation](adr/0223-scoped-event-dma.md) checks reuse after acknowledgement in the linked Thumb image under three cancellation schedules. | One virtual device. Physical timing, cache visibility and nested interrupts need separate evidence. |
+| 0232 | [Grant native entropy to one Rust std crate](adr/0232-rust-native-entropy.md) runs a default `HashMap` on all three supported native targets. A second link keeps host imports from masking missing Rust grants. | One direct Rust crate without Cargo dependencies. Symbol checks cannot constrain foreign code at runtime. |
 
 ### What changed after writing the WebSocket pair
 

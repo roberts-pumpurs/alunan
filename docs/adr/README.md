@@ -249,6 +249,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0077. Register access](0077-register-access.md)
 * [0098. Rust build execution](0090_rust_support/0098-build-execution.md)
 * [0130. Rust system allocator](0130-rust-system-allocator.md)
+* [0232. Grant native entropy to one Rust std crate](0232-rust-native-entropy.md)
 
 ## Compiler and tooling
 

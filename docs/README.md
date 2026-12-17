@@ -277,6 +277,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0228. Shorten same-name fields and allow trailing commas in signatures and calls](adr/0228-syntax-conveniences.md) | Proposed | Shorten same-name initializers while preserving explicit moves. Allow trailing commas in parameters and calls. |
 | [0229. Run built-in and project lints on checked Alunan source](adr/0229-extensible-lints.md) | Proposed | Run advisory built-ins and pinned project rules separately from required checks. Give extensions only versioned facts. |
 | [0231. Warn when a copied operand hides a mistake](adr/0231-default-lints.md) | Proposed | Report self-comparisons, self-assignments and adjacent writes to one byte. Label both sites and leave the repair to the author. |
+| [0232. Grant native entropy to one Rust std crate](adr/0232-rust-native-entropy.md) | Accepted for the prototype | Grant one Rust std crate the imports for seeding a hash map. Check them in isolation before linking host adapters. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

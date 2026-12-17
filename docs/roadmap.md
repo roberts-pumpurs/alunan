@@ -21,6 +21,12 @@ the remaining P2 extensions.
    locked third-party crate. Run
    `sh tests/rust-std.sh` and `cargo test --locked --test packages rust::`.
    Reject a shared unit under any narrower edge and a missing root grant.
+   The [default Rust hash map](../examples/rust-hashmap/README.md) needs
+   a separate [entropy grant](adr/0232-rust-native-entropy.md). Remove
+   the grant and require rejection even when the host already imports
+   `getrandom` and `poll`. This grant covers one direct Rust std crate
+   with no Cargo dependencies. The import check cannot restrict how
+   foreign code uses the process.
 2. **Partial.** [Automatic totality](adr/0180-automatic-totality.md)
    handles acyclic graphs and [counting loops](adr/0184-counted-loops.md).
    Run `python3 -Bu tests/obligations.py` for changed guards, byte reads,
