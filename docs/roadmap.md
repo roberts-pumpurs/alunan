@@ -377,6 +377,11 @@ The [worker probe](adr/1204-worker-conformance.md) checks the bytes the
 parent sees after join. A changed worker still returned 17 but wrote
 `X|XB|XCC|` in place of `A|BB|CCC|`.
 
+The [error chapter](reference/errors.md) follows `?` through a CSV preview.
+With six bytes of storage, the preview rejects row 2. With seven, it
+prints row 2 and rejects row 3. The [checks](adr/1205-error-conformance.md)
+compare both streams because each failure returns 1.
+
 The [effect cases](adr/1202-effect-conformance.md) distinguish a missing
 append grant from a granted directory with no log by checking how much
 input the command reads. The [module cases](adr/1203-module-conformance.md)

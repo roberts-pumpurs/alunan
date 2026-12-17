@@ -1,0 +1,32 @@
+use std::io::*;
+
+enum ExportError { Rejected(usize) }
+
+fn preview(id: usize, title: Bytes) -> Result<Unit, ExportError> needs Stdout {
+    let mut row = [0u8; 6];
+    let n = match csvRow(id, title, &mut row) {
+        Ok(count) => count,
+        Err(CsvError.Full) => { return Err(ExportError.Rejected(id)); },
+    };
+    if n >= 2 { discard Stdout.line(&row[0..n - 2]); }
+    Ok(())
+}
+
+fn exportRows(argv: &[Bytes]) -> Result<Unit, ExportError> needs Stdout {
+    let mut id = 1;
+    while id < argv.len() {
+        preview(id, argv[id])?;
+        id += 1;
+    }
+    Ok(())
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout, Stderr {
+    match exportRows(argv) {
+        Ok(_) => { discard Stdout.line(b"done"); 0 },
+        Err(ExportError.Rejected(id)) => {
+            if id < argv.len() { discard Stderr.line(argv[id]); }
+            1
+        },
+    }
+}

@@ -297,6 +297,8 @@ needs one observable result across the service, database and live clients.
       Relocate the client and change a dependency without changing its version.
 - [x] [Check scoped workers and joins](adr/1204-worker-conformance.md).
       Compare the parent bytes and cleanup after cancellation or start failure.
+- [x] [Check recoverable errors](adr/1205-error-conformance.md).
+      Compare the rejected row and emitted prefix on two failures with exit 1.
 
 ## Check and run grep
 

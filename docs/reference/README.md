@@ -2,7 +2,7 @@
 
 This edition covers [integer types](#integer-types), [arithmetic](#arithmetic),
 [checked conversion](#checked-conversion), [evaluation order](#evaluation-order),
-[ownership and cleanup](ownership.md),
+[ownership and cleanup](ownership.md), [recoverable errors](errors.md),
 [effects and capabilities](effects.md), [modules](modules.md) and
 [scoped workers](concurrency.md).
 Version 1 identifies this reference. The compiler remains experimental.

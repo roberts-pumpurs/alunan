@@ -267,6 +267,7 @@ subset leaves the rest of a proposal open.
 | 1202 | [Effect declarations and grants](adr/1202-effect-conformance.md) separate static requirements from runtime authority. | The store runs natively. Missing and unusable grants can both exit 2. |
 | 1203 | [Module conformance](adr/1203-module-conformance.md) covers visibility, aliases, re-exports and locked package names. | Editing a path dependency can change the output without changing its version or lock. |
 | 1204 | [Scoped worker cases](adr/1204-worker-conformance.md) check exclusive access, joining and the bytes visible to the parent. | The native host probe controls the worker count. It covers selected schedules. |
+| 1205 | [Recoverable errors](adr/1205-error-conformance.md) preserve row identity through conversion and propagation. | The preview stops on the first failure. The caller chooses the exit code. |
 | 1300 | [Checked scalar graphs](adr/1300-checked-scalar-mlir.md) lower ordinary calls and branches to MLIR. | Only standalone arm64 Mac cases. Fixed inputs allow constant folding. |
 | 1301 | [Runtime argument counts](adr/1301-runtime-arguments.md) exercise the task status guard in the interpreter, C and MLIR. | Only length is available. The program cannot yet read an argument through MLIR. |
 | 1302 | [The masking proof](adr/1302-mask-correspondence.md) compares bytewise stores with the vector prefix and scalar tail. | The instruction mapping is trusted. The proof excludes machine arithmetic, memory and LLVM. |
