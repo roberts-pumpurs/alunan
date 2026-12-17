@@ -5,7 +5,7 @@ version = "0.1.0"
 [rust]
 allocator = "system"
 native-std = true
-native-entropy = { graph = "keys", blake3 = "9441f765754c6692f9092bedea2a443ef3652e0b5ba63aeeda2a0aa3a7db3e7d" }
+native-entropy = { graph = "keys", blake3 = "9441f765754c6692f9092bedea2a443ef3652e0b5ba63aeeda2a0aa3a7db3e7d", sources = "de010c3142882a80566a5158fae221a31b5c464da889c417f2e3d71279f867ad" }
 
 [rust.dependencies]
 keys = { path = "keys", runtime = "std" }

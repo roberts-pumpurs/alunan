@@ -40,6 +40,7 @@ struct Build<'a> {
     libraries: Libraries,
     allocator: Option<Allocator>,
     native_std: bool,
+    entropy_sources: Option<(&'a std::path::Path, &'a str)>,
     target: &'static str,
 }
 
@@ -69,9 +70,15 @@ impl Bridge {
             return Err("Rust bridge graph changed after resolution".into());
         }
         let entropy = g.nodes[&root.package].rust.native_entropy.as_ref();
-        if let Some(NativeEntropy::Graph { blake3, .. }) = entropy {
+        let entropy_sources = if let Some(NativeEntropy::Graph {
+            blake3, sources, ..
+        }) = entropy
+        {
             metadata.check_entropy_graph(&g.root, selection, &libraries.roots, blake3)?;
-        }
+            Some((g.root.as_path(), sources.as_deref().unwrap_or_default()))
+        } else {
+            None
+        };
         // rustc includes source paths in crate hashes. Keep the private
         // directory out of symbol identities across identical invocations.
         let path = workspace.path().canonicalize().map_err(|e| e.to_string())?;
@@ -83,6 +90,7 @@ impl Bridge {
             remap: format!("--remap-path-prefix={path}=/alunan"),
             sysroot: units::Sysroot::load(&tools, target.name)?,
             libraries,
+            entropy_sources,
             allocator: g.nodes[&root.package].rust.allocator,
             native_std: g.nodes[&root.package].rust.native_std,
             tools,
@@ -123,13 +131,18 @@ impl Bridge {
                     }
                     (alias, format!("{alias:?}"))
                 }
-                NativeEntropy::Graph { graph, blake3 } => {
-                    if !archive.native_std {
-                        return Err("rust.native-entropy graph requires Rust std".into());
-                    }
+                NativeEntropy::Graph {
+                    graph,
+                    blake3,
+                    sources,
+                } => {
+                    let review = sources
+                        .as_ref()
+                        .map(|hash| format!(", sources = {hash:?}"))
+                        .unwrap_or_default();
                     (
                         graph,
-                        format!("{{ graph = {graph:?}, blake3 = {blake3:?} }}"),
+                        format!("{{ graph = {graph:?}, blake3 = {blake3:?}{review} }}"),
                     )
                 }
             };
@@ -399,6 +412,12 @@ impl Build<'_> {
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! { unsafe { abort() } }
 "#,
             );
+        }
+        if let Some((_, expected)) = self.entropy_sources {
+            if !native_std {
+                return Err("rust.native-entropy graph requires Rust std".into());
+            }
+            evidence.check_sources(expected, &mut report)?;
         }
         let fingerprint = &evidence.fingerprint;
         if evidence.allocating.is_empty() && !boxes && !native_std {
