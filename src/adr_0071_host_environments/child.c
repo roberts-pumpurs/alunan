@@ -161,7 +161,7 @@ static Result drain_child(ChildCapture *capture, _Bool exited) {
     if (poll(fds, 2, 10) < 0) {
       if (errno == EINTR)
         continue;
-      return ChildError_Capture(errno);
+      return ToolError_Capture(errno);
     }
     // One read per ready pipe keeps a busy writer from starving its peer
     // or delaying the next shutdown check.
@@ -177,7 +177,7 @@ static Result drain_child(ChildCapture *capture, _Bool exited) {
       if (n < 0) {
         if (errno == EINTR || errno == EAGAIN)
           continue;
-        return ChildError_Capture(errno);
+        return ToolError_Capture(errno);
       }
       if (!n) {
         close_child_fd(&fds[i].fd);
@@ -317,7 +317,10 @@ static _Bool tool_digit(uint8_t c) { return c >= '0' && c <= '9'; }
 
 static char *tool_grant(const char *prefix, Bytes tool) {
   char key[sizeof "ALUNAN_TOOL_" + TOOL_ID];
-  snprintf(key, sizeof key, "%s%.*s", prefix, (int)tool.len, (const char *)tool.data);
+  size_t n = strlen(prefix);
+  memcpy(key, prefix, n);
+  memcpy(key + n, tool.data, tool.len);
+  key[n + tool.len] = 0;
   return getenv(key);
 }
 
@@ -362,27 +365,36 @@ static _Bool tool_entries(Bytes encoded, char **entries, char *storage, _Bool en
   return 1;
 }
 
+static ToolResult tool_failed(Result e) {
+  if (e.error == ChildError_Cancelled.error) {
+    Result child = ToolError_Child(e.value);
+    return (ToolResult){.error = child.error, .variant = child.variant,
+                        .cause = e.error, .cause_variant = e.variant, .value = e.value};
+  }
+  return (ToolResult){.error = e.error, .variant = e.variant, .value = e.value};
+}
+
 static ToolResult Spawn_capture(void *ctx, Bytes tool, Bytes args, Bytes env,
                                 Array out, Array err) {
   if (atomic_load(&stopping))
-    return Tool_failed(ChildError_Cancelled);
+    return tool_failed(ChildError_Cancelled);
   if (!tool.len || tool.len > TOOL_ID || args.len > TOOL_BYTES ||
       env.len > TOOL_BYTES - args.len)
-    return Tool_failed(ChildError_Invalid);
+    return tool_failed(ToolError_Invalid);
   for (size_t i = 0; i < tool.len; i++) {
     uint8_t c = tool.data[i];
     if (!tool_name_start(c) && !tool_digit(c) && c != '-')
-      return Tool_failed(ChildError_Invalid);
+      return tool_failed(ToolError_Invalid);
   }
   char storage[TOOL_BYTES], *argv[TOOL_ENTRIES + 2], *envp[TOOL_ENTRIES + 1];
   if (!tool_entries(args, argv + 1, storage, 0) ||
       !tool_entries(env, envp, storage + args.len, 1))
-    return Tool_failed(ChildError_Invalid);
+    return tool_failed(ToolError_Invalid);
   argv[0] = tool_grant("ALUNAN_TOOL_", tool);
   if (!argv[0] || argv[0][0] != '/' ||
       (args.len && !tool_all("ALUNAN_ARGV_", tool)) ||
       (env.len && !tool_all("ALUNAN_ENV_", tool)))
-    return Tool_failed(ChildError_Denied);
+    return tool_failed(ToolError_Denied);
 
   ChildCapture capture = {.writers = {-1, -1},
                           .readers = {{.fd = -1}, {.fd = -1}},
@@ -392,7 +404,7 @@ static ToolResult Spawn_capture(void *ctx, Bytes tool, Bytes args, Bytes env,
     int pair[2];
     int error = child_pipe(pair);
     if (error) {
-      result = ChildError_Capture(error);
+      result = ToolError_Capture(error);
       goto cleanup;
     }
     capture.readers[i] = (struct pollfd){.fd = pair[0], .events = POLLIN};
@@ -410,7 +422,7 @@ cleanup:
     close_child_fd(&capture.readers[i].fd);
   }
   if (result.error)
-    return Tool_failed(result);
+    return tool_failed(result);
   ChildStream *streams = capture.streams;
   return (ToolResult){.record = {result.value, streams[0].used, streams[1].used,
                                 streams[0].truncated, streams[1].truncated}};

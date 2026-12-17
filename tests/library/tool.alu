@@ -1,5 +1,5 @@
 use core::bytes::equal;
-use std::process::{appendToolEntry, runTool, Spawn, ChildWait, SignalSend, ChildError, ToolOutput};
+use std::process::{appendToolEntry, runTool, Spawn, ChildWait, SignalSend, ChildError, ToolError, ToolOutput};
 
 fn main() -> Int needs Spawn, ChildWait, SignalSend, Stall {
     let mut args = [0u8; 13];
@@ -17,18 +17,23 @@ fn main() -> Int needs Spawn, ChildWait, SignalSend, Stall {
     let mut err = [0u8; 16];
     let result: ToolOutput = match runTool(b"probe", &args[0..argBytes], &env[0..envBytes], &mut out, &mut err) {
         Ok(output) => move output,
-        Err(ChildError.Denied) => { return 10; },
-        Err(ChildError.Invalid) => { return 11; },
-        Err(ChildError.Start(_)) => { return 12; },
-        Err(ChildError.Signalled(_)) => { return 13; },
-        Err(ChildError.Cancelled) => { return 14; },
-        Err(ChildError.Wait(_)) => { return 15; },
-        Err(ChildError.Signal(_)) => { return 16; },
-        Err(ChildError.Capture(_)) => { return 17; },
+        Err(ToolError.Denied) => { return 10; },
+        Err(ToolError.Invalid) => { return 11; },
+        Err(ToolError.Child(error)) => match move error {
+            ChildError.Start(_) => { return 12; },
+            ChildError.Signalled(_) => { return 13; },
+            ChildError.Cancelled => { return 14; },
+            ChildError.Wait(_) => { return 15; },
+            ChildError.Signal(_) => { return 16; },
+        },
+        Err(ToolError.Capture(_)) => { return 17; },
     };
     if result.status != 37 { return 20; }
-    if result.outLen != 3 || !equal(&out[0..3], b"out") { return 21; }
-    if result.errLen != 3 || !equal(&err[0..3], b"err") { return 22; }
+    let n = result.outLen;
+    let m = result.errLen;
+    if n > out.len() || m > err.len() { return 25; }
+    if !equal(&out[0..n], b"out") { return 21; }
+    if !equal(&err[0..m], b"err") { return 22; }
     if result.outTruncated { return 23; }
     if result.errTruncated { return 24; }
     0

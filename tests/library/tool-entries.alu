@@ -1,0 +1,17 @@
+use std::process::{appendToolEntry, ToolError};
+use core::bytes::equal;
+
+fn main() -> Int {
+    let mut list = [b'!'; 5];
+    match appendToolEntry(&mut list, 0, b"a\x00b") {
+        Ok(_) => { return 1; }, Err(ToolError.Invalid) => {}, Err(_) => { return 2; },
+    };
+    match appendToolEntry(&mut list, 1, b"abc") {
+        Ok(_) => { return 3; }, Err(ToolError.Invalid) => {}, Err(_) => { return 4; },
+    };
+    if !equal(&list[0..5], b"!!!!!") { return 5; }
+    match appendToolEntry(&mut list, 0, b"abc") {
+        Ok(n) => { if equal(&list[0..n], b"\x03\x00abc") { return 0; } 6 },
+        Err(_) => 7,
+    }
+}

@@ -2,33 +2,9 @@
 #include <assert.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
-#include "../../src/adr_0039_native_backend/runtime.c"
-#include "../../src/adr_0071_host_environments/native.c"
-
-#define ALU_CHILD
-#define ALU_TOOL
-#define ChildError_Start(n) ((Result){.error = 1, .value = (n)})
-#define ChildError_Signalled(n) ((Result){.error = 2, .value = (n)})
-#define ChildError_Cancelled ((Result){.error = 3})
-#define ChildError_Wait(n) ((Result){.error = 4, .value = (n)})
-#define ChildError_Signal(n) ((Result){.error = 5, .value = (n)})
-#define ChildError_Denied ((Result){.error = 6})
-#define ChildError_Invalid ((Result){.error = 7})
-#define ChildError_Capture(n) ((Result){.error = 8, .value = (n)})
-typedef struct {
-  RESULT_HEADER;
-  union {
-    uint64_t value;
-    struct {
-      size_t status, outLen, errLen;
-      _Bool outTruncated, errTruncated;
-    } record;
-  };
-} ToolResult;
-
-static ToolResult Tool_failed(Result error) {
-  return (ToolResult){.error = error.error, .value = error.value};
-}
+#include <errno.h>
+#include <signal.h>
+#include <unistd.h>
 
 static enum { NORMAL, INTERRUPT, READ_ERROR_FAULT, STOP, EXIT_FIRST } fault;
 static int waits, kills, stop_signal, deny_kill;
@@ -77,12 +53,13 @@ static ssize_t observe_read(int fd, void *dest, size_t len) {
 #define read observe_read
 #define waitpid observe_wait
 #define kill observe_kill
-#include "../../src/adr_0071_host_environments/child.c"
+#define main tool_main
+#include "tool.c"
+#undef main
 #undef kill
 #undef waitpid
 #undef read
 #undef write
-#include "../../src/adr_0071_host_environments/launch.c"
 
 #define BYTES(s) ((Bytes){(const uint8_t *)(s), sizeof(s) - 1})
 #define ID BYTES("a-B_9")
@@ -107,16 +84,23 @@ static ToolResult capture(Bytes tool, Bytes args, Bytes env, size_t a, size_t b)
   return r;
 }
 
+static int failed(ToolResult r, Result want) {
+  if (want.error == ChildError_Cancelled.error)
+    return r.error == ToolError_Invalid.error && r.variant == ToolError_Child(0).variant &&
+           r.cause == want.error && r.cause_variant == want.variant && r.value == want.value;
+  return r.error == want.error && r.variant == want.variant && r.value == want.value;
+}
+
 static void rejected(Bytes tool, Bytes args, Bytes env, Result want) {
   ToolResult r = capture(tool, args, env, 0, 0);
-  assert(r.error == want.error && r.value == want.value && !waits && !kills);
+  assert(failed(r, want) && !waits && !kills);
 }
 
 static void exact(void) {
   ToolResult r = capture(ID, ARGS, ENV, 3, 3);
-  assert(!r.error && r.record.status == 37 && waits == 1 && !kills);
-  assert(r.record.outLen == 3 && !r.record.outTruncated && !memcmp(out, "out", 3));
-  assert(r.record.errLen == 3 && !r.record.errTruncated && !memcmp(err, "err", 3));
+  assert(!r.error && r.record.f0 == 37 && waits == 1 && !kills);
+  assert(r.record.f1 == 3 && !r.record.f3 && !memcmp(out, "out", 3));
+  assert(r.record.f2 == 3 && !r.record.f4 && !memcmp(err, "err", 3));
 }
 
 static void limits(void) {
@@ -127,22 +111,22 @@ static void limits(void) {
     memcpy(env + i * 6, item, 6);
   }
   ToolResult r = capture(ID, (Bytes){args, 128}, EMPTY, 0, 0);
-  assert(!r.error && r.record.status == 64);
-  rejected(ID, (Bytes){args, 130}, EMPTY, ChildError_Invalid);
+  assert(!r.error && r.record.f0 == 64);
+  rejected(ID, (Bytes){args, 130}, EMPTY, ToolError_Invalid);
   r = capture(ID, EMPTY, (Bytes){env, 384}, 0, 0);
-  assert(!r.error && r.record.status == 64);
-  rejected(ID, EMPTY, (Bytes){env, 390}, ChildError_Invalid);
+  assert(!r.error && r.record.f0 == 64);
+  rejected(ID, EMPTY, (Bytes){env, 390}, ToolError_Invalid);
   memset(args, 'x', sizeof args);
   size_t payload = 16384 - ENV.len - 2;
   args[0] = payload & 255;
   args[1] = payload >> 8;
   r = capture(ID, (Bytes){args, payload + 2}, ENV, 0, 0);
-  assert(!r.error && r.record.status == 39);
+  assert(!r.error && r.record.f0 == 39);
   args[0]++;
-  rejected(ID, (Bytes){args, payload + 3}, ENV, ChildError_Invalid);
-  rejected(ID, (Bytes){args, sizeof args}, EMPTY, ChildError_Invalid);
-  rejected((Bytes){args + 2, 64}, EMPTY, EMPTY, ChildError_Denied);
-  rejected((Bytes){args + 2, 65}, EMPTY, EMPTY, ChildError_Invalid);
+  rejected(ID, (Bytes){args, payload + 3}, ENV, ToolError_Invalid);
+  rejected(ID, (Bytes){args, sizeof args}, EMPTY, ToolError_Invalid);
+  rejected((Bytes){args + 2, 64}, EMPTY, EMPTY, ToolError_Denied);
+  rejected((Bytes){args + 2, 65}, EMPTY, EMPTY, ToolError_Invalid);
 }
 
 int main(int argc, char **argv) {
@@ -159,75 +143,67 @@ int main(int argc, char **argv) {
   assert(!child_grant());
   assert(!setenv("ALUNAN_TOOLS", "all", 1) && !child_grant());
   assert(!setenv("ALUNAN_TOOLS", "1", 1));
-#ifdef ALU_RUN_CHILD
-  assert(!child_grant());
-  assert(!setenv("ALUNAN_SPAWN", "/usr/bin/true", 1));
-#endif
   assert(signal(SIGCHLD, SIG_IGN) == SIG_DFL && !child_grant());
   assert(signal(SIGCHLD, SIG_DFL) == SIG_IGN);
   assert(prepare_host());
-#ifdef ALU_RUN_CHILD
-  Result legacy = Spawn_run(NULL);
-  assert(!legacy.error && !legacy.value && waits == 1);
-#endif
-  rejected(EMPTY, EMPTY, EMPTY, ChildError_Invalid);
-  rejected(BYTES("bad.name"), EMPTY, EMPTY, ChildError_Invalid);
-  rejected(BYTES("a\0b"), EMPTY, EMPTY, ChildError_Invalid);
-  rejected(ID, EMPTY, EMPTY, ChildError_Denied);
+  rejected(EMPTY, EMPTY, EMPTY, ToolError_Invalid);
+  rejected(BYTES("bad.name"), EMPTY, EMPTY, ToolError_Invalid);
+  rejected(BYTES("a\0b"), EMPTY, EMPTY, ToolError_Invalid);
+  rejected(ID, EMPTY, EMPTY, ToolError_Denied);
   assert(!setenv("ALUNAN_TOOL_a-B_9", "relative", 1));
-  rejected(ID, EMPTY, EMPTY, ChildError_Denied);
+  rejected(ID, EMPTY, EMPTY, ToolError_Denied);
   assert(!setenv("ALUNAN_TOOL_a-B_9", "/absent/alunan-tool", 1));
   ToolResult r = capture(ID, EMPTY, EMPTY, 0, 0);
-  assert(r.error == ChildError_Start(ENOENT).error && r.value == ENOENT);
+  assert(failed(r, ChildError_Start(ENOENT)));
 #ifdef __linux__
   assert(waits == 1);
 #else
   assert(!waits);
 #endif
   assert(!setenv("ALUNAN_TOOL_a-B_9", path, 1));
-  rejected(BYTES("a-B_"), EMPTY, EMPTY, ChildError_Denied);
+  rejected(BYTES("a-B_"), EMPTY, EMPTY, ToolError_Denied);
   r = capture(ID, EMPTY, EMPTY, 0, 0);
-  assert(!r.error && !r.record.status && !r.record.outTruncated && !r.record.errTruncated);
-  rejected(ID, ARGS, EMPTY, ChildError_Denied);
-  rejected(ID, BYTES("\0\0"), EMPTY, ChildError_Denied);
+  assert(!r.error && !r.record.f0 && !r.record.f3 && !r.record.f4);
+  rejected(ID, ARGS, EMPTY, ToolError_Denied);
+  rejected(ID, BYTES("\0\0"), EMPTY, ToolError_Denied);
   assert(!setenv("ALUNAN_ARGV_a-B_9", "all ", 1));
-  rejected(ID, ARGS, EMPTY, ChildError_Denied);
+  rejected(ID, ARGS, EMPTY, ToolError_Denied);
   assert(!setenv("ALUNAN_ARGV_a-B_9", "all", 1));
-  rejected(ID, ARGS, ENV, ChildError_Denied);
+  rejected(ID, ARGS, ENV, ToolError_Denied);
   assert(!setenv("ALUNAN_ENV_a-B_9", "ALL", 1));
-  rejected(ID, ARGS, ENV, ChildError_Denied);
+  rejected(ID, ARGS, ENV, ToolError_Denied);
   assert(!setenv("ALUNAN_ENV_a-B_9", "all", 1));
-  rejected(ID, BYTES("\1"), EMPTY, ChildError_Invalid);
-  rejected(ID, BYTES("\2\0x"), EMPTY, ChildError_Invalid);
-  rejected(ID, BYTES("\3\0x\0y"), EMPTY, ChildError_Invalid);
-  rejected(ID, ARGS, BYTES("\3\0A=\0"), ChildError_Invalid);
-  rejected(ID, ARGS, BYTES("\2\0=x"), ChildError_Invalid);
-  rejected(ID, ARGS, BYTES("\2\0AB"), ChildError_Invalid);
-  rejected(ID, ARGS, BYTES("\2\0" "1="), ChildError_Invalid);
-  rejected(ID, ARGS, BYTES("\4\0A-B="), ChildError_Invalid);
-  rejected(ID, ARGS, BYTES("\3\0X=1\3\0X=2"), ChildError_Invalid);
+  rejected(ID, BYTES("\1"), EMPTY, ToolError_Invalid);
+  rejected(ID, BYTES("\2\0x"), EMPTY, ToolError_Invalid);
+  rejected(ID, BYTES("\3\0x\0y"), EMPTY, ToolError_Invalid);
+  rejected(ID, ARGS, BYTES("\3\0A=\0"), ToolError_Invalid);
+  rejected(ID, ARGS, BYTES("\2\0=x"), ToolError_Invalid);
+  rejected(ID, ARGS, BYTES("\2\0AB"), ToolError_Invalid);
+  rejected(ID, ARGS, BYTES("\2\0" "1="), ToolError_Invalid);
+  rejected(ID, ARGS, BYTES("\4\0A-B="), ToolError_Invalid);
+  rejected(ID, ARGS, BYTES("\3\0X=1\3\0X=2"), ToolError_Invalid);
   limits();
   fault = INTERRUPT;
   exact();
   assert(fault == NORMAL);
   r = capture(ID, ARGS, ENV, 0, 2);
-  assert(!r.error && r.record.status == 37 && !r.record.outLen && r.record.outTruncated);
-  assert(r.record.errLen == 2 && r.record.errTruncated && !memcmp(err, "er", 2));
+  assert(!r.error && r.record.f0 == 37 && !r.record.f1 && r.record.f3);
+  assert(r.record.f2 == 2 && r.record.f4 && !memcmp(err, "er", 2));
   r = capture(ID, BYTES("\3\0" "127"), EMPTY, 0, 0);
-  assert(!r.error && r.record.status == 127 && waits == 1);
+  assert(!r.error && r.record.f0 == 127 && waits == 1);
   r = capture(ID, BYTES("\6\0signal"), EMPTY, 0, 0);
-  assert(r.error == ChildError_Signalled(SIGKILL).error && r.value == SIGKILL && waits == 1);
+  assert(failed(r, ChildError_Signalled(SIGKILL)) && waits == 1);
   r = capture(ID, BYTES("\5\0large"), EMPTY, LARGE, LARGE);
-  assert(!r.error && r.record.status == 38 && waits == 1);
-  assert(r.record.outLen == LARGE && !r.record.outTruncated);
-  assert(r.record.errLen == LARGE && r.record.errTruncated);
+  assert(!r.error && r.record.f0 == 38 && waits == 1);
+  assert(r.record.f1 == LARGE && !r.record.f3);
+  assert(r.record.f2 == LARGE && r.record.f4);
   for (int i = 0; i < LARGE; i++)
     assert(out[i] == 'o' && err[i] == 'e');
 
   r = capture(ID, BYTES("\5\0large"), EMPTY, 2, 1);
-  assert(!r.error && r.record.status == 38 && waits == 1);
-  assert(r.record.outLen == 2 && r.record.outTruncated && !memcmp(out, "oo", 2));
-  assert(r.record.errLen == 1 && r.record.errTruncated && err[0] == 'e');
+  assert(!r.error && r.record.f0 == 38 && waits == 1);
+  assert(r.record.f1 == 2 && r.record.f3 && !memcmp(out, "oo", 2));
+  assert(r.record.f2 == 1 && r.record.f4 && err[0] == 'e');
 
   int slots[LIMIT], count = 0;
   while ((slots[count] = dup(0)) >= 0)
@@ -235,25 +211,25 @@ int main(int argc, char **argv) {
   assert(errno == EMFILE && count > 3);
   for (int i = 0; i < 3; i++)
     close(slots[--count]);
-  rejected(ID, ARGS, ENV, ChildError_Capture(EMFILE));
+  rejected(ID, ARGS, ENV, ToolError_Capture(EMFILE));
   while (count)
     close(slots[--count]);
 
   fault = READ_ERROR_FAULT;
   r = capture(ID, BYTES("\5\0flood"), EMPTY, 3, 0);
-  assert(r.error == ChildError_Capture(EIO).error && r.value == EIO && kills == 1 && waits == 1);
+  assert(failed(r, ToolError_Capture(EIO)) && kills == 1 && waits == 1);
   for (int i = 0; i < 2; i++) {
     stop_signal = i ? SIGINT : SIGTERM;
     fault = STOP;
     r = capture(ID, BYTES("\5\0flood"), EMPTY, 0, 0);
-    assert(r.error == ChildError_Cancelled.error && kills == 1 && waits == 1);
+    assert(failed(r, ChildError_Cancelled) && kills == 1 && waits == 1);
     rejected(ID, ARGS, ENV, ChildError_Cancelled);
     atomic_store(&stopping, 0);
   }
   deny_kill = 1;
   fault = STOP;
   r = capture(ID, BYTES("\5\0flood"), EMPTY, 0, 0);
-  assert(r.error == ChildError_Signal(EPERM).error && r.value == EPERM && kills == 1 && waits == 1);
+  assert(failed(r, ChildError_Signal(EPERM)) && kills == 1 && waits == 1);
   deny_kill = 0;
   atomic_store(&stopping, 0);
   fault = EXIT_FIRST;

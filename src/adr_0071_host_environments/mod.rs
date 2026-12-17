@@ -174,6 +174,7 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
             RUN_CHILD
                 | RUN_TOOL
                 | APPEND_TOOL_ENTRY
+                | "zzAluHostToolError"
                 | "zzAluHostToolOutput"
                 | "zzAluHostSpawn"
                 | "zzAluHostChildWait"
@@ -311,7 +312,15 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         "zzAluHostFsInspect" | "zzAluHostFsOpenRead" => items.contains(WALK_ENTRIES),
         "zzAluHostSharedError" => any(&[READ_SHARED, "zzAluHostSharedRead"]),
         s if shared_service(s) => items.contains(READ_SHARED),
-        "zzAluHostChildError" => any(&[RUN_CHILD, RUN_TOOL, APPEND_TOOL_ENTRY, "zzAluHostSpawn"]),
+        "zzAluHostEncodeToolEntry" => items.contains(APPEND_TOOL_ENTRY),
+        "zzAluHostChildError" => any(&[
+            RUN_CHILD,
+            RUN_TOOL,
+            APPEND_TOOL_ENTRY,
+            "zzAluHostSpawn",
+            "zzAluHostToolError",
+        ]),
+        "zzAluHostToolError" => any(&[RUN_CHILD, RUN_TOOL, APPEND_TOOL_ENTRY, "zzAluHostSpawn"]),
         "zzAluHostToolOutput" => any(&[RUN_CHILD, RUN_TOOL, "zzAluHostSpawn"]),
         "zzAluHostSpawn" | "zzAluHostChildWait" | "zzAluHostSignalSend" => {
             any(&[RUN_CHILD, RUN_TOOL])
@@ -753,6 +762,7 @@ pub fn emit(
                 | "zzAluHostWasiTcpError"
                 | "zzAluHostListError"
                 | "zzAluHostChildError"
+                | "zzAluHostToolError"
                 | "zzAluHostClockError"
                 | "zzAluHostConnectError"
                 | "zzAluHostSocketCloseError"
@@ -774,13 +784,8 @@ pub fn emit(
             c.push_str(&format!("#define {family}_{variant}{constructor}\n"));
         }
     }
-    let capture = bindings.values().any(|entry| *entry == "Spawn_capture");
-    for (service, record, needed) in [
-        ("WallNow", "WallInstant", names.contains("WallNow")),
-        ("MonoNow", "Mark", names.contains("MonoNow")),
-        ("Tool", "ToolOutput", capture),
-    ] {
-        if needed {
+    for (service, record) in [("WallNow", "WallInstant"), ("MonoNow", "Mark")] {
+        if names.contains(service) {
             let id = program
                 .aliases
                 .record(&format!("{PREFIX}{record}"))
@@ -870,8 +875,11 @@ pub fn emit(
     if bindings.values().any(|entry| *entry == "Spawn_run") {
         c.push_str("\n#define ALU_RUN_CHILD\n");
     }
-    if capture {
-        c.push_str("\n#define ALU_TOOL\n");
+    if bindings.values().any(|entry| *entry == "Spawn_capture") {
+        let id = program.aliases.record("zzAluHostToolOutput").unwrap().id;
+        c.push_str(&format!(
+            "\n#define ALU_TOOL\ntypedef RecordResult{id} ToolResult;\n"
+        ));
     }
     if bindings
         .values()

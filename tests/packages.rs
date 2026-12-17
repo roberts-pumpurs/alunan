@@ -4969,6 +4969,69 @@ fn a_model_requires_a_registered_case_and_a_resolvable_coverage_root() {
 }
 
 #[test]
+fn supervised_child_entries_reject_nul_and_short_storage_before_writing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "entries.alu", include_str!("library/tool-entries.alu"));
+    ok(dir, &["run", "entries.alu"]);
+    ok(dir, &["build", "entries.alu", "-o", "entries"]);
+    assert!(
+        Command::new(dir.join("entries"))
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+fn supervised_child_captures_granted_tools() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "tool.alu", include_str!("library/tool.alu"));
+    let report = String::from_utf8(ok(dir, &["explain", "--host", "tool.alu"]).stdout).unwrap();
+    for grant in ["ALUNAN_TOOL_", "ALUNAN_ARGV_", "ALUNAN_ENV_"] {
+        assert!(report.contains(grant), "{report}");
+    }
+    assert!(!report.contains("ALUNAN_SPAWN"), "{report}");
+    fs::write(dir.join("tool.c"), ok(dir, &["dump-c", "tool.alu"]).stdout).unwrap();
+    for bin in ["tool-probe", "tool-provider"] {
+        assert!(
+            Command::new("cc")
+                .args(["-std=c11", "-O2", "-UNDEBUG", "-I"])
+                .arg(dir)
+                .arg(format!("tests/library/{bin}.c"))
+                .arg("-o")
+                .arg(dir.join(bin))
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let probe = dir.join("tool-probe");
+    assert!(
+        Command::new(dir.join("tool-provider"))
+            .arg(&probe)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    ok(dir, &["build", "tool.alu", "-o", "tool"]);
+    let mut run = Command::new(dir.join("tool"));
+    run.env_clear().env("ALUNAN_SPAWN", &probe);
+    assert_eq!(run.status().unwrap().code(), Some(2));
+    run.env_remove("ALUNAN_SPAWN").env("ALUNAN_TOOLS", "1");
+    assert_eq!(run.status().unwrap().code(), Some(10));
+    run.env("ALUNAN_TOOL_probe", &probe)
+        .env("ALUNAN_ARGV_probe", "all");
+    assert_eq!(run.status().unwrap().code(), Some(10));
+    run.env("ALUNAN_ENV_probe", "all");
+    assert_eq!(run.status().unwrap().code(), Some(0));
+    run.env("ALUNAN_TOOL_probe", dir.join("missing"));
+    assert_eq!(run.status().unwrap().code(), Some(12));
+}
+
+#[test]
 fn supervised_child_has_no_inherited_grants_and_one_terminal_wait() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

@@ -208,6 +208,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "ChildWait",
             "SignalSend",
             "ChildError",
+            "ToolError",
             "ToolOutput",
             "runChild",
             "runTool",
