@@ -223,10 +223,12 @@ claim to its source, tests and counterexamples.
    [Extended lengths](adr/0274-extended-dispatch-lengths.md) cover a
    125-byte ping during slot reuse. Reject a change to byte 124 after
    the pong. Check that the echo of a 126-byte message uses the length
-   of the whole message even when the last fragment is empty. The
-   largest live fragment is 126 bytes. Replay checks the 65,535 and
-   65,536 encodings separately. Next, exercise that boundary on a live
-   connection and verify the assembled bytes across a peer switch.
+   of the whole message even when the last fragment is empty.
+   [Two live peers](adr/0274-extended-dispatch-lengths.md#two-byte-and-eight-byte-lengths)
+   receive 65,535 and 65,536 bytes on one worker. Lean runs `Storage.accepts`
+   on the captures. Reject an echo that advertises 65,537 bytes even
+   when every payload byte reaches the right peer. Repairing the length
+   alone must restore acceptance.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).
