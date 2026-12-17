@@ -175,6 +175,7 @@ subset leaves the rest of a proposal open.
 | 0283 | [Two file grants](adr/0283-record-grants.md) survive construction, helper calls, callbacks and splits. The interpreter and native host agree on the order of appends and closes in 19 cases with identical policies and paths. | Two direct append files. Nested owners still share one scope. Native command arguments need distinct policy names to select different directories. |
 | 0284 | [Suspension sites](adr/0284-suspension-sites.md) use the checked effects of calls, callbacks and handlers. The Vim command clears stale marks after an edit or a failed check. | Saved standalone files only. Rerun the command after changing an import. A missing mark cannot prove that a call never suspends. |
 | 0286 | The [log writer](adr/0286-assembled-paths.md) checks two components and opens the exact assembled slice without another spelling check. Both engines count the checks, open and close. | The compiler recognizes complete counted copies and consecutive literal stores. Other layouts need an explicit guard. The host still checks the directory grant and confines the open. |
+| 0287 | [Deferred record release](adr/0287-deferred-record-release.md) passes both allocator handles to the helper. The interpreter and native code agree on release order after field growth, allocation failure and a failed write. | The helper consumes one record and returns `Unit`. Both fields must have live allocator parameters. The caller still handles success explicitly with `errdefer`. |
 
 ### What changed after writing the WebSocket pair
 

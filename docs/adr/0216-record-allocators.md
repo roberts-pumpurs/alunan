@@ -57,6 +57,11 @@ input or output, or a single-parameter type alias. Inherent methods
 can hide the identities. Use an ordinary helper to name both.
 A remainder with one live slot can use a single-parameter alias.
 
+To release both fields together, [schedule a helper](0287-deferred-record-release.md)
+that consumes and splits the record. To keep one field beyond the first arena
+reset, split the record first and schedule each release in its own scope
+as in `send` and `main` above.
+
 ## Check
 
 Run `cargo test --locked --bin alunan --test native_grep --test incremental record_arenas`.

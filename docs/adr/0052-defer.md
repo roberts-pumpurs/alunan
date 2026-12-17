@@ -199,9 +199,11 @@ The caller can still grow the data field. The method receives its latest
 allocation when the scope exits.
 
 The compiler accepts a named function or a type-qualified method that
-takes an owner and an allocator, returns `Unit` and requires only
-`Free` permissions. It checks the identities and permissions at the
-declaration. It places the actual move and call on each applicable exit.
+takes an owner and its allocator, returns `Unit` and requires only
+`Free` permissions. For [a record with two allocators](0287-deferred-record-release.md),
+use a helper such as `defer release(move parcel, left, right);`.
+The compiler checks both allocator arguments together at the declaration.
+It places the actual move and call on each applicable exit.
 The body must release or transfer every owner. A [competing move](../../tests/programs/deferred-owner-moved.alu)
 fails at the move and points back to the reservation.
 
