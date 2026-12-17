@@ -91,6 +91,7 @@ def cases(root):
     yield root, ("-.*",), b"\n-xx\n-.* -.*\r\n\xff\0-.*\xfe"
     yield root, ("hit",), b"hit\n" + b"x" * 8187 + b"\nmiss\nhit\n"
     yield root, ("hit",), b"x" * 8191 + b"hit\n\nhit"
+    yield root, ("hit",), b"\n" * 10000 + b"x" * 65536 + b"hit"
     (root / "z").write_bytes(b"\n" + b"x" * 8189 + b"hit\0\xff\r\nhit hit")
     (root / "-a").write_bytes(b"hit\nmiss\n")
     (root / "empty").touch()
