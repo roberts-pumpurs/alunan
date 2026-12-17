@@ -1,0 +1,147 @@
+use task_graph::{GraphError, LaunchKind, Lookup, Problem, Span, claim, edge, validate};
+
+fn forward(data: Bytes, task: usize, slot: usize) -> Result<Span, Lookup> {
+    if task == 0 {
+        if slot == 0 { return Ok(Span { start: 0, end: 3 }); }
+        if slot == 1 { return Ok(Span { start: 4, end: 8 }); }
+    }
+    if task == 1 && slot == 0 { return Ok(Span { start: 9, end: data.len() }); }
+    Err(Lookup.End)
+}
+
+fn resolves(result: Result<usize, GraphError>, expected: usize) -> Bool {
+    match move result { Ok(index) => index == expected, Err(_) => false, }
+}
+
+fn starts(data: Bytes, state: &mut [u8], task: usize, reference: fn(Bytes, usize, usize) -> Result<Span, Lookup>) -> Bool {
+    let Ok(launch) = claim(data, &mut state, reference) else { return false; };
+    launch.kind == LaunchKind.Start && launch.task == task
+}
+
+fn testForwardAndEnd() -> Bool {
+    let data = b"run:make make";
+    let mut state = [99u8; 2];
+    match validate(data, &mut state, forward) {
+        Ok(_) => starts(data, &mut state, 1, forward) &&
+            resolves(edge(data, 2, 0, 1, forward), 1) &&
+            resolves(edge(data, 2, 0, 2, forward), 2),
+        Err(_) => false,
+    }
+}
+
+fn fails(result: Result<Unit, GraphError>, offset: usize, expected: Problem) -> Bool {
+    match move result {
+        Ok(_) => false,
+        Err(GraphError.At(at, problem)) => at == offset && match move problem {
+            Problem.Missing => expected == Problem.Missing,
+            Problem.Duplicate => expected == Problem.Duplicate,
+            Problem.Cycle => expected == Problem.Cycle,
+            Problem.InvalidSpan => expected == Problem.InvalidSpan,
+        },
+    }
+}
+
+fn testMissing() -> Bool {
+    let mut state = [0u8; 2];
+    fails(validate(b"run:make mak", &mut state, forward), 4, Problem.Missing) &&
+        state[0] != 0u8 && state[1] != 0u8
+}
+
+fn chain(data: Bytes, task: usize, slot: usize) -> Result<Span, Lookup> {
+    if task == 0 && slot == 0 { return Ok(Span { start: 0, end: 1 }); }
+    if task == 0 && slot == 1 { return Ok(Span { start: 2, end: 3 }); }
+    if task == 1 && slot == 0 { return Ok(Span { start: 4, end: 5 }); }
+    if task == 1 && slot == 1 { return Ok(Span { start: 6, end: 7 }); }
+    if task == 2 && slot == 0 { return Ok(Span { start: 8, end: 9 }); }
+    if task == 2 && slot == 1 && data.len() > 9 { return Ok(Span { start: 10, end: 11 }); }
+    Err(Lookup.End)
+}
+
+fn testCycleBehindDependent() -> Bool {
+    let mut state = [0u8; 3];
+    fails(validate(b"a:b b:c c:b", &mut state, chain), 10, Problem.Cycle) &&
+        state[0] != 0u8 && state[1] != 0u8 && state[2] != 0u8
+}
+
+fn testSelfCycle() -> Bool {
+    let mut state = [0u8; 3];
+    fails(validate(b"a:b b:b c", &mut state, chain), 6, Problem.Cycle)
+}
+
+fn testChain() -> Bool {
+    let mut state = [99u8; 3];
+    match validate(b"a:b b:c c", &mut state, chain) {
+        Ok(_) => starts(b"a:b b:c c", &mut state, 2, chain),
+        Err(_) => false,
+    }
+}
+
+fn siblings(data: Bytes, task: usize, slot: usize) -> Result<Span, Lookup> {
+    if task == 0 && slot == 0 { return Ok(Span { start: 2, end: 3 }); }
+    if task == 0 && slot == 1 { return Ok(Span { start: 0, end: 1 }); }
+    if task == 0 && slot == 2 { return Ok(Span { start: 4, end: 5 }); }
+    if task == 0 && slot == 3 && data.len() > 9 && data[9] == b' ' { return Ok(Span { start: 10, end: 11 }); }
+    if task == 1 && slot == 0 { return Ok(Span { start: 6, end: 7 }); }
+    if task == 2 && slot == 0 { return Ok(Span { start: 8, end: 9 }); }
+    if task == 2 && slot == 1 && data.len() > 9 && data[9] == b':' { return Ok(Span { start: 10, end: 11 }); }
+    Err(Lookup.End)
+}
+
+fn testNonAdjacentDuplicate() -> Bool {
+    let mut state = [0u8; 3];
+    fails(validate(b"b a c b c b", &mut state, siblings), 10, Problem.Duplicate)
+}
+
+fn testCycleAfterCompletedBranch() -> Bool {
+    let mut state = [0u8; 3];
+    fails(validate(b"b a c b c:a", &mut state, siblings), 10, Problem.Cycle) &&
+        state[0] != 0u8 && state[1] != 0u8 && state[2] != 0u8
+}
+
+fn testDependencyAtZero() -> Bool {
+    let data = b"b a c b c:b";
+    let mut state = [0u8; 3];
+    match validate(data, &mut state, siblings) {
+        Ok(_) => resolves(edge(data, 3, 0, 1, siblings), 1) &&
+            resolves(edge(data, 3, 0, 2, siblings), 2) &&
+            resolves(edge(data, 3, 0, 3, siblings), 3),
+        Err(_) => false,
+    }
+}
+
+fn malformed(data: Bytes, task: usize, slot: usize) -> Result<Span, Lookup> {
+    if slot == 0 && data.len() > 0 { return Ok(Span { start: 0, end: 1 }); }
+    if slot == 1 && data.len() == 1 { return Err(Lookup.Invalid(1)); }
+    if slot == 1 && data.len() >= 2 {
+        return Ok(Span { start: widenUsize(data[0]), end: widenUsize(data[1]) });
+    }
+    Err(Lookup.End)
+}
+
+fn testEmptyGraph() -> Bool {
+    let mut state = [99u8; 1];
+    match validate(b"", &mut state[0..0], malformed) {
+        Ok(_) => state[0] == 99u8,
+        Err(_) => false,
+    }
+}
+
+fn testInvalidSpans() -> Bool {
+    let mut state = [0u8; 1];
+    fails(validate(b"", &mut state, malformed), 0, Problem.InvalidSpan) &&
+        state[0] != 0u8 &&
+        fails(validate(b"\x01\x01", &mut state, malformed), 1, Problem.InvalidSpan) &&
+        fails(validate(b"\x02\x01", &mut state, malformed), 2, Problem.InvalidSpan) &&
+        fails(validate(b"\x01\x03", &mut state, malformed), 1, Problem.InvalidSpan) &&
+        fails(validate(b"\x03\x04", &mut state, malformed), 3, Problem.InvalidSpan)
+}
+
+fn testEmptyDependencyAtZeroIsInvalid() -> Bool {
+    let mut state = [0u8; 1];
+    fails(validate(b"\x00\x00", &mut state, malformed), 0, Problem.InvalidSpan)
+}
+
+fn testDecoderErrorKeepsItsOffset() -> Bool {
+    let mut state = [0u8; 1];
+    fails(validate(b"a", &mut state, malformed), 1, Problem.InvalidSpan)
+}
