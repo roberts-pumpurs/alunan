@@ -328,6 +328,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0057. Contract diagnostics](0057-contract-diagnostics.md)
 * [0700. Report compiler errors at original source ranges](0700-check-diagnostics.md)
 * [0701. Show diagnostics for a saved Alunan file in Vim](0701-saved-diagnostics.md)
+* [0702. Follow imported functions and complete public names in Vim](0702-saved-navigation.md)
 * [0800. Measure application builds by phase](0800-application-build-phases.md)
 * [0801. Compare WebSocket masking on the same byte ranges](0801-websocket-mask.md)
 * [0900. Lower the checked four-byte mask through MLIR](0900-checked-mask-mlir.md)

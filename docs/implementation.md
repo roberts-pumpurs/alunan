@@ -199,8 +199,9 @@ needs one observable result across the service, database and live clients.
       saved file. Check edits, related locations and repairs across modules.
 - [x] [Display diagnostics in Vim](adr/0701-saved-diagnostics.md).
       Clear stale marks on change and discard a delayed reply.
-- [ ] Exercise navigation, completion, file watching, API documentation
-      and lint extensions on the same workspace.
+- [x] [Navigate to imported functions and complete public imports](adr/0702-saved-navigation.md)
+      in a saved package. Reject stale replies and private names.
+- [ ] Exercise file watching, API documentation and lint extensions on the same workspace.
 
 ## Compiler measurements
 

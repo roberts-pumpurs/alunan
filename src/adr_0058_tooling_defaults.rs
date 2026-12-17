@@ -1,6 +1,7 @@
 use crate::{
     adr_0000_first_compiler, adr_0039_native_backend as native,
     adr_0040_compiler_distribution as distribution,
+    adr_0067_modules::editor::{Query, Request},
     adr_0068_packages::{Graph, Resolution, Root},
     adr_0069_compilation_targets as targets, adr_0091_cargo_integration as cargo,
     adr_0110_verification::{Command as Verify, Level, Plan},
@@ -19,6 +20,8 @@ use std::{
 const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
        alunan fmt [--check] [FILE | --workspace | -p PACKAGE | --package PACKAGE]
        alunan check --suspension-sites FILE
+       alunan editor --locked definition FILE BYTE
+       alunan editor --locked exports FILE MODULE
        alunan lint inspect
        alunan test [--workspace | -p PACKAGE] [--locked] [--filter TEXT]
        alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace|evidence] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
@@ -134,14 +137,19 @@ fn check(
     opts: &Options,
     rust: Option<&cargo::Resolution>,
     lint: bool,
+    query: Option<&mut Query>,
 ) -> Result<Checked, Failure> {
     let LoadedRoot {
         sources,
         declarations,
         visibility,
         bridge,
+        tree,
     } = Sources::load_root(&root, graph, rust.map(|r| &r.selection))?;
     let modules = visibility.modular;
+    if let (Some(query), Some(tree)) = (query, tree) {
+        query.answer(&tree, &sources, &declarations)?;
+    }
     let cache = crate::adr_0038_cache_lifetime::Cache::for_source(&root.file);
     let mut lints = Vec::new();
     let mut sites = Vec::new();
@@ -440,6 +448,27 @@ pub fn command() -> Result<u8, String> {
         return Err(USAGE.into());
     };
     let cmd = cmd.to_str().ok_or(USAGE)?;
+    let (cmd, args, mut query) = if cmd == "editor" {
+        let [locked, op, file, arg] = args else {
+            return Err(USAGE.into());
+        };
+        if locked != "--locked" {
+            return Err(USAGE.into());
+        }
+        let arg = arg.to_str().ok_or(USAGE)?;
+        let request = match op.to_str() {
+            Some("definition") => Request::Definition(arg.parse().map_err(|_| USAGE)?),
+            Some("exports") => Request::Exports(arg.split("::").map(String::from).collect()),
+            _ => return Err(USAGE.into()),
+        };
+        (
+            "check",
+            &args[..1],
+            Some(Query::new(Path::new(file), request)?),
+        )
+    } else {
+        (cmd, args, None)
+    };
     if cmd == "targets" && args.is_empty() {
         output(&targets::list())?;
         return Ok(0);
@@ -580,6 +609,7 @@ pub fn command() -> Result<u8, String> {
                 &opts,
                 resolved,
                 lint && index < selected,
+                query.as_mut().filter(|_| index < selected),
             )
         })
         .collect::<Result<Vec<_>, _>>();
@@ -600,6 +630,10 @@ pub fn command() -> Result<u8, String> {
     }
     if cmd == "verify" || check_json || status != 0 {
         return Ok(status);
+    }
+    if let Some(query) = query {
+        output(&format!("{}\n", query.report()?))?;
+        return Ok(0);
     }
     if test && let Some(g) = &graph {
         return crate::adr_0340_test::run(g, &checked[first_test..], opts.filter.as_deref());

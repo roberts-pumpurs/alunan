@@ -13,10 +13,10 @@ function! s:Uri(path) abort
   return 'file://' . substitute(uri_encode(a:path), '%2F', '/', 'g')
 endfunction
 
-function! s:Text() abort
-  let eol = &fileformat ==# 'dos' ? "\r\n" : "\n"
-  let lines = getline(1, '$')
-  if &endofline && line2byte(line('$') + 1) > 0
+function! s:BufferText(buf) abort
+  let eol = getbufvar(a:buf, '&fileformat') ==# 'dos' ? "\r\n" : "\n"
+  let lines = getbufline(a:buf, 1, '$')
+  if getbufvar(a:buf, '&endofline') && (a:buf != bufnr() || line2byte(line('$') + 1) > 0)
     call add(lines, '')
   endif
   return join(lines, eol)
@@ -76,7 +76,7 @@ function! s:Change(save) abort
     return
   endif
   call s:Display([])
-  let text = s:Text()
+  let text = s:BufferText(bufnr())
   if c.version != b:changedtick
     let c.version = b:changedtick
     call ch_sendexpr(c.job, {'method': 'textDocument/didChange', 'params': {
@@ -145,7 +145,91 @@ function! s:Start() abort
   augroup END
   call ch_sendexpr(job, {'method': 'initialized', 'params': {}})
   call ch_sendexpr(job, {'method': 'textDocument/didOpen', 'params': {'textDocument': {
-        \ 'uri': s:client.uri, 'version': s:client.version, 'languageId': 'alunan', 'text': s:Text()}}})
+        \ 'uri': s:client.uri, 'version': s:client.version, 'languageId': 'alunan', 'text': s:BufferText(bufnr())}}})
 endfunction
 
 command! -bang AlunanDiagnostics if <bang>0 | call s:Stop() | else | call s:Start() | endif
+
+function! s:Current(channel, version) abort
+  let c = s:client
+  let path = resolve(expand('%:p'))
+  return !empty(c) && job_getchannel(c.job) is a:channel
+        \ && c.buf == bufnr() && c.win == win_getid() && !&modified
+        \ && c.version == a:version && b:changedtick == a:version
+        \ && c.uri ==# s:Uri(path) && filereadable(path)
+        \ && s:BufferText(bufnr()) ==# join(readfile(path, 'b'), "\n")
+endfunction
+
+function! s:Document() abort
+  if empty(s:client) || !s:Current(job_getchannel(s:client.job), b:changedtick)
+    throw 'Save the current file and run :AlunanDiagnostics first'
+  endif
+  return {'uri': s:client.uri, 'version': b:changedtick}
+endfunction
+
+function! s:Jump(version, origin, channel, reply) abort
+  if !s:Current(a:channel, a:version) || getpos('.') != a:origin
+    return
+  endif
+  if has_key(a:reply, 'error')
+    echomsg a:reply.error.message
+    return
+  endif
+  let target = a:reply.result
+  if target is v:null
+    echomsg 'No imported function at the cursor'
+    return
+  endif
+  let path = uri_decode(strpart(target.uri, strlen('file://')))
+  if !filereadable(path) || sha256(join(readfile(path, 'b'), "\n")) !=# target.sha256
+    echomsg 'The saved definition changed'
+    return
+  endif
+  let buf = bufadd(path)
+  call bufload(buf)
+  if getbufvar(buf, '&modified') || sha256(s:BufferText(buf)) !=# target.sha256
+    echomsg 'The definition buffer differs from the saved file'
+    return
+  endif
+  let start = target.range.start
+  normal! m'
+  execute 'buffer ' . buf
+  call cursor(start.line + 1, byteidxcomp(getline(start.line + 1), start.character, 1) + 1)
+endfunction
+
+function! s:Definition() abort
+  let params = {'textDocument': s:Document(), 'position': {
+        \ 'line': line('.') - 1, 'character': utf16idx(getline('.'), col('.') - 1, 1)}}
+  call ch_sendexpr(s:client.job, {'method': 'textDocument/definition', 'params': params},
+        \ {'callback': function('s:Jump', [b:changedtick, getpos('.')])})
+endfunction
+
+function! s:Imports(lead, line, pos) abort
+  let module = matchstr(a:lead, '^.*\ze::\w*$')
+  if empty(module)
+    return []
+  endif
+  let doc = s:Document()
+  let channel = job_getchannel(s:client.job)
+  let reply = ch_evalexpr(channel, {'method': 'alunan/exports',
+        \ 'params': {'textDocument': doc, 'module': module}}, {'timeout': 120000})
+  if !s:Current(channel, doc.version)
+    return []
+  endif
+  if !has_key(reply, 'result')
+    throw get(get(reply, 'error', {}), 'message', 'Alunan exports timed out')
+  endif
+  let names = map(reply.result, {_, name -> module . '::' . name})
+  return filter(names, {_, name -> stridx(name, a:lead) == 0})
+endfunction
+
+function! s:Import(name) abort
+  call s:Document()
+  if a:name !~# '^\%(\h\w*::\)\+\h\w*$'
+    throw 'Expected module::name'
+  endif
+  call append(0, 'use ' . a:name . ';')
+endfunction
+
+command! AlunanDefinition call s:Definition()
+command! -nargs=1 -complete=customlist,<SID>Imports AlunanImport call s:Import(<q-args>)

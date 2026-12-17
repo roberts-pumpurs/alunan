@@ -254,6 +254,9 @@ in saved files. In the search package, replacing `args.index` with
 `badToken` marks exactly those eight bytes. Repairing the file clears
 the report. [Vim](adr/0701-saved-diagnostics.md) shows the error on the
 saved file, even after multibyte text, and clears marks on edits.
+[Definition lookup and import completion](adr/0702-saved-navigation.md)
+use the checked package. In Vim, `:AlunanDefinition` follows an imported
+function through a re-export. `:AlunanImport` completes public names.
 The [tracker checklist](implementation.md#issue-tracker-and-developer-tools)
 covers the service, database, notifications and editor integration.
 
