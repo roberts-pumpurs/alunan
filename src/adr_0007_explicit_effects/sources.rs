@@ -123,6 +123,7 @@ impl Visibility {
 }
 
 pub struct LoadedRoot {
+    pub tree: Option<crate::adr_0067_modules::Tree>,
     pub sources: Sources,
     pub declarations: Vec<Declaration>,
     pub visibility: Visibility,
@@ -141,6 +142,7 @@ impl Sources {
                 sources,
                 declarations,
                 visibility,
+                tree: None,
                 bridge: None,
             });
         }
@@ -210,6 +212,7 @@ impl Sources {
             sources,
             declarations,
             visibility,
+            tree: Some(krate.tree),
             bridge: krate.bridge,
         })
     }
@@ -233,6 +236,14 @@ impl Sources {
         self.files
             .iter()
             .map(|f| (f.path.as_path(), &self.text[f.range.clone()], f.range.start))
+    }
+
+    pub fn module_source(&self, index: usize) -> (&str, &crate::adr_0067_modules::Original) {
+        let file = &self.files[index];
+        (
+            &self.text[file.range.clone()],
+            file.original.as_ref().unwrap(),
+        )
     }
 
     pub fn diagnostic_sources(&self) -> impl Iterator<Item = (&Path, &str, usize)> {

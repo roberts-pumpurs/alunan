@@ -140,6 +140,7 @@ fn check(
         declarations,
         visibility,
         bridge,
+        ..
     } = Sources::load_root(&root, graph, rust.map(|r| &r.selection))?;
     let modules = visibility.modular;
     let cache = crate::adr_0038_cache_lifetime::Cache::for_source(&root.file);
