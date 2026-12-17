@@ -1,4 +1,4 @@
-"""Check the scalar references and reject a stale executable."""
+"""Reject incorrect linked results and unexpected output."""
 
 import subprocess as sp
 import tempfile
@@ -9,6 +9,22 @@ import bench
 
 
 class References(unittest.TestCase):
+    def test_signed_comparison_of_unsigned_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "high-bit"
+            program, expected = next(
+                (source, status) for name, source, status in bench.cases()
+                if name == f"exit-{1 << 63}"
+            )
+            bench.prepare(out, program, expected)
+            path = out / "scalar.mlir"
+            path.write_text(path.read_text().replace("cmpi ule", "cmpi sle", 1))
+            bench.link_mlir(out)
+            wrong = sp.run([out / "mlir"], capture_output=True, check=False)
+            self.assertEqual(wrong.returncode, 41)
+            with self.assertRaises(SystemExit):
+                bench.check(wrong, (expected, b"", b""))
+
     def test_programs(self):
         with tempfile.TemporaryDirectory() as tmp:
             expected = {}

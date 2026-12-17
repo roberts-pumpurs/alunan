@@ -16,6 +16,7 @@ HERE = Path("scripts/mlir/scalar")
 TASKS = Path("examples/tasks/src/lib.alu")
 CHOOSE = HERE / "fixtures/choose.alu"
 ALUNAN = Path(os.environ["ALUNAN"]).resolve()
+TARGET = ("--target", "aarch64-apple-darwin")
 CLANG = ("clang", "-target", "arm64-apple-macosx11.0.0", "-O2")
 
 
@@ -25,7 +26,10 @@ def cases():
     )
     choose = CHOOSE.read_text()
     for n, expected in [(0, 0), (255, 255), (256, 2), (1 << 63, 2)]:
-        yield f"exit-{n}", f"{status}\n\nfn main() -> Int {{ exitStatus({n}) }}\n", expected
+        expr = f"exitStatus({n})"
+        if n > 255:
+            expr = f"if {expr} == 2 {{ 2 }} else {{ 41 }}"
+        yield f"exit-{n}", f"{status}\n\nfn main() -> Int {{ {expr} }}\n", expected
     yield "choose-7", choose, 6
     yield "choose-negative", choose.replace("choose(7)", "choose(-1)"), 3
     yield "choose-edited", choose.replace("{ 6 }", "{ 9 }"), 9
@@ -49,7 +53,7 @@ def build_c(out):
     c = out / "generated.c"
     obj = out / "c.o"
     return [
-        stage("dump-c", ALUNAN, "dump-c", out / "source.alu", stdout=c),
+        stage("dump-c", ALUNAN, "dump-c", *TARGET, out / "source.alu", stdout=c),
         stage("compile-c", *CLANG, "-std=c11", "-c", c, "-o", obj),
         stage("link-c", *CLANG, obj, "-o", out / "c"),
     ]
@@ -59,13 +63,18 @@ def build_mlir(out):
     source = out / "source.alu"
     dump = out / "checked.dump"
     mlir = out / "scalar.mlir"
-    log = out / "object.jsonl"
-    graph = stage("dump-ir", ALUNAN, "dump-ir", source, stdout=dump)
+    graph = stage("dump-ir", ALUNAN, "dump-ir", *TARGET, source, stdout=dump)
     lower = stage("lower", "python3", "-B", HERE / "lower.py", source, stdin=dump, stdout=mlir)
+    return [graph, lower, *link_mlir(out)]
+
+
+def link_mlir(out):
+    log = out / "object.jsonl"
+    mlir = out / "scalar.mlir"
     obj = stage("object.py", "python3", "-B", HERE.parent / "object.py", mlir, out, stdout=log)
     obj["steps"] = [json.loads(line) for line in log.read_text().splitlines()]
     link = stage("link-mlir", *CLANG, out / "mask.o", "-o", out / "mlir")
-    return [graph, lower, obj, link]
+    return [obj, link]
 
 
 def cpu_seconds():
@@ -95,7 +104,7 @@ def references(out, program, status):
     out.mkdir()
     source = out / "source.alu"
     source.write_text(program)
-    commands = {"interpreter": [ALUNAN, "run", source], "c": [out / "c"]}
+    commands = {"interpreter": [ALUNAN, "run", *TARGET, source], "c": [out / "c"]}
     result = sp.run(commands["interpreter"], capture_output=True, check=False)
     reference = check(result, (status, b"", b""))
     stages = build_c(out)

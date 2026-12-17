@@ -58,13 +58,23 @@ class Scalar(unittest.TestCase):
                     )
                 subprocess.check_output([sys.executable, "-B", MLIR / "object.py", mlir, out])
                 subprocess.run(["cc", out / "mask.o", "-o", out / "run"], check=True)
-                self.assertEqual(subprocess.run([out / "run"]).returncode, expected)
+                self.assertEqual(subprocess.run([out / "run"], check=False).returncode, expected)
 
     def test_locations(self):
         source = Path('absent "file".alu')
         dump = self.choose.replace("jump b3  @1:52", "jump b3  @81:17")
         mlir = lower(dump, source)
         self.assertIn(r'absent \"file\".alu":81:17', mlir)
+
+    def test_unsupported_program(self):
+        graph = checked("fn main() -> Int { toInt(1 + 2) }")
+        result = subprocess.run(
+            [sys.executable, "-B", MLIR / "scalar/lower.py", "program.alu"],
+            input=graph, text=True, capture_output=True, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("v0 + v1", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_reject(self):
         for dump, before, after in [

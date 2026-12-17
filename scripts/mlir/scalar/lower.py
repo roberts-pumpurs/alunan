@@ -4,12 +4,12 @@ Only a checked, standalone dump supplies code. SOURCE names the file for MLIR
 locations. The target has 64-bit Int and usize, and a 32-bit process status.
 """
 
+from __future__ import annotations
+
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Union
-
 
 MLIR = {"Int": "i64", "usize": "i64", "Bool": "i1"}
 LIMITS = {"Int": (-(1 << 63), (1 << 63) - 1), "usize": (0, (1 << 64) - 1), "Bool": (0, 1)}
@@ -20,7 +20,7 @@ NAME = r"[A-Za-z_][A-Za-z_0-9]*"
 @dataclass
 class Instruction:
     dest: str
-    op: Union[int, str]
+    op: int | str
     args: tuple[str, ...]
     loc: str
 
@@ -28,7 +28,7 @@ class Instruction:
 @dataclass
 class Block:
     instructions: list[Instruction]
-    value: Optional[str]  # Branch condition or return value.
+    value: str | None  # Branch condition or return value.
     targets: tuple[str, ...]
     loc: str
 
@@ -194,7 +194,8 @@ def emit_function(fn, functions):
     inputs = block_arguments(fn)
     params = ", ".join(f"%{p}: {MLIR[types[p]]}" for p in fn.params)
     result = MLIR[fn.result]
-    lines = [f"  func.func private {fn.symbol}({params}) -> {result} {{"]
+    linkage = "attributes {llvm.linkage = #llvm.linkage<internal>}"
+    lines = [f"  func.func private {fn.symbol}({params}) -> {result} {linkage} {{"]
     for label, block in fn.blocks.items():
         if label not in inputs:
             continue
