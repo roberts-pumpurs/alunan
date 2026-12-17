@@ -134,6 +134,12 @@ array and that the comparison uses both Rust answers. A different
 allocation with identical bytes still passes the command but fails
 the proof.
 
+The [all-byte probe](../../docs/adr/0236-checksum-byte-arguments.md)
+takes the address of the same generated function so Clang keeps its
+byte parameter. The runner links that body with the Rust archive and
+checks all 256 inputs. Storing 255 in place of the argument still
+returns true every time. Lean rejects the changed store.
+
 Use Python 3.11 or later, rustup, Lean 4.36.0, Nix with flakes and
 Apple Clang 21.0.0, build `clang-2100.4.1.1`. Check the selected build
 with `xcrun clang --version`. From the repository root, prepare the pinned

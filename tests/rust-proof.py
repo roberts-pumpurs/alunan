@@ -138,6 +138,7 @@ OPS = {
     "alloc": r"(%\d+) = alloca \[(\d+) x i8\], align 2",
     "start": r"call void @llvm\.lifetime\.start\.p0\(i64 (\d+), ptr nonnull (%\d+)\) #\d+",
     "init": r"store i16 (\d+), ptr (%\d+), align 2",
+    "first": r"store i8 (%\d+|-?\d+), ptr (%\d+), align 2, !tbaa !\d+",
     "call": r"(%\d+) = call i32 @(\w+)\(ptr noundef nonnull (%\d+|@[.\w]+), i64 noundef (\d+)\) #\d+",
     "offset": r"(%\d+) = getelementptr inbounds nuw i8, ptr (%\d+), i64 (\d+)",
     "store": r"store i8 (\d+), ptr (%\d+), align 1, !tbaa !\d+",
@@ -147,13 +148,15 @@ OPS = {
 }
 
 
-def decode(body):
-    ops = []
+def decode(body, parameter):
+    ops = [f'.param "{parameter}"'] if parameter else []
     for line in body.splitlines():
         for op, pattern in OPS.items():
             if match := re.fullmatch(pattern, line.strip()):
                 args = [
-                    value if value.isdecimal() and op != "ult" else json.dumps(value)
+                    value
+                    if value.isdecimal() and op not in ("ult", "first")
+                    else json.dumps(value)
                     for value in match.groups()
                 ]
                 ops.append(f".{op} {' '.join(args)}")
@@ -169,8 +172,13 @@ def native(source, archive):
     version = run(source, clang, "--version").splitlines()[0]
     assert version == "Apple clang version 21.0.0 (clang-2100.4.1.1)", version
     cc = (clang, "-isysroot", sdk, "-O2")
-    ir = run(source, *cc, "-std=c11", "-S", "-emit-llvm", "caller.c", "-o", "-")
-    assert 'target triple = "arm64-apple-macosx' in ir
+
+    def compile_ir(unit, *flags):
+        ir = run(source, *cc, "-std=c11", "-S", "-emit-llvm", *flags, unit, "-o", "-")
+        assert 'target triple = "arm64-apple-macosx' in ir
+        return ir
+
+    ir = compile_ir("caller.c")
     (caller,) = re.findall(
         r"// \w+_incrementSum at line \d+\nstatic _Bool (f\d+)\(uint8_t ",
         (source / "caller.c").read_text(),
@@ -184,9 +192,41 @@ def native(source, archive):
         ir,
         re.MULTILINE | re.DOTALL,
     )
-    assert ir.count(body) == 1
     print(version, caller, body, sep="\n")
-    # The other allocation has the same first two bytes as the updated array.
+    specialized = variants(source, cc, archive, ir, body)
+
+    # Taking its address keeps the generated static function callable for any
+    # byte. Compile the driver separately so Clang cannot specialize its calls.
+    (source / "probe.c").write_text(
+        f'#include "caller.c"\n_Bool (*const increment)(uint8_t) = {caller};\n'
+    )
+    (source / "bytes.c").write_text("""#include <stdint.h>
+#include <stdio.h>
+extern _Bool (*const increment)(uint8_t);
+int main(void) {
+    for (unsigned a = 0; a <= UINT8_MAX; ++a)
+        putchar('0' + increment(a));
+    return 0;
+}
+""")
+    ir = compile_ir("probe.c", "-Dmain=reviewed_main")
+    pointer = f"@increment = local_unnamed_addr constant ptr @{caller}, align 8"
+    assert pointer in ir.splitlines()
+    ((parameter, body),) = re.findall(
+        rf"^define internal zeroext i1 @{caller}\(i8 noundef zeroext (%\d+)\) #\d+ {{\n(.*?)\n}}",
+        ir,
+        re.MULTILINE | re.DOTALL,
+    )
+    print(caller, parameter, body, sep="\n")
+    probe = variants(source, cc, archive, ir, body, parameter)
+    (source.parent / "NativeCode").write_text(
+        f"{specialized}\n\nnamespace Probe\n{probe}\nend Probe"
+    )
+
+
+def variants(source, cc, archive, ir, body, parameter=None):
+    assert ir.count(body) == 1
+    # The first two bytes of this string sum to 256, above every first answer.
     assert (
         r'@.str.2 = private unnamed_addr constant [6 x i8] c"\FF\01\00\FF\02\00"' in ir
     )
@@ -194,7 +234,7 @@ def native(source, archive):
     (end,) = [line for line in body.splitlines() if "lifetime.end" in line]
     base, *_ = body.split()
     x, y = first.split()[0], second.split()[0]
-    variants = {
+    bodies = {
         "generated": body,
         "otherAllocation": body.replace(second, second.replace(f"{base},", "@.str.2,")),
         "shortLoan": body.replace(
@@ -205,21 +245,40 @@ def native(source, archive):
         "wrongAnswer": body.replace(f"ult i32 {x}, {y}", f"ult i32 {x}, 257"),
         "expired": body.replace(end + "\n", "").replace(second, end + "\n" + second),
     }
-    assert len(set(variants.values())) == len(variants)
+    if parameter:
+        bodies["constantInput"] = body.replace(f"store i8 {parameter},", "store i8 -1,")
+    assert len(set(bodies.values())) == len(bodies)
+    driver = ["bytes.c"] if parameter else []
     code = []
-    for name, instructions in variants.items():
-        code.append(f"def {name} : List Op := {decode(instructions)}")
+    for name, instructions in bodies.items():
+        code.append(f"def {name} : List Op := {decode(instructions, parameter)}")
         if name == "expired":
             continue  # Never execute a read after lifetime.end.
         (source / "caller.ll").write_text(ir.replace(body, instructions))
-        run(source, *cc, "caller.ll", archive, "-Wl,-dead_strip", "-o", "caller")
+        run(
+            source,
+            *cc,
+            "caller.ll",
+            *driver,
+            archive,
+            "-Wl,-dead_strip",
+            "-o",
+            "caller",
+        )
         result = subprocess.run(
             ["./caller"], cwd=source, capture_output=True, check=False
         )
-        assert not result.stdout and not result.stderr, result
-        assert result.returncode == (8 if name == "stale" else 0), (name, result)
-        print(name, "exited", result.returncode)
-    (source.parent / "NativeCode").write_text("\n\n".join(code))
+        assert not result.stderr, result
+        if parameter:
+            expected = b"0" if name == "stale" else b"1"
+            assert result.returncode == 0, (name, result)
+            assert result.stdout == expected * 256, (name, result)
+            print(name, "returned", int(expected), "for all 256 bytes")
+        else:
+            assert not result.stdout, result
+            assert result.returncode == (8 if name == "stale" else 0), (name, result)
+            print(name, "exited", result.returncode)
+    return "\n\n".join(code)
 
 
 def execute(source, symbol, env):
@@ -420,7 +479,16 @@ def check(work, symbol, env, mutation):
             ],
             None,
         ),
-        ("Native", ["Native.ordered", "Native.rejected"], None),
+        (
+            "Native",
+            [
+                "Native.ordered",
+                "Native.allBytes",
+                "Native.rejected",
+                "Native.probeRejected",
+            ],
+            None,
+        ),
     ]:
         result = subprocess.run(
             ["lean", "-o", module + ".olean", module + ".lean"],
