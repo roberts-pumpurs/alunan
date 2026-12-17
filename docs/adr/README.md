@@ -346,6 +346,8 @@ a hardware-independent example before adopting it as a general rule.
 * [1200. Pair language rules with executable cases](1200-language-reference.md)
 * [1201. Check ownership at the transfer, the last use and the exit](1201-ownership-conformance.md)
 * [1300. Lower checked scalar branches and calls through MLIR](1300-checked-scalar-mlir.md)
+* [1301. Lower the process argument count through MLIR](1301-runtime-arguments.md)
+* [1302. Check the four-byte mask against bytewise XOR](1302-mask-correspondence.md)
 * [0065. Contract narrowing](0065-contract-narrowing.md)
 * [0229. Run built-in and project lints on checked Alunan source](0229-extensible-lints.md)
 * [0231. Warn when a copied operand hides a mistake](0231-default-lints.md)

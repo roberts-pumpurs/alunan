@@ -20,6 +20,10 @@ fn pick(x: Int, y: usize) -> Int {
     if test { x } else { 6 }
 }
 """
+COUNT_BRANCH = """fn main(args: &[Bytes]) -> Int {
+    if args.len() <= 255 { toInt(args.len()) } else { 41 }
+}
+"""
 
 
 def checked(source, *options):
@@ -37,15 +41,25 @@ class Scalar(unittest.TestCase):
         status = tasks[start:tasks.index("\n}", start) + 2]
         cls.status = checked(status + "\nfn main() -> Int { exitStatus(256) }\n")
         cls.boundary = checked(status + "\nfn main() -> Int { exitStatus(255) }\n")
+        cls.count = checked(status + "\nfn main(argv: &[Bytes]) -> Int { exitStatus(argv.len()) }\n")
+        comparison = """
+fn main(inputs: &[Bytes]) -> Int {
+    if exitStatus(inputs.len()) == 2 { 2 } else { 41 }
+}
+"""
+        cls.compare = checked(status + comparison)
         cls.choose = checked(CHOOSE)
 
     def test_programs(self):
-        for dump, expected in [
-            (self.status, 2),
-            (self.choose, 6),
-            (checked(MIXED), 2),
-            (self.boundary, 255),
-            (checked("fn main() -> Int { 256 }"), 2),
+        for dump, cases in [
+            (self.status, {0: 2}),
+            (self.choose, {0: 6}),
+            (checked(MIXED), {0: 2}),
+            (self.boundary, {0: 255}),
+            (checked("fn main() -> Int { 256 }"), {0: 2}),
+            (self.count, {0: 1, 1: 2, 2: 3, 254: 255, 255: 2, 256: 2}),
+            (self.compare, {0: 41, 1: 2, 254: 41, 255: 2, 256: 2}),
+            (checked(COUNT_BRANCH), {0: 1, 254: 255, 255: 41}),
         ]:
             with self.subTest(dump=dump), tempfile.TemporaryDirectory() as directory:
                 out = Path(directory)
@@ -58,13 +72,18 @@ class Scalar(unittest.TestCase):
                     )
                 subprocess.check_output([sys.executable, "-B", MLIR / "object.py", mlir, out])
                 subprocess.run(["cc", out / "mask.o", "-o", out / "run"], check=True)
-                self.assertEqual(subprocess.run([out / "run"], check=False).returncode, expected)
+                for user_args, expected in cases.items():
+                    with self.subTest(user_args=user_args):
+                        result = subprocess.run([out / "run"] + ["x"] * user_args, check=False)
+                        self.assertEqual(result.returncode, expected)
 
     def test_locations(self):
         source = Path('absent "file".alu')
         dump = self.choose.replace("jump b3  @1:52", "jump b3  @81:17")
         mlir = lower(dump, source)
         self.assertIn(r'absent \"file\".alu":81:17', mlir)
+        dump = self.count.replace("v0.len()  @4:45", "v0.len()  @91:27")
+        self.assertIn(r'absent \"file\".alu":91:27', lower(dump, source))
 
     def test_foreign_target(self):
         for target in ["wasm32-wasip2", "aarch64-unknown-linux-gnu"]:
@@ -76,6 +95,10 @@ class Scalar(unittest.TestCase):
     def test_unsupported_program(self):
         graph = checked("fn main() -> Int { toInt(1 + 2) }")
         self.assert_rejected(graph, "v0 + v1")
+        graph = checked("""fn main(args: &[Bytes]) -> Int {
+    if args.len() > 0 { if args[0].len() == 0 { 0 } else { 1 } } else { 2 }
+}""")
+        self.assert_rejected(graph, "Bytes = v0[")
 
     def assert_rejected(self, graph, reason):
         result = subprocess.run(
@@ -88,6 +111,18 @@ class Scalar(unittest.TestCase):
 
     def test_reject(self):
         for dump, before, after in [
+            (self.count, "word-bits 64", "word-bits 32"),
+            (self.count, "&[Bytes]", "&[u8]"),
+            (self.count, "&[Bytes]", "&[Bytes], v1 extra: Int"),
+            (self.count, "v0 status: usize", "v0 status: &[Bytes]"),
+            (self.count, "call exitStatus#0(v1)", "v0.len()"),
+            (self.count, "v0.len()", "v1.len()"),
+            (self.count, "v0.len()", "copy v0"),
+            (self.count, "v0.len()", "v0[v0]"),
+            (self.count, "call exitStatus#0(v1)", "call exitStatus#0(v0)"),
+            (self.count, "call exitStatus#0(v1)", "call main#1(v0)"),
+            (self.count, "usize = 255", "usize = v0.len()"),
+            (self.compare, "v2 == v3", "v0 == v0"),
             (self.status, "usize = 255", "usize = -1"),
             (self.status, "usize = 256", "usize = 18446744073709551616"),
             (self.status, "usize = 256", "Int = 256"),

@@ -296,6 +296,17 @@ runner’s status guard. Both MLIR readers require a single checked
 The optimizer folded every case to a constant. These process timings
 cannot establish how fast a live task runner would run.
 
+The [argument count comparison](adr/1301-runtime-arguments.md) keeps the
+branch in both optimized objects. All three engines agree at 255 and
+256 arguments, counting the program name. Changing the guard exposed a
+wrong result that the process exit code alone concealed.
+
+The [mask correspondence proof](adr/1302-mask-correspondence.md) checks
+the order and value of byte stores for any length, including a split
+with a rotated key. Lean and a compiled reference caught the same lane
+change. The instruction mapping, machine arithmetic and LLVM remain
+trusted.
+
 ### Language comparison
 
 The [benchmark kit](../scripts/ergonomics/README.md) fixes

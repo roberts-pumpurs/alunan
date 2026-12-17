@@ -87,7 +87,8 @@ rg -n 'fn choose|let n|choose\(' scripts/mlir/scalar/fixtures/choose.alu
   and result types. Give each function internal LLVM linkage. Only the
   process entry point is public. It calls `fn main() -> Int` once,
   tests the result as unsigned against 255 and returns a 32-bit status.
-  The unsigned test also excludes negative results.
+  The unsigned test also excludes negative results. [ADR 1301](1301-runtime-arguments.md)
+  extends this entry point to pass the runtime argument count.
 - Compute the locals a block reads before assigning them. Include
   reads in its successors and repeat until the sets stop changing.
   Each incoming edge passes the current values in the same local order.

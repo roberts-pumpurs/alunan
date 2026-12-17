@@ -261,6 +261,8 @@ subset leaves the rest of a proposal open.
 | 1200 | The [language reference](adr/1200-language-reference.md) pairs integer and short-circuit rules with observable cases. | WASI checks types and widths. The execution comparison covers two native-host engines. |
 | 1201 | [Ownership cases](adr/1201-ownership-conformance.md) check moves, loan lifetimes and deferred cleanup. | The native probe observes releases. The interpreter exposes program output and status. |
 | 1300 | [Checked scalar graphs](adr/1300-checked-scalar-mlir.md) lower ordinary calls and branches to MLIR. | Only standalone arm64 Mac cases. Fixed inputs allow constant folding. |
+| 1301 | [Runtime argument counts](adr/1301-runtime-arguments.md) exercise the task status guard in the interpreter, C and MLIR. | Only length is available. The program cannot yet read an argument through MLIR. |
+| 1302 | [The masking proof](adr/1302-mask-correspondence.md) compares bytewise stores with the vector prefix and scalar tail. | The instruction mapping is trusted. The proof excludes machine arithmetic, memory and LLVM. |
 
 ### What changed after writing the WebSocket pair
 

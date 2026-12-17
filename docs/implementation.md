@@ -236,7 +236,12 @@ needs one observable result across the service, database and live clients.
       Reject operations outside the supported subset.
 - [x] Check the [target and word width](adr/1300-checked-scalar-mlir.md)
       before either MLIR reader translates a saved graph.
-- [ ] Measure a program with runtime inputs against optimized C.
+- [x] [Pass a live argument count](adr/1301-runtime-arguments.md) through
+      the task status guard. Check the full result before mapping it to an exit code.
+- [x] [Prove masking correspondence in Lean](adr/1302-mask-correspondence.md)
+      for the recognized loops. Reject a changed shuffle lane even when both
+      programs exit successfully.
+- [ ] Lower checked reads of argument bytes with explicit bounds and source locations.
 
 ## Language comparison
 

@@ -14,7 +14,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from checked_ir import darwin_arm64_graph
 
-MLIR = {"Int": "i64", "usize": "i64", "Bool": "i1"}
+# Only main's argument count crosses the process boundary.
+ARGV = "&[Bytes]"
+MLIR = {"Int": "i64", "usize": "i64", "Bool": "i1", ARGV: "i32"}
 LIMITS = {"Int": (-(1 << 63), (1 << 63) - 1), "usize": (0, (1 << 64) - 1), "Bool": (0, 1)}
 PREDICATES = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 NAME = r"[A-Za-z_][A-Za-z_0-9]*"
@@ -77,6 +79,8 @@ def instruction(line, types, path):
         return Instruction(dest, "copy", m.groups(), loc)
     if m := re.fullmatch(r"toInt\((v[0-9]+)\)", rhs):
         return Instruction(dest, "toInt", m.groups(), loc)
+    if m := re.fullmatch(r"(v[0-9]+)\.len\(\)", rhs):
+        return Instruction(dest, "len", m.groups(), loc)
     if m := re.fullmatch(r"(v[0-9]+) (<=?|>=?|==|!=) (v[0-9]+)", rhs):
         return Instruction(dest, m[2], (m[1], m[3]), loc)
     callee, args = expect(rf"call ({NAME}#[0-9]+)\((.*)\)", rhs)
@@ -103,7 +107,10 @@ def parse_function(text, index, path):
     signature, loc = located(header, path)
     name, args, result = expect(rf"fn ({NAME}#{index})\((.*)\) -> (Int|usize|Bool)", signature)
     types = {}
-    if args:
+    if args and name == f"main#{index}":
+        expect(rf"v0 {NAME}: &\[Bytes\]", args)
+        types["v0"] = ARGV
+    elif args:
         for i, param in enumerate(args.split(", ")):
             local, ty = expect(rf"(v{i}) {NAME}: (Int|usize|Bool)", param)
             types[local] = ty
@@ -168,7 +175,12 @@ def expression(inst, values, types, functions):
     args = ", ".join(values[arg] for arg in inst.args)
     if isinstance(op, int):
         return f"arith.constant {op} : {MLIR[ty]}"
-    if op in ("copy", "toInt"):
+    if op == "len":
+        if operands == [ARGV] and ty == "usize":
+            return f"arith.extui {args} : i32 to i64"
+    elif ARGV in operands:
+        raise ValueError(f"only len is supported on argv at {inst.loc}")
+    elif op in ("copy", "toInt"):
         source, result = (ty, ty) if op == "copy" else ("usize", "Int")
         if operands == [source] and ty == result:
             # Keep the source site even though neither operation changes bits.
@@ -245,15 +257,16 @@ def lower(dump, source):
         fn = parse_function(text, index, path)
         functions[fn.name] = fn
     entries = [fn for fn in functions.values() if fn.name.startswith("main#")]
-    if len(entries) != 1 or entries[0].params or entries[0].result != "Int":
-        raise ValueError("expected one fn main() -> Int")
+    if len(entries) != 1 or entries[0].result != "Int":
+        raise ValueError("expected one main returning Int")
     main = entries[0]
     body = "\n".join(emit_function(fn, functions) for fn in functions.values())
+    params, args, signature = ("%argc: i32", "%argc", "i32") if main.params else ("", "", "")
     # One unsigned test also excludes negative Int results.
     return f"""module {{
 {body}
-  func.func @main() -> i32 {{
-    %status = func.call {main.symbol}() : () -> i64 {main.loc}
+  func.func @main({params}) -> i32 {{
+    %status = func.call {main.symbol}({args}) : ({signature}) -> i64 {main.loc}
     %max = arith.constant 255 : i64 {main.loc}
     %valid = arith.cmpi ule, %status, %max : i64 {main.loc}
     %code = arith.trunci %status : i64 to i32 {main.loc}

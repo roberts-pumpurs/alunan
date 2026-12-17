@@ -408,6 +408,8 @@ driver and interrupt APIs to the rules they depend on.
 | [1200. Pair language rules with executable cases](adr/1200-language-reference.md) | Partial reference | Why can a conversion succeed when the runner rejects the same number as a status? |
 | [1201. Check ownership at the transfer, the last use and the exit](adr/1201-ownership-conformance.md) | Verified on macOS | Detect reversed releases even when output and exit status stay the same. |
 | [1300. Lower checked scalar branches and calls through MLIR](adr/1300-checked-scalar-mlir.md) | Verified for scalar control flow | Compare signed choices and unsigned exit status guards with the interpreter and optimized C. |
+| [1301. Lower the process argument count through MLIR](adr/1301-runtime-arguments.md) | Verified on arm64 macOS | Compare a live count with the full guard result to detect an error hidden by exit status 2. |
+| [1302. Check the four-byte mask against bytewise XOR](adr/1302-mask-correspondence.md) | Proved for the model | Check all four key phases and catch a changed shuffle lane in compiled output. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
