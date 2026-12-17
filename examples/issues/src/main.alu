@@ -1,0 +1,100 @@
+use core::bytes::{copyBytes, equal, readBig, writeBig};
+use issue_auth::{Role, Sessions, authorize, issue};
+use issue_http::{Status, Step, header, parse, route};
+use issue_service::{Access, Response, ServiceError, handleDecoded};
+use std::io::{Stdin, Stdout, readExact, writeAll};
+use std::process::{Spawn, ChildWait, SignalSend};
+use std::random::Entropy;
+use std::time::MonoNow;
+
+fn frame(tag: u8, head: Bytes, body: Bytes) -> Bool needs Stdout, Stall {
+    let mut prefix = [0u8; 5];
+    prefix[0] = tag;
+    if !writeBig(&mut prefix[1..3], head.len()) || !writeBig(&mut prefix[3..5], body.len()) {
+        return false;
+    }
+    let Ok(_prefix) = writeAll(&prefix[0..5]) else { return false; };
+    let Ok(_head) = writeAll(head) else { return false; };
+    match writeAll(body) { Ok(_) => true, Err(_) => false, }
+}
+
+fn reply(tag: u8, status: Status, json: Bytes, size: usize) -> Bool needs Stdout, Stall {
+    if size > json.len() { return false; }
+    let mut head = [0u8; 256];
+    let Ok(n) = header(status, size, &mut head) else { return false; };
+    frame(tag, &head[0..n], &json[0..size])
+}
+
+fn reject(line: Bytes) -> Bool needs Stdout, Stall {
+    let fields = b"Content-Length: 0\r\nConnection: close\r\n\r\n";
+    let mut head = [0u8; 256];
+    if line.len() > head.len() - fields.len() { return false; }
+    let end = line.len() + fields.len();
+    copyBytes(line, &mut head);
+    copyBytes(fields, &mut head[line.len()..end]);
+    frame(b'R', &head[0..end], b"")
+}
+
+fn respond(sessions: &Sessions, data: Bytes) -> Bool
+    needs MonoNow, Spawn, ChildWait, SignalSend, Stdout, Stall {
+    let request = match parse(data) {
+        Ok(request) => move request,
+        Err(Step.More) => { return match writeAll(b"M") { Ok(_) => true, Err(_) => false, }; },
+        Err(Step.Bad) => { return reply(b'R', Status.Bad, b"", 0); },
+    };
+    let start = request.authStart;
+    let end = request.authEnd;
+    let body = request.body;
+    if start > end || end > data.len() || body > data.len() { return reply(b'R', Status.Bad, b"", 0); }
+    let access = match authorize(sessions, &data[start..end]) {
+        Role.Denied => Access.Denied,
+        Role.ReadOnly => Access.ReadOnly,
+        Role.Editor => Access.Editor,
+    };
+    let decoded = route(data, &request);
+    let mut json = [0u8; 6254];
+    let result = handleDecoded(access, move decoded, &data[body..data.len()], &mut json);
+    let bytes = &json[0..json.len()];
+    let line = match move result {
+        Ok(response) => {
+            return match move response {
+                Response.Created(n) => reply(b'R', Status.Created, bytes, n),
+                Response.Fetched(n) => reply(b'R', Status.Ok, bytes, n),
+                Response.Edited(n) => reply(b'E', Status.Ok, bytes, n),
+            };
+        },
+        Err(ServiceError.BadRequest) => { return reply(b'R', Status.Bad, b"", 0); },
+        Err(ServiceError.Denied) => b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer\r\n",
+        Err(ServiceError.Forbidden) => b"HTTP/1.1 403 Forbidden\r\n",
+        Err(ServiceError.Missing) => b"HTTP/1.1 404 Not Found\r\n",
+        Err(ServiceError.Stale) => b"HTTP/1.1 412 Precondition Failed\r\n",
+        Err(ServiceError.Unavailable) => b"HTTP/1.1 503 Service Unavailable\r\n",
+        Err(ServiceError.Full) => b"HTTP/1.1 500 Internal Server Error\r\n",
+        Err(ServiceError.Uncertain) => b"HTTP/1.1 500 Internal Server Error\r\n",
+    };
+    reject(line)
+}
+
+fn main() -> Int needs Stdin, Stdout, Entropy, MonoNow, Spawn, ChildWait, SignalSend, Stall {
+    let mut hello = [0u8; 9];
+    let Ok(_hello) = readExact(&mut hello) else { return 2; };
+    if !equal(&hello[0..9], b"issues/1\n") { return 2; }
+
+    let mut reader = [0u8; 31];
+    let mut editor = [0u8; 31];
+    let Ok(sessions) = issue(&mut reader, &mut editor) else { return 2; };
+    let Ok(_reader) = writeAll(&reader[0..31]) else { return 2; };
+    let Ok(_editor) = writeAll(&editor[0..31]) else { return 2; };
+
+    let mut prefix = [0u8; 2];
+    let mut data = [0u8; 5120];
+    loop {
+        let Ok(count) = Stdin.read(&mut prefix) else { return 2; };
+        if count == 0 { return 0; }
+        let Ok(_rest) = readExact(&mut prefix[count..2]) else { return 2; };
+        let Ok(n) = readBig(&prefix[0..2]) else { return 2; };
+        if n == 0 || n > data.len() { return 2; }
+        let Ok(_read) = readExact(&mut data[0..n]) else { return 2; };
+        if !respond(&sessions, &data[0..n]) { return 2; }
+    }
+}

@@ -1,0 +1,8 @@
+[package]
+name = "issues"
+version = "0.1.0"
+
+[dependencies]
+issue_auth = { path = "../issue-auth" }
+issue_http = { path = "../issue-http" }
+issue_service = { path = "../issue-service" }

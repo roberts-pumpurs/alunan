@@ -183,7 +183,8 @@ needs one observable result across the service, database and live clients.
 - [x] [Frame a request](adr/0730-issue-http.md) over loopback. Reject
       duplicate fields and incomplete bodies. Serve a second peer while
       the first waits for a timeout.
-- [ ] Verify missing and stale versions through HTTP and check the event count.
+- [x] [Verify missing and stale versions through HTTP](adr/0733-issue-tracker.md).
+      Race two edits and compare the one committed event with the reply.
 - [x] [Save an edit and its notification](adr/0710-issue-storage.md) in one SQLite transaction. Reopen
       after interruption and verify that both changes survived or neither did.
 - [x] [Check the caller's role](adr/0731-issue-service.md) before launching

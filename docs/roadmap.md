@@ -241,8 +241,10 @@ The [service handler](adr/0731-issue-service.md) takes a role from its
 caller. Denied requests and read-only edits leave the adapter idle.
 The handler returns the winning edit's event bytes.
 [Temporary reader and editor sessions](adr/0732-issue-sessions.md) expire
-after five minutes. Connecting the HTTP listener to session checks,
-storage and live delivery remains open.
+after five minutes. The [loopback tracker](adr/0733-issue-tracker.md)
+checks these sessions before calling storage. In a race between two
+edits with the same version, one returned 200 and one returned 412.
+Only one event reached the callback. Live subscribers remain open.
 
 [`alunan check --json`](adr/0700-check-diagnostics.md) reports byte ranges
 in saved files. In the search package, replacing `args.index` with
