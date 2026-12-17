@@ -1,0 +1,75 @@
+--- a/providers/stores.inc
++++ b/providers/stores.inc
+@@ -13,3 +13,2 @@
+
+-STORE("file", "yes", ossl_file_store_functions)
+ #ifndef OPENSSL_NO_WINSTORE
+--- a/providers/implementations/build.info
++++ b/providers/implementations/build.info
+@@ -1,2 +1,2 @@
+ SUBDIRS=digests ciphers rands macs kdfs exchange keymgmt signature asymciphers \
+-        encode_decode storemgmt kem skeymgmt
++        encode_decode kem skeymgmt
+--- a/crypto/getenv.c
++++ b/crypto/getenv.c
+@@ -96,5 +96,3 @@
+ #ifndef SECURE_GETENV
+-    if (OPENSSL_issetugid())
+-        return NULL;
+-    return getenv(name);
++    return NULL;
+ #endif
+--- a/crypto/armcap.c
++++ b/crypto/armcap.c
+@@ -251,3 +251,2 @@
+ {
+-    const char *e;
+ #if !defined(__APPLE__) && !defined(OSSL_IMPLEMENT_GETAUXVAL)
+@@ -263,7 +262,2 @@
+     OPENSSL_armcap_P = 0;
+-
+-    if ((e = getenv("OPENSSL_armcap"))) {
+-        OPENSSL_armcap_P = (unsigned int)strtoul(e, NULL, 0);
+-        return;
+-    }
+
+--- a/crypto/info.c
++++ b/crypto/info.c
+@@ -67,10 +67,4 @@
+ #elif defined(__arm__) || defined(__arm) || defined(__aarch64__)
+-    const char *env;
+-
+     BIO_snprintf(ossl_cpu_info_str, sizeof(ossl_cpu_info_str),
+         CPUINFO_PREFIX "OPENSSL_armcap=0x%x", OPENSSL_armcap_P);
+-    if ((env = getenv("OPENSSL_armcap")) != NULL)
+-        BIO_snprintf(ossl_cpu_info_str + strlen(ossl_cpu_info_str),
+-            sizeof(ossl_cpu_info_str) - strlen(ossl_cpu_info_str),
+-            " env:%s", env);
+ #elif defined(__powerpc__) || defined(__POWERPC__) || defined(_ARCH_PPC)
+--- a/ssl/ssl_conf.c
++++ b/ssl/ssl_conf.c
+@@ -580,16 +580,2 @@
+
+-static int cmd_RequestCAPath(SSL_CONF_CTX *cctx, const char *value)
+-{
+-    if (cctx->canames == NULL)
+-        cctx->canames = sk_X509_NAME_new_null();
+-    if (cctx->canames == NULL)
+-        return 0;
+-    return SSL_add_dir_cert_subjects_to_stack(cctx->canames, value);
+-}
+-
+-static int cmd_ClientCAPath(SSL_CONF_CTX *cctx, const char *value)
+-{
+-    return cmd_RequestCAPath(cctx, value);
+-}
+-
+ static int cmd_RequestCAStore(SSL_CONF_CTX *cctx, const char *value)
+@@ -823,7 +809,2 @@
+         SSL_CONF_TYPE_FILE),
+-    SSL_CONF_CMD(RequestCAPath, NULL, SSL_CONF_FLAG_CERTIFICATE,
+-        SSL_CONF_TYPE_DIR),
+-    SSL_CONF_CMD(ClientCAPath, NULL,
+-        SSL_CONF_FLAG_SERVER | SSL_CONF_FLAG_CERTIFICATE,
+-        SSL_CONF_TYPE_DIR),
+     SSL_CONF_CMD(RequestCAStore, "requestCAStore", SSL_CONF_FLAG_CERTIFICATE,
