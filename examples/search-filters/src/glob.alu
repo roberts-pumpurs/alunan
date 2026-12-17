@@ -1,0 +1,89 @@
+use core::bytes::{equal, find};
+
+pub enum Glob { Match, Miss, Unsupported }
+
+fn supported(pattern: Bytes) -> Bool {
+    if pattern.len() == 0 || pattern[pattern.len() - 1] == b'/' { return false; }
+    let mut i = 0;
+    while i < pattern.len() {
+        let c = pattern[i];
+        if c == b'\\' || c == b'[' || c == b']' || c == b'{' || c == b'}' { return false; }
+        if c == b'/' && i > 0 && pattern[i - 1] == b'/' { return false; }
+        if c == b'*' && i > 0 && pattern[i - 1] == b'*' {
+            if i > 1 && pattern[i - 2] != b'/' { return false; }
+            if i + 1 < pattern.len() && pattern[i + 1] != b'/' { return false; }
+        }
+        i += 1;
+    }
+    true
+}
+
+fn matchesName(name: Bytes, pattern: Bytes) -> Bool {
+    let mut retry = 0;
+    let mut resume = 0;
+    while retry < name.len() {
+        let mut i = retry;
+        let mut j = resume;
+        while j < pattern.len() {
+            if pattern[j] == b'*' {
+                if j + 1 == pattern.len() { return true; }
+                retry = i;
+                resume = j + 1;
+            } else {
+                if i >= name.len() || (pattern[j] != b'?' && pattern[j] != name[i]) { break; }
+                i += 1;
+            }
+            j += 1;
+        }
+        if j == pattern.len() && i == name.len() { return true; }
+        if resume == 0 || retry >= name.len() { return false; }
+        retry += 1;
+    }
+    false
+}
+
+fn basenameStart(path: Bytes) -> usize {
+    let mut i = path.len();
+    while i > 0 && path[i - 1] != b'/' { i -= 1; }
+    i
+}
+
+fn componentEnd(data: Bytes, start: { n: usize | n < data.len() })
+    -> { n: usize | start <= n && n <= data.len() } {
+    let mut i = start;
+    while i < data.len() && data[i] != b'/' { i += 1; }
+    i
+}
+
+pub fn glob(path: Bytes, pattern: Bytes) -> Glob {
+    if !supported(pattern) { return Glob.Unsupported; }
+    let slash = find(pattern, b'/');
+    let mut retry = if slash == pattern.len() { basenameStart(path) } else { 0 };
+    let first = if slash == 0 { 1 } else { 0 };
+    let mut resume = first;
+    while retry < path.len() {
+        let mut nameStart = retry;
+        let mut partStart = resume;
+        while nameStart < path.len() && partStart < pattern.len() {
+            let partEnd = componentEnd(pattern, partStart);
+            let part = &pattern[partStart..partEnd];
+            if equal(part, b"**") {
+                if partEnd == pattern.len() { return Glob.Match; }
+                retry = nameStart;
+                resume = partEnd + 1;
+            } else {
+                let nameEnd = componentEnd(path, nameStart);
+                if !matchesName(&path[nameStart..nameEnd], part) { break; }
+                if partEnd == pattern.len() && nameEnd == path.len() { return Glob.Match; }
+                if partEnd == pattern.len() || nameEnd == path.len() { break; }
+                nameStart = nameEnd + 1;
+            }
+            partStart = partEnd + 1;
+        }
+        if resume == first { return Glob.Miss; }
+        let skip = componentEnd(path, retry);
+        if skip == path.len() { return Glob.Miss; }
+        retry = skip + 1;
+    }
+    Glob.Miss
+}
