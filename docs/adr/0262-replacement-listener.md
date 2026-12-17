@@ -46,14 +46,18 @@ python3 -Bu tests/dispatch.py
 python3 -Bu tests/dispatch_storage.py
 ```
 
-The probe records offset 1 on the invalid sender. The live peer keeps
-offset 2 through a ping and receives `bc€`. The replacement starts at
-zero and keeps offset 3 through `9F 8C`. It receives `new🌍!`.
+The probe records offset 1 on the invalid sender. In the original run
+the live peer kept offset 2 through a ping and received `bc€`.
+[ADR 0266](0266-replacement-first-frame.md) adds a continuation before
+the replacement's first frame. The live peer now keeps offset 5 through
+the ping and receives `bc€!`. The replacement still starts at zero and
+keeps offset 3 through `9F 8C`. It receives `new🌍!`.
 
 [Storage.Verified.replacement](../../verification/Storage.lean) applies
-to any accepted replay where retirement, admission, and the new peer's
-first text frame occur consecutively. It proves that a different live
-peer keeps its binding and entire modeled message on either worker.
+when retirement and replacement admission are consecutive in an
+accepted replay. The first text frame can follow any finite sequence
+of other peers' actions. That read preserves the current message of
+the other peer on either worker.
 The old admission stays retired. The new peer starts idle with zero
 counts and holds only the new fragment after the read.
 

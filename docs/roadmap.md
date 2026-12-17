@@ -143,12 +143,14 @@ the remaining P2 extensions.
    [Two workers](adr/0253-split-utf8-slot-reuse.md) keep offsets 1 and 2
    in slots with the same local number. After the first peer closes,
    its replacement starts at zero and receives `new🌍!`. The other peer
-   receives `bc€`. Under the [production listener condition](adr/0262-replacement-listener.md)
+   receives `bc€!`. Under the [production listener condition](adr/0262-replacement-listener.md)
    both workers reserve capacity. Run each worker first and require the
    other to roll back. The replacement can reuse the retired slot or
-   take a second slot beside the live peer. The proof covers consecutive
-   retirement, admission and first text frame. Next, let the live peer
-   advance between admission and the replacement's first frame.
+   take a second slot beside the live peer. [Before the first frame](adr/0266-replacement-first-frame.md),
+   any finite sequence of other peers' actions can run in the replay.
+   In both native runs the live peer completes `€` and advances from
+   offset 2 to 5. Reject a replay that restores 2. Next, allow other
+   peers to act between retirement and replacement admission.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).

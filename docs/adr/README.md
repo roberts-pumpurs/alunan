@@ -312,6 +312,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0245. Check UTF-8 progress across live WebSocket fragments](0245-split-utf8-dispatch.md)
 * [0253. Check split UTF-8 across workers and slot reuse](0253-split-utf8-slot-reuse.md)
 * [0262. Check both workers under the production listener policy](0262-replacement-listener.md)
+* [0266. Allow other peers to act before the replacement's first frame](0266-replacement-first-frame.md)
 * [0139. Report refinement](0139-report-refinement.md)
 * [0106. Formal models of effects and handlers](0100_formal_verification/0106-effects.md)
 * [0107. Veil protocol verification](0100_formal_verification/0107-veil.md)

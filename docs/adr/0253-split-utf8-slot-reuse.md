@@ -38,8 +38,8 @@ keeps the production listener condition and checks both placements.
 Check the observed worker and slot again after admission.
 
 [Storage.firstText](../../verification/Storage.lean) proves that a text
-start immediately after admission enters with an idle tag and zero
-counts. The model then holds just the new fragment. `SplitReuse.execution`
+start enters with an idle tag and zero counts even if other peers
+act after admission. The model then holds just the new fragment. `SplitReuse.execution`
 checks the recorded offsets and the [storage and scheduler replay](0214-live-dispatch-storage.md)
 for the same run.
 
@@ -57,8 +57,10 @@ The original echoes are `a!b` and `a🌍€`. The next two text messages
 have validated offsets 1 and 2. A nonfinal `80` after `61 F0` leaves
 offset 1 intact and closes that peer with code 1007. Its replacement
 starts at 0, validates `new` before `F0`, and stays at 3 through
-`9F 8C`. The other peer keeps offset 2 through a ping and receives
-`bc€`. The replacement receives `new🌍!`.
+`9F 8C`. In the [extended run](0266-replacement-first-frame.md), the
+other peer completes `€` before the replacement starts its message.
+It keeps offset 5 through a ping and receives `bc€!`. The replacement
+receives `new🌍!`.
 
 A generated C variant forces offset 1 on the replacement after each
 append. The replies and recipients match. Lean rejects the run and
@@ -67,7 +69,7 @@ checks use the same counter history. Lean also rejects the retired
 offset on entry, offsets copied between peers, the old eight-byte
 echo and delivery to the other live peer.
 
-The probe selects one schedule. The proof trusts the recorded addresses,
+The probe selects two schedules. The proof trusts the recorded addresses,
 counts and socket observations. The replay checks at most four bytes
 per fragment and 125 per message. It cannot rule out transient writes
 between observations or establish correctness for other schedules and

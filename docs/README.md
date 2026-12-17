@@ -298,6 +298,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0260. Follow a fallible byte cursor through the Lean machine](adr/0260-fallible-cursor-machine.md) | Accepted for the prototype | Check each returned byte, the move of the option and the remaining count on success and failure. |
 | [0262. Check both workers under the production listener policy](adr/0262-replacement-listener.md) | Accepted for the prototype | Let either worker accept a replacement while the other rolls back its reservation. Check the bytes and offsets for both peers. |
 | [0263. Check how the extracted checksum uses the loan](adr/0263-checksum-pointer-uses.md) | Accepted for the reviewed checksum | Trace the pointer and slice through the bridge, adapter and byte reads. Reject forwarding to an extra helper even if it preserves the checksum. |
+| [0266. Allow other peers to act before the replacement's first frame](adr/0266-replacement-first-frame.md) | Accepted for the prototype | Let another peer complete a UTF-8 character before a replacement reads its first fragment. Check the updated offset after the read. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

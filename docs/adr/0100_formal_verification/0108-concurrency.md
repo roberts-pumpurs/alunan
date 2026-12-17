@@ -13,6 +13,7 @@ connections on one worker against the fragment model, including
 [Split UTF-8](../0245-split-utf8-dispatch.md) checks each validator offset while a second peer completes a binary message.
 [Slot reuse across workers](../0253-split-utf8-slot-reuse.md) checks that the replacement starts at zero while the other peer keeps its own offset.
 [Replacement placement](../0262-replacement-listener.md) checks both workers under the production listener condition.
+[The first frame](../0266-replacement-first-frame.md) preserves any progress other peers made since the new admission.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
