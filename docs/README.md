@@ -231,6 +231,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0182. Check two suspended WebSocket connections against the fragment model](adr/0182-native-dispatch.md) | Accepted for the prototype | Compare the selected task, storage and echo bytes with the interleaving proof. |
 | [0183. Check the Rust checksum at the Alunan call](adr/0183-rust-checksum-proof.md) | Accepted for the prototype | Prove the extracted Rust sum and compose it with the bridge and the checked caller. |
 | [0184. Generate induction proofs for counting loops](adr/0184-counted-loops.md) | Accepted for the prototype | Lean checks entry, the word bound, progress and exit. |
+| [0185. Account for installed operations across the graph](adr/0185-operation-selectors.md) | Accepted for the prototype | Lean checks every installed call site, including calls absent from a trace. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

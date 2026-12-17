@@ -88,6 +88,7 @@ subset leaves the rest of a proposal open.
 | 0182 | [Check two suspended WebSocket connections against the fragment model](adr/0182-native-dispatch.md) checks native storage and replies against the model. | Two live connections and eight frames on one worker. Other schedules remain open. |
 | 0183 | [Check the Rust checksum at the Alunan call](adr/0183-rust-checksum-proof.md) links a reviewed Rust entry to the assumed event and return value. | One shared byte loan on arm64 macOS. Raw memory and the ABI remain premises. |
 | 0184 | [Generate induction proofs for counting loops](adr/0184-counted-loops.md) checks a single increasing word through the exported graph. | Another loop variable can require a stronger invariant. |
+| 0185 | [Account for installed operations across the graph](adr/0185-operation-selectors.md) checks exact coverage by operation and installed definition. | Instance numbers belong to one graph. The native stream comparison covers finite inputs. |
 
 ### What changed after writing the WebSocket pair
 

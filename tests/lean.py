@@ -172,6 +172,9 @@ example : ReportAction.atMostOnce Subject.program := Refinement.oneRequest
 
 
 def check_observations(work, driver, source):
+    compile_graph(export("installed", "--machine", driver), "MachineRoot", work)
+    audit(work, "Selectors", "Subject.MachineView.indexed", "Subject.MachineView.located",
+          "Selectors.coverage")
     # These three drivers keep all six exit results, including the two hits under Sink.
     duplicate = source.replace("Output.line(line)?;", "Output.line(line)?; Output.line(line)?;")
     masked = source.replace("{ Ok(()) }", "{ Err(WriteError.BrokenPipe) }").replace(
@@ -189,7 +192,7 @@ def check_observations(work, driver, source):
             compile_graph(machine, "MachineRoot", work)
             audit(work, "MachineChecks", "Subject.machine_agrees", "Subject.MachineView.recorded",
                   "Subject.MachineView.corresponds", "Subject.MachineView.history",
-                  "MachineChecks.duplicate", "MachineChecks.requestOrigins", "MachineChecks.suspended")
+                  "MachineChecks.ambiguous", "MachineChecks.duplicate", "MachineChecks.requestOrigins", "MachineChecks.suspended")
         compile_graph(graph, module + "Root", work)
         audit(work, module, f"{module}.sameAnswer", f"{module}.violates", requirement=f"""
 example : ¬ ReportAction.refines Subject.program := {module}.violates

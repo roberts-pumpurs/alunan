@@ -37,9 +37,9 @@ and fuel. Dumping the module alone does not run Lean.
 
 Recording keeps intermediate states alive. Use it when the property
 needs those states. This single actor view makes no atomicity claim,
-hides no internal steps and adds no worker model. Stable projections
-and summaries still need the [coverage and invisibility
-checks](0100_formal_verification/0104-machines.md).
+hides no internal steps and adds no worker model. [Selectors](0185-operation-selectors.md)
+check coverage for installed operations. Summaries still need the
+[invisibility check](0100_formal_verification/0104-machines.md).
 
 ## Check
 

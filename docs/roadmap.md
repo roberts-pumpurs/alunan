@@ -26,8 +26,10 @@ the remaining P2 extensions.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
-   of a duplicated write. Next, check selector coverage when adding a
-   new call site and compare split lines with a whole-input reference.
+   of a duplicated write. [Selectors](adr/0185-operation-selectors.md)
+   cover both installed handlers. Run `cargo test --locked stream_reports_match`
+   for all 20 split points in both native commands. The Lean exporter
+   still needs mutable storage and allocation to cover the stream loop.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run

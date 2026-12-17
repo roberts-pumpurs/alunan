@@ -1,4 +1,5 @@
 import MachineRoot
+import Occurrence
 
 open Alunan.V3 Subject Subject.MachineView
 namespace MachineChecks
@@ -19,6 +20,12 @@ theorem requestOrigins :
     (edges.all fun e => match e.events with
       | [.request s _] => decide (e.origin = (s.caller, s.block, s.offset))
       | _ => true) = true := by decide +kernel
+
+-- The broken handler never reaches its second write. It must still be reviewed.
+theorem ambiguous :
+    let op := (Occurrence.site true).operation
+    (candidates program op).length = 4 ∧
+    select program 1 op = none ∧ select program 2 op = none := by decide +kernel
 
 theorem suspended :
     (match machine 1 input [] with

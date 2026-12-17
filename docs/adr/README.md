@@ -165,6 +165,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0182. Check two suspended WebSocket connections against the fragment model](0182-native-dispatch.md)
 * [0183. Check the Rust checksum at the Alunan call](0183-rust-checksum-proof.md)
 * [0184. Generate induction proofs for counting loops](0184-counted-loops.md)
+* [0185. Account for installed operations across the graph](0185-operation-selectors.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
 * [0157. Share a read deadline across WebSocket fragments](0157-websocket-message-deadlines.md)
 * [0168. Leave room for outbound sockets when accepting a connection](0168-tcp-admission.md)

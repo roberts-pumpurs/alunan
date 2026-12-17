@@ -32,6 +32,15 @@ static void count_release(void *context, uint8_t *block) {
 
 static Result short_read(void *context, Array dest) {
     if (++reads == fail_read) return (Result){.error=READ_ERROR, .value=EIO};
+    const char *split = getenv("ALUNAN_TEST_SPLIT");
+    if (split && reads == 1) {
+        size_t first = (size_t)atoi(split);
+        assert(first && first <= dest.len);
+        dest.len = first;
+        Result r = read_input(context, dest);
+        assert(r.error == OK && r.value == first);
+        return r;
+    }
     if (dest.len > (size_t)limit) dest.len = (size_t)limit;
     return read_input(context, dest);
 }
@@ -68,7 +77,7 @@ int main(int argc, char **argv) {
     char *args[] = {argv[0], "ark", NULL};
     int status = pass_args ? run_program(argc - 7, argv + 7)
                            : run_program(argc == 8 ? 1 : 2, args);
-    assert(requests == atoi(argv[5]));
+    if (strcmp(argv[5], "-")) assert(requests == atoi(argv[5]));
     assert(writes == atoi(argv[6]));
     assert(releases == requests - (fail_allocation && requests >= fail_allocation));
     if (release_order) assert(strlen(release_order) == (size_t)releases);

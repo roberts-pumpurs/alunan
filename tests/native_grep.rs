@@ -2099,6 +2099,59 @@ fn pattern_commands_preserve_typed_errors_and_non_utf8_arguments() {
 }
 
 #[test]
+fn stream_reports_match_whole_input_at_every_split() {
+    let input = b"ark\n\nxark\xff\nmiss\nbark";
+    for name in ["stream", "line"] {
+        let exe = executable(&format!("stream-split-{name}"));
+        sanitized_command(&format!("examples/{name}.alu"), &exe);
+        for split in 1..=input.len() {
+            for fail in [false, true] {
+                // A failed read leaves the last, unterminated line pending.
+                let bytes = if fail {
+                    let prefix = &input[..split];
+                    &prefix[..prefix
+                        .iter()
+                        .rposition(|&b| b == b'\n')
+                        .map_or(0, |i| i + 1)]
+                } else {
+                    input
+                };
+                let hits: Vec<_> = bytes
+                    .split(|&b| b == b'\n')
+                    .filter(|line| line.windows(3).any(|s| s == b"ark"))
+                    .collect();
+                let expected: Vec<_> = hits
+                    .iter()
+                    .flat_map(|line| line.iter().copied().chain([b'\n']))
+                    .collect();
+                let result = run(
+                    Command::new(&exe)
+                        .env("ALUNAN_TEST_SPLIT", split.to_string())
+                        .args(["8192", "0", if fail { "2" } else { "0" }, "0", "-"])
+                        .arg(hits.len().to_string()),
+                    input,
+                );
+                assert_eq!(
+                    result.status.code(),
+                    Some(if fail { 2 } else { 0 }),
+                    "{name} {split} {result:?}"
+                );
+                assert_eq!(result.stdout, expected, "{name} {split} {fail}");
+                assert_eq!(
+                    result.stderr,
+                    if fail {
+                        b"read failed\n".as_slice()
+                    } else {
+                        b""
+                    }
+                );
+            }
+        }
+        fs::remove_file(exe).unwrap();
+    }
+}
+
+#[test]
 fn pattern_commands_release_split_lines_on_failed_read_write_or_growth() {
     for name in ["stream", "line"] {
         let path = format!("examples/{name}.alu");
