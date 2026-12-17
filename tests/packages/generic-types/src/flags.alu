@@ -1,0 +1,6 @@
+use crate::hits::{Hit, value};
+
+pub fn enabled() -> Bool {
+    let b: Hit<Bool> = Hit { line: 2, value: false };
+    value(move b)
+}

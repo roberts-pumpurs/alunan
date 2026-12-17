@@ -1,0 +1,18 @@
+mod hits;
+mod flags;
+use crate::hits::{Hit, value};
+use crate::flags::enabled;
+use std::io::Stdout;
+
+fn main() -> Int needs Stdout {
+    let a: Hit<usize> = Hit { line: 1, value: 42 };
+    let line = a.line;
+    let n = value(move a);
+    if n < line || n - line != 41 { return 1; }
+    if enabled() {
+        discard Stdout.line(b"enabled");
+    } else {
+        discard Stdout.line(b"disabled");
+    }
+    0
+}
