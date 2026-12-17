@@ -73,6 +73,55 @@ def replay (s : Budget) : List Change → Option Budget
   | [] => some s
   | c :: rest => (update s c).bind fun next => replay next rest
 
+inductive MemoryOrder where
+  | monotonic | acquire | release | acq_rel | seq_cst
+  deriving DecidableEq
+
+structure Atomics where
+  store : MemoryOrder
+  poll : MemoryOrder
+  load : MemoryOrder
+  success : MemoryOrder
+  failure : MemoryOrder
+  desiredDelta : Int
+  rollback : MemoryOrder × Int
+  retire : MemoryOrder × Int
+  deriving DecidableEq
+
+def requiredAtomics : Atomics :=
+  ⟨.seq_cst, .seq_cst, .seq_cst, .seq_cst, .seq_cst, -1, (.seq_cst, 1), (.seq_cst, 1)⟩
+
+-- Each old value must see the preceding write in the proposed order.
+-- A failed weak compare-exchange can read its own expected value.
+def Atomics.counter (code : Atomics) (value : Int) : List Change → Option Int
+  | [] => some value
+  | c :: rest =>
+    if c.old = value then
+      let delta := match c.action with
+        | .observe | .retry _ => 0
+        | .reserve => code.desiredDelta
+        | .rollback => code.rollback.2
+        | .retire _ => code.retire.2
+      code.counter (value + delta) rest
+    else none
+
+theorem counterAgrees {code : Atomics} {s t : Budget} {xs : List Change}
+    (compiled : code = requiredAtomics) (run : replay s xs = some t) :
+    code.counter s.free xs = some t.free := by
+  subst code
+  induction xs generalizing s with
+  | nil => simp [replay] at run; subst t; rfl
+  | cons c xs ih =>
+    obtain ⟨u, step, tail⟩ := Option.bind_eq_some_iff.mp run
+    have next := ih tail
+    cases h : c.action <;> simp [update, h] at step
+    all_goals
+      obtain ⟨⟨old, conditions⟩, rfl⟩ := step
+      simp [Atomics.counter, h, old, requiredAtomics, expect] at next ⊢
+      try exact next
+    rw [show (s.free : Int) + -1 = ↑(s.free - 1) by omega]
+    exact next
+
 -- Every prefix, including one that ends between reserve and accept.
 theorem prefixes {limit : Nat} {s t : Budget} {xs ys : List Change}
     (valid : s.valid limit) (run : replay s (xs ++ ys) = some t) :

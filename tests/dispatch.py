@@ -8,8 +8,10 @@ import socket
 import subprocess
 import tempfile
 from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 
+from admission_ir import atomics, compile_ir, native_compiler
 from stream_replay import connect
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,12 +39,7 @@ def once(source, old, new):
     return source.replace(old, new)
 
 
-def instrument():
-    source = subprocess.check_output(
-        [ROOT / "target/debug/alunan", "dump-c", "--locked", "--bin", "server"],
-        cwd=APP,
-        text=True,
-    )
+def instrument(source):
     count = "static size_t Threads_count(void *ctx) {"
     source = once(source, count, count + " return PROBE_WORKERS;")
     marker = "static void start_connection(int index) {"
@@ -419,7 +416,7 @@ def events(rows):
 
 def history(name, run):
     limit, final, log, order = run
-    return f"def {name} : History := ⟨{limit}, {final}, {events(log)}, {events(order)}⟩"
+    return f"def {name} : History := ⟨nativeCode, {limit}, {final}, {events(log)}, {events(order)}⟩"
 
 
 def mutations(parallel, reuse):
@@ -486,8 +483,55 @@ example : balanced {name}.limit {name}.final
     return "\n".join(examples)
 
 
+def compiled_mutations(source, compile_server):
+    load = "atomic_load(&admission_slots)"
+    relaxed = "atomic_load_explicit(&admission_slots, memory_order_relaxed)"
+    cas = "atomic_compare_exchange_weak(&admission_slots, &available, available - 1)"
+    explicit = "atomic_compare_exchange_weak_explicit(&admission_slots, &available, available - 1, "
+    for original, replacement in [
+        (
+            "atomic_store(&admission_slots, slots)",
+            "atomic_store_explicit(&admission_slots, slots, memory_order_release)",
+        ),
+        ("!retry_at && " + load, "!retry_at && " + relaxed),
+        ("available = " + load, "available = " + relaxed),
+        (cas, explicit + "memory_order_seq_cst, memory_order_relaxed)"),
+        (cas, explicit + "memory_order_acq_rel, memory_order_acquire)"),
+        (cas, cas.replace("available - 1", "available - 2")),
+    ]:
+        yield atomics(compile_server(once(source, original, replacement)))
+
+    def reject(unit):
+        ir = compile_server(unit)
+        try:
+            actual = atomics(ir)
+        except ValueError:
+            return
+        raise AssertionError(f"accepted malformed admission code {actual}")
+
+    store = "atomic_store(&admission_slots, slots)"
+    reject(once(source, store, "atomic_store(&admission_slots, slots + 1)"))
+    add = "atomic_fetch_add(&admission_slots, 1)"
+    for marker in ["if (free_slot->incoming.fd < 0)", "s->mapping = NULL;"]:
+        start = source.index(add, source.index(marker))
+        before, after = source[:start], source[start + len(add) :]
+        for replacement in [
+            "atomic_fetch_add_explicit(&admission_slots, 1, memory_order_release)",
+            "atomic_fetch_add(&admission_slots, 2)",
+        ]:
+            yield atomics(compile_server(before + replacement + after))
+        reject(before + "(void)0" + after)
+
+
 def check(work):
-    source = instrument()
+    raw = subprocess.check_output(
+        [ROOT / "target/debug/alunan", "dump-c", "--locked", "--bin", "server"],
+        cwd=APP,
+        text=True,
+    )
+    compile_server = partial(compile_ir, work, native_compiler())
+    code = atomics(compile_server(raw))
+    source = instrument(raw)
     single_log = []
     records = trace(work / "server", source, admission=single_log)
     # Both tasks stay live until the last frame. Redirect only the second
@@ -549,20 +593,27 @@ def check(work):
     # Try attributing the final continuation to the retired admission.
     retired = recycled_run.copy()
     retired[4] = (0, retired[0][1], *retired[4][2:])
+    counterexamples = "\n".join(
+        f"example : withCode {mutant} = false := by decide +kernel"
+        for mutant in compiled_mutations(raw, compile_server)
+    )
     (work / "Observed.lean").write_text(f"""import Scheduler
 open Dispatch Admission Scheduler
 set_option maxHeartbeats 4000000
+def nativeCode : Atomics := {code}
 {history("singleRun", single)}
 {history("dualRun", parallel)}
 {history("reuseRun", reuse)}
 
 theorem observed : {witness(records, "pair singleRun")} = true := by decide +kernel
 theorem execution : {witness(records, "Paired singleRun")} := pairRefines observed
-theorem parallelRun : {witness(dual, "pair dualRun")} = true := by decide +kernel
+def withCode (code : Atomics) := {witness(dual, "pair {dualRun with code := code}")}
+theorem parallelRun : withCode nativeCode = true := by decide +kernel
 theorem parallelExecution : {witness(dual, "Paired dualRun")} := pairRefines parallelRun
 theorem replacementRun : {recycled(recycled_run, "recycle reuseRun")} = true := by decide +kernel
 theorem continued : {recycled(recycled_run, "Recycled reuseRun")} := recycleRefines replacementRun
 
+#print axioms Admission.counterAgrees
 #print axioms Admission.prefixes
 #print axioms Admission.restored
 #print axioms Scheduler.preservesWorkers
@@ -574,6 +625,7 @@ theorem continued : {recycled(recycled_run, "Recycled reuseRun")} := recycleRefi
 #print axioms parallelExecution
 #print axioms continued
 
+{counterexamples}
 {mutations(parallel, reuse)}
 example : {witness(renamed)} = true ∧
           {witness(renamed, "pair singleRun")} = false := by decide +kernel
@@ -616,11 +668,13 @@ def main(work):
     print(result.stdout)
     result.check_returncode()
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 10
+    assert len(audits) == 11
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
-        "Checked eight frames each on one and two workers, six across slot reuse. Checked worker traces, capacity and slot lifetimes. Rejected 20 mutations."
+        "Checked eight frames each on one and two workers, six across slot reuse. "
+        "Checked native atomics, worker traces, capacity and slot lifetimes. "
+        "Rejected 20 trace and 13 compiled admission mutations."
     )
 
 

@@ -139,6 +139,7 @@ private theorem charged {xs : List Event} {slot : Slot} {p q : Phase} {s t : Bud
       | _ => exact ih initial (by simpa only [List.filterMap_cons, Event.change] using budget) phases
 
 structure History where
+  code : Atomics
   limit : Nat
   final : Nat
   log : List Event
@@ -153,17 +154,21 @@ def withoutParks (events : List Event) := events.filter fun
   | _ => true
 
 def checks (h : History) (expected : List Event) : Bool :=
+  decide (h.code = requiredAtomics ∧ h.limit < 2 ^ 63) &&
   faithful h.log h.order && lifetimes h.order &&
   balanced h.limit h.final (h.order.filterMap Event.change) &&
   decide (tasks h.log = tasks h.order ∧ withoutParks (tasks h.order) = expected)
 
 structure Certified (h : History) (expected : List Event) : Prop where
+  compiled : h.code = requiredAtomics
   workers : ∀ w, workerTrace h.log w = workerTrace h.order w
   slots : ∀ s, (slotTrace h.order s).foldlM advance .idle = some .idle
   live : ∀ {before after b}, slotTrace h.order (b.worker, b.slot) =
     before ++ .frame b :: after → before.foldlM advance .idle = some (.live b.admission b.fd)
   capacity : ∀ xs ys, h.order = xs ++ ys →
-    ∃ s, Admission.replay ⟨h.limit, [], []⟩ (xs.filterMap Event.change) = some s ∧ s.valid h.limit
+    ∃ s, Admission.replay ⟨h.limit, [], []⟩ (xs.filterMap Event.change) = some s ∧
+      s.valid h.limit ∧ s.free < 2 ^ 63 ∧
+      h.code.counter h.limit (xs.filterMap Event.change) = some s.free
   restored : ∃ s, Admission.replay ⟨h.limit, [], []⟩ (h.order.filterMap Event.change) = some s ∧
     s.free = h.final ∧ s.held = [] ∧ s.pending = []
   observations : tasks h.log = tasks h.order ∧ withoutParks (tasks h.order) = expected
@@ -171,13 +176,16 @@ structure Certified (h : History) (expected : List Event) : Prop where
 theorem certified {h : History} {expected : List Event} (ok : checks h expected) :
     Certified h expected := by
   simp only [checks, Bool.and_eq_true, decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨workers, slots⟩, budget⟩, seen⟩ := ok
+  obtain ⟨⟨⟨⟨⟨compiled, fits⟩, workers⟩, slots⟩, budget⟩, seen⟩ := ok
   have endState := Admission.restored budget
-  refine ⟨preservesWorkers workers, everySlot slots, frameLive slots, ?_, endState, seen⟩
+  refine ⟨compiled, preservesWorkers workers, everySlot slots, frameLive slots, ?_, endState, seen⟩
   intro xs ys split
   obtain ⟨s, run, _⟩ := endState
   rw [split, List.filterMap_append] at run
-  exact prefixes (by simp [Budget.valid]) run
+  obtain ⟨middle, prefixRun, valid⟩ :=
+    prefixes (limit := h.limit) (by simp [Budget.valid]) run
+  have total := valid.1
+  exact ⟨middle, prefixRun, valid, by omega, counterAgrees compiled prefixRun⟩
 
 theorem Certified.frameHeld {h expected} (cert : Certified h expected)
     {before after : List Event} {b : Binding}
