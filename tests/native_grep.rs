@@ -2122,7 +2122,7 @@ fn stream_reports_match_whole_input_at_every_split() {
                     .collect();
                 let expected: Vec<_> = hits
                     .iter()
-                    .flat_map(|line| line.iter().copied().chain([b'\n']))
+                    .flat_map(|line| line.iter().copied().chain(std::iter::once(b'\n')))
                     .collect();
                 let result = run(
                     Command::new(&exe)
