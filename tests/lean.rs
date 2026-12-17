@@ -153,6 +153,7 @@ fn machine_exports_the_checked_task_graph_transitions() {
     for (item, params) in [
         ("cancel", "[.array], .unit"),
         ("finish", "[.array, .usize, (.tag "),
+        ("step", "[.bytes, .array, .bytes], .bool"),
     ] {
         let data = dump_lean(
             "examples/task-graph/tests/caller",
@@ -164,6 +165,120 @@ fn machine_exports_the_checked_task_graph_transitions() {
         assert!(data.contains(".call (.body ") && data.contains(".storeByte "));
         assert!(!data.contains(".assumed "));
     }
+}
+
+#[test]
+fn machine_follows_each_static_callback_through_forwarding() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("callbacks.alu");
+    let source = "
+fn yes(n: usize) -> Bool { true }
+fn no(n: usize) -> Bool { false }
+fn bound(flag: Bool, n: usize) -> Bool { flag }
+fn apply(n: usize, f: fn(usize) -> Bool) -> Bool { f(n) }
+fn forward(n: usize, f: fn(usize) -> Bool) -> Bool { apply(n, f) }
+fn root(n: usize) -> Bool { forward(n, yes) != forward(n, no) }";
+    let args = ["--machine", file.to_str().unwrap()];
+    fs::write(&file, source).unwrap();
+    let dump = dump_lean(".", "root", &args).unwrap();
+    let (graph, _) = dump.split_once("theorem checked").unwrap();
+    assert!(graph.contains(".constant 1") && graph.contains(".constant 0"));
+    assert!(!graph.contains(".handler ") && !graph.contains(".assumed "));
+    assert!(
+        dump_lean(".", "forward", &args)
+            .unwrap_err()
+            .contains("callbacks")
+    );
+    assert!(export(&file, "root").unwrap_err().contains("callbacks"));
+
+    fs::write(&file, source.replace("n, yes", "n, bind(bound, true)")).unwrap();
+    let error = dump_lean(".", "root", &args).unwrap_err();
+    assert!(error.contains("bound callback arguments"), "{error}");
+}
+
+#[test]
+fn machine_keeps_refinements_inside_checked_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("bounds.alu");
+    fs::write(
+        &file,
+        "
+fn at(data: Bytes, i: { n: usize | n < data.len() }) -> u8 { data[i] }
+fn root(data: Bytes) -> u8 {
+    if data.len() == 0 { return 0u8; }
+    at(data, 0)
+}",
+    )
+    .unwrap();
+    let args = ["--machine", file.to_str().unwrap()];
+    let graph = dump_lean(".", "root", &args).unwrap();
+    assert!(graph.contains(".index "));
+    assert!(
+        dump_lean(".", "at", &args)
+            .unwrap_err()
+            .contains("refinements")
+    );
+    let error = dump_lean(".", "root", &["--assume", "at", args[0], args[1]]).unwrap_err();
+    assert!(error.contains("refinements"), "{error}");
+}
+
+#[test]
+fn machine_preserves_record_and_payload_declarations() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("variants.alu");
+    let source = "
+struct Span implements Copy { start: usize, end: usize }
+enum Lookup { End, Invalid(usize) }
+enum Problem { Missing, Invalid }
+enum Fault { At(usize, Problem) }
+fn read(r: Result<Span, Lookup>) -> Result<usize, Fault> {
+    match move r {
+        Ok(s) => Ok(s.start),
+        Err(Lookup.End) => Err(Fault.At(0, Problem.Missing)),
+        Err(Lookup.Invalid(n)) => Err(Fault.At(n, Problem.Invalid)),
+    }
+}";
+    let args = ["--machine", file.to_str().unwrap()];
+    fs::write(&file, source).unwrap();
+    let graph = dump_lean(".", "read", &args).unwrap();
+    for schema in [
+        format!("(.wordPair {:?})", b"Span"),
+        format!(
+            "(.numbered {:?} [{:?}, {:?}] 1)",
+            b"Lookup", b"End", b"Invalid"
+        ),
+        format!(
+            "(.located {:?} [{:?}] {:?} [{:?}, {:?}])",
+            b"Fault", b"At", b"Problem", b"Missing", b"Invalid"
+        ),
+    ] {
+        assert!(graph.contains(&schema), "{graph}");
+    }
+    assert!(graph.contains("(.variant 0)") && graph.contains(".unwrapField "));
+    assert!(graph.contains(".variantCtor 0 [") && graph.contains(".wordField "));
+
+    for declaration in [
+        "enum Fault { Here(usize), There(usize) }",
+        "enum Fault { At(usize, Problem), Other } enum Problem { Missing }",
+        "enum Fault { At(u8) }",
+    ] {
+        fs::write(
+            &file,
+            format!("{declaration} fn read() -> Result<usize, Fault> {{ Ok(0) }}"),
+        )
+        .unwrap();
+        let error = dump_lean(".", "read", &args).unwrap_err();
+        assert!(
+            error.contains("does not support type Result<usize, Fault>"),
+            "{error}"
+        );
+    }
+    fs::write(&file, source.replace("end: usize", "end: u8")).unwrap();
+    let error = dump_lean(".", "read", &args).unwrap_err();
+    assert!(
+        error.contains("does not support type Result<Span, Lookup>"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -204,10 +319,7 @@ fn machine_tags_preserve_the_enum_declaration_and_variant_order() {
         &["--machine", "tests/programs/signed-record.alu"],
     )
     .unwrap_err();
-    assert!(
-        error.contains("does not support type Result<Bool, Fault>"),
-        "{error}"
-    );
+    assert!(error.contains("does not support type i64"), "{error}");
 }
 
 #[test]
