@@ -86,16 +86,16 @@ fn main() -> Int needs Stdout { discard Stdout.line(b"ready"); value() }
 
     unchanged = rebuild("unchanged")
     assert run(binary) == expected
+    installed = binary.read_bytes()
     binary.unlink()
     mask = os.umask(0o077)
     try:
         restored = rebuild("deleted")
     finally:
         os.umask(mask)
-    assert binary.stat().st_mode & 0o777 == 0o700
+    assert binary.stat().st_mode & 0o777 == 0o700 and binary.read_bytes() == installed
     assert run(binary) == expected
 
-    installed = binary.read_bytes()
     lock = app / "alunan.lock"
     saved = lock.read_bytes()
     lock.write_bytes(saved.replace(b"1.0.0", b"1.0.1"))
@@ -110,7 +110,12 @@ fn main() -> Int needs Stdout { discard Stdout.line(b"ready"); value() }
     assert bad.status == 2 and b"expected Int, found Bool" in bad.stderr and not jobs, bad
     assert binary.read_bytes() == installed
     dep.write_text(original)
-    rebuild("repaired")
+    mask = os.umask(0o002)
+    try:
+        rebuild("repaired")
+    finally:
+        os.umask(mask)
+    assert binary.stat().st_mode & 0o777 == 0o775
     assert run(binary) == expected
 
     rebuild("custom output", "-o", custom, diagnostics=OK)
