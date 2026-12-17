@@ -221,3 +221,94 @@ fn locked_search_reports_the_saved_token_and_clears_it_without_runtime_grants() 
     fs::write(&path, source).unwrap();
     check(&dir, &args, 0);
 }
+
+#[test]
+fn syntax_and_resolution_failures_retain_the_original_token_or_insertion_point() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let path = Path::new("main.alu");
+    for (source, token) in [
+        ("// λ\nfn f() -> Bool { ☃ }", "☃"),
+        ("// λ\nmod child { fn f() -> Bool { ☃ } }", "☃"),
+        ("// λ\nmod child { fn f() -> Bool { let x = ; true } }", ";"),
+        (
+            "// λ\nmod child { pub(bad) fn f() -> Bool { true } }",
+            "bad",
+        ),
+        ("mod child {}\nuse child::", ""),
+        ("mod child {}\nuse child::missing;", "missing"),
+        (
+            "mod child {}\nfn f() -> Bool { child::unknown() }",
+            "unknown",
+        ),
+        ("fn f<A>(a: &mut Allocator<A>) -> Unit {}", "Allocator"),
+    ] {
+        fs::write(dir.join(path), source).unwrap();
+        let errors = check(dir, &["main.alu"], 1);
+        assert_eq!(errors.len(), 1, "{source}");
+        let primary = &errors[0].primary;
+        primary.assert_range(dir, path, token);
+        assert_eq!(primary.start, source.rfind(token).unwrap(), "{source}");
+    }
+}
+
+#[test]
+fn inline_alias_cycle_retains_both_related_paths_in_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let main = Path::new("main.alu");
+    let child = Path::new("child.alu");
+    fs::write(
+        dir.join(main),
+        "pub mod child; pub type First = child::Second;",
+    )
+    .unwrap();
+    fs::write(
+        dir.join(child),
+        "// λ\npub type Second = inner::Third;\npub mod inner { pub type Third = crate::First; }",
+    )
+    .unwrap();
+    let errors = check(dir, &["main.alu"], 1);
+    assert_eq!(errors.len(), 1);
+    let error = &errors[0];
+    error.primary.assert_range(dir, child, "crate::First");
+    assert_eq!(error.primary.message, "cyclic type alias through First");
+    assert_eq!(error.related.len(), 2);
+    error.related[0].assert_range(dir, main, "child::Second");
+    error.related[1].assert_range(dir, child, "inner::Third");
+    assert_eq!(error.related[0].message, "First depends on Second");
+    assert_eq!(error.related[1].message, "Second depends on Third");
+}
+
+#[test]
+fn missing_entry_points_to_eof_and_adding_main_still_requires_the_proof_lock() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("alunan.toml"),
+        "[package]\nname='app'\nversion='1.0.0'\n",
+    )
+    .unwrap();
+    fs::create_dir(dir.join("src")).unwrap();
+    let path = dir.join("src/main.alu");
+    let source = "fn value() -> Int { 42 }\n";
+    fs::write(&path, source).unwrap();
+    let errors = check(dir, &[], 1);
+    errors[0]
+        .primary
+        .assert_range(dir, &path.canonicalize().unwrap(), "");
+    assert_eq!(errors[0].primary.start, source.len());
+
+    fs::write(&path, format!("{source}fn main() -> Int {{ value() }}")).unwrap();
+    fs::write(
+        dir.join("alunan.toml"),
+        "[package]\nname='app'\nversion='1.0.0'\n\
+        [verify.answer]\nkind='lean'\nroot='app::value'\nproject='verify'\n\
+        spec='Spec.answer'\nproof='Proof.answer'",
+    )
+    .unwrap();
+    let output = run(dir, &["check", "--json"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("verification lock"));
+}

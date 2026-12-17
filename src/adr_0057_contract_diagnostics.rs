@@ -15,6 +15,27 @@ pub enum Failure {
     Other(String),
 }
 
+impl Failure {
+    pub fn at(path: &std::path::Path, span: Span, message: String, line: Option<usize>) -> Self {
+        let path = path.display().to_string();
+        let text = match line {
+            Some(line) => format!("{path}:{line}: {message}"),
+            None => format!("{path}: {message}"),
+        };
+        Self::Source {
+            text,
+            diagnostics: vec![SourceDiagnostic {
+                primary: SourceLabel {
+                    path,
+                    span,
+                    message: readable(&message),
+                },
+                related: vec![],
+            }],
+        }
+    }
+}
+
 impl From<String> for Failure {
     fn from(text: String) -> Self {
         Self::Other(text)

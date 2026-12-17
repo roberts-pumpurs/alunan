@@ -7,7 +7,7 @@ pub use contracts::check_exports;
 use crate::{
     adr_0068_packages::{Graph, Root, Source},
     adr_0070_core_by_default as prelude, adr_0092_binding_generation as rust,
-    diagnostic::{Failure, SourceDiagnostic, SourceLabel},
+    diagnostic::Failure,
     syntax::{lexer, names::Space},
 };
 use std::{
@@ -63,13 +63,9 @@ impl Module {
     fn at(&self, i: usize) -> &str {
         self.tokens.get(i).map_or("", |&(a, b)| &self.text[a..b])
     }
-    fn site(&self, i: usize, msg: &str) -> String {
+    fn line(&self, i: usize) -> usize {
         let pos = self.tokens.get(i).map_or(self.text.len(), |t| t.0);
-        format!(
-            "{}:{}: {msg}",
-            self.path.display(),
-            self.text[..pos].matches('\n').count() + 1
-        )
+        self.text[..pos].matches('\n').count() + 1
     }
     fn fail(&self, i: usize, msg: impl Into<String>) -> Failure {
         self.fail_at(i, i, msg.into())
@@ -80,17 +76,7 @@ impl Module {
             .get(token)
             .copied()
             .unwrap_or((self.text.len(), self.text.len()));
-        Failure::Source {
-            text: self.site(line_site, &message),
-            diagnostics: vec![SourceDiagnostic {
-                primary: SourceLabel {
-                    path: self.path.display().to_string(),
-                    span: start..end,
-                    message: readable(&message),
-                },
-                related: vec![],
-            }],
-        }
+        Failure::at(&self.path, start..end, message, Some(self.line(line_site)))
     }
     fn close(&self, i: usize, left: &str, right: &str) -> Result<usize> {
         let mut depth = 0;
@@ -550,7 +536,7 @@ impl Tree {
                             dependency,
                             native: None,
                             path: import.path,
-                            site: m.site(site, "Rust import"),
+                            site: format!("{}:{}: Rust import", m.path.display(), m.line(site)),
                         });
                         m.declare(
                             import.site,
