@@ -1,0 +1,7 @@
+[package]
+name = "caller"
+version = "0.1.0"
+
+[dependencies]
+issue_api = { path = "../../../issue-api" }
+issue_service = { path = "../.." }

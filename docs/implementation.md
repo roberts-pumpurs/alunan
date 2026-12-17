@@ -186,6 +186,8 @@ needs one observable result across the service, database and live clients.
 - [ ] Verify missing and stale versions through HTTP and check the event count.
 - [x] [Save an edit and its notification](adr/0710-issue-storage.md) in one SQLite transaction. Reopen
       after interruption and verify that both changes survived or neither did.
+- [x] [Check the caller's role](adr/0731-issue-service.md) before launching
+      storage. Compare the reply with the committed event after racing edits.
 - [ ] Authenticate callers and enforce permissions on reads, writes and live
       subscriptions. A denied edit must leave both the issue and event log unchanged.
 - [ ] Have a second client observe a committed edit exactly once during a

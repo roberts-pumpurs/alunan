@@ -1,0 +1,67 @@
+use issue_api::{RequestError, Route, decode, editJson, issueJson};
+use issue_storage::{StoreError, create, edit, fetch};
+use std::process::{Spawn, ChildWait, SignalSend};
+
+pub enum Access { Denied, ReadOnly, Editor }
+pub enum Response { Created(usize), Fetched(usize), Edited(usize) }
+pub enum ServiceError { Denied, Forbidden, BadRequest, Missing, Stale, Full, Unavailable, Uncertain }
+
+pub fn handleRequest(access: Access, method: Bytes, path: Bytes, ifMatch: Bytes, issueOpen: Bytes,
+    title: Bytes, dest: &mut [u8])
+    -> Result<Response, ServiceError> needs Spawn, ChildWait, SignalSend, Stall {
+    if access == Access.Denied { return Err(ServiceError.Denied); }
+    handleDecoded(access, decode(method, path, ifMatch, issueOpen, title), title, &mut dest)
+}
+
+pub fn handleDecoded(access: Access, decoded: Result<Route, RequestError>, title: Bytes, dest: &mut [u8])
+    -> Result<Response, ServiceError> needs Spawn, ChildWait, SignalSend, Stall {
+    if access == Access.Denied { return Err(ServiceError.Denied); }
+    let Ok(route) = move decoded else { return Err(ServiceError.BadRequest); };
+    let write = match &route {
+        Route.Create(_) => true,
+        Route.Fetch(_) => false,
+        Route.Edit(_) => true,
+    };
+    if write && access != Access.Editor { return Err(ServiceError.Forbidden); }
+    if dest.len() < 6254 { return Err(ServiceError.Full); }
+
+    let mut saved = [0u8; 1024];
+    let result = match &route {
+        Route.Create(open) => create(open, title, &mut saved),
+        Route.Fetch(id) => fetch(id, &mut saved),
+        Route.Edit(change) => edit(change.id, change.expected, change.open, title, &mut saved),
+    };
+    let lostReply = if write { ServiceError.Uncertain } else { ServiceError.Unavailable };
+    let issue = match move result {
+        Ok(issue) => move issue,
+        Err(StoreError.Missing) => { return Err(ServiceError.Missing); },
+        Err(StoreError.Stale) => { return Err(ServiceError.Stale); },
+        Err(StoreError.Denied) => { return Err(ServiceError.Unavailable); },
+        Err(StoreError.Invalid) => { return Err(ServiceError.Unavailable); },
+        Err(StoreError.Storage) => { return Err(lostReply); },
+        Err(StoreError.Tool) => { return Err(lostReply); },
+        Err(StoreError.Truncated) => { return Err(lostReply); },
+        Err(StoreError.Protocol) => { return Err(lostReply); },
+        Err(StoreError.Full) => { return Err(lostReply); },
+    };
+    let size = issue.titleLen;
+    if size > saved.len() { return Err(lostReply); }
+    let savedTitle = &saved[0..size];
+    match move route {
+        Route.Create(_) => {
+            let Ok(n) = issueJson(issue.id, issue.version, savedTitle, issue.open, &mut dest)
+            else { return Err(lostReply); };
+            Ok(Response.Created(n))
+        },
+        Route.Fetch(_) => {
+            let Ok(n) = issueJson(issue.id, issue.version, savedTitle, issue.open, &mut dest)
+            else { return Err(lostReply); };
+            Ok(Response.Fetched(n))
+        },
+        Route.Edit(_) => {
+            let Ok(n) = editJson(issue.id, issue.version, savedTitle, issue.open, issue.eventId, &mut dest)
+            else { return Err(lostReply); };
+            Ok(Response.Edited(n))
+        },
+    }
+}

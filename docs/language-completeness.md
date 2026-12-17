@@ -236,6 +236,7 @@ subset leaves the rest of a proposal open.
 | 0710 | [SQLite issue storage](adr/0710-issue-storage.md) saves a versioned edit and its event in one transaction. | The granted Python child has OS access. A lost reply can follow a successful commit. |
 | 0720 | [Issue routes](adr/0720-issue-routes.md) require an expected version on edits and render the committed version and event ID. | The HTTP caller must handle duplicate fields, authentication and storage errors. |
 | 0730 | The [issue HTTP fixture](adr/0730-issue-http.md) frames one request and rejects duplicate fields. | Fixture replies only. A connection callback cannot launch the SQLite adapter. |
+| 0731 | The [issue handler](adr/0731-issue-service.md) checks access before storage. Committed edits return the event bytes. | The caller supplies the role. Lost write replies need reconciliation. Live delivery remains separate. |
 | 0800 | [Build phase measurements](adr/0800-application-build-phases.md) separate checking, emission and the native driver for four applications. | Two samples per state on a busy arm64 Mac. Clang and linker CPU time overlap the driver wall time. |
 
 ### What changed after writing the WebSocket pair

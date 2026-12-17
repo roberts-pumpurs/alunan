@@ -237,6 +237,11 @@ commits the edit and event together. Two writers that present the same
 version cannot both succeed. An interrupted reply can leave an edit
 committed, so read back the issue before retrying.
 
+The [service handler](adr/0731-issue-service.md) takes a role from its
+caller. Denied requests and read-only edits leave the adapter idle.
+The handler returns the winning edit's event bytes. Authentication,
+the HTTP connection to storage and live delivery remain open.
+
 [`alunan check --json`](adr/0700-check-diagnostics.md) reports byte ranges
 in saved files. In the search package, replacing `args.index` with
 `badToken` marks exactly those eight bytes. Repairing the file clears
