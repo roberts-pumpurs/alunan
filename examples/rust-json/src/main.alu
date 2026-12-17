@@ -1,0 +1,24 @@
+use core::rust::RustError;
+use foreign rust::logs::errors;
+
+fn main() -> Int needs Foreign<rust::logs>, Abort, Stall {
+    let log = b"[\n  \"ERROR timeout\", \"INFO no ERROR here\", \"\\u0045RROR retry\"\n]";
+    match errors(log) {
+        Ok(n) => { if n != 2u32 { return 1; } },
+        Err(_) => { return 2; },
+    };
+    match errors(b"[]") {
+        Ok(n) => { if n != 0u32 { return 3; } },
+        Err(_) => { return 4; },
+    };
+    match errors(b"[\"ERROR timeout\", null]") {
+        Ok(_) => { return 5; },
+        Err(RustError.Code(offset)) => {
+            if offset != 18u32 { return 6; }
+        },
+    };
+    match errors(b"[] []") {
+        Ok(_) => 7,
+        Err(RustError.Code(offset)) => { if offset == 3u32 { 0 } else { 8 } },
+    }
+}
