@@ -1,0 +1,80 @@
+use alloc::*;
+use core::bytes::{find, splitField};
+use search::matches;
+use std::thread::{Threads, partitionOnWorkers, splitOnWorkers};
+
+pub fn matchBatch<A>(
+    lines: Bytes, pattern: Bytes, workers: usize, flags: &mut Buffer<A>, alloc: &mut Allocator<A>
+) -> Result<Bool, OutOfMemory> needs Threads, Stall, Alloc<A>, Free<A> {
+    flags.clear();
+    if Threads.stopping() { return Ok(false); }
+
+    let mut jobs: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move jobs, alloc);
+    let cut = if workers == 1 { lines.len() } else { lineBreak(lines) };
+    appendJob(&mut jobs, pattern, &lines[0..cut], alloc)?;
+    let at = jobs.len();
+    let status = if workers == 1 {
+        partitionOnWorkers(&mut jobs, 1, worker)
+    } else {
+        appendJob(&mut jobs, pattern, &lines[cut..lines.len()], alloc)?;
+        splitOnWorkers(&mut jobs, at, worker)
+    };
+    if status != 0 || Threads.stopping() { return Ok(false); }
+
+    let data = jobs.bytes();
+    if pattern.len() > at || at > data.len() { return Ok(false); }
+    appendGrowing(flags, splitField(&data[pattern.len()..at], b'\n'), alloc)?;
+    if at < data.len() {
+        let right = &data[at..data.len()];
+        if pattern.len() > right.len() { return Ok(false); }
+        appendGrowing(flags, splitField(&right[pattern.len()..right.len()], b'\n'), alloc)?;
+    }
+    Ok(true)
+}
+
+// Find the nearest interior line boundary. A single line stays in the last job.
+fn lineBreak(lines: Bytes) -> { cut: usize | cut <= lines.len() } {
+    let mut left = lines.len() / 2;
+    let mut right = left;
+    while right < lines.len() {
+        if left > 0 {
+            left -= 1;
+            if lines[left] == b'\n' { return left + 1; }
+        }
+        if right + 1 < lines.len() && lines[right] == b'\n' { return right + 1; }
+        right += 1;
+    }
+    0
+}
+
+// The pattern contains no LF. Append the lines last so an oversized line
+// goes straight into its final allocation.
+fn appendJob<A>(jobs: &mut Buffer<A>, pattern: Bytes, lines: Bytes, alloc: &mut Allocator<A>)
+    -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A> {
+    appendGrowing(jobs, pattern, alloc)?;
+    appendGrowing(jobs, b"\n", alloc)?;
+    appendGrowing(jobs, lines, alloc)
+}
+
+// Replace the separator and consumed lines with one flag per line and a final LF.
+fn worker(index: usize, data: &mut [u8]) -> Int needs Threads {
+    let separator = find(&data[0..data.len()], b'\n');
+    if separator == data.len() { return 2; }
+    let mut out = separator;
+    let mut start = separator + 1;
+    let mut i = start;
+    while i < data.len() {
+        if data[i] == b'\n' {
+            if Threads.stopping() { return 2; }
+            let found = matches(&data[start..i], &data[0..separator]);
+            let flag = if found { 1u8 } else { 0u8 };
+            data[out] = flag;
+            out += 1;
+            start = i + 1;
+        }
+        i += 1;
+    }
+    data[out] = b'\n';
+    0
+}
