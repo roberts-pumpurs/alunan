@@ -113,9 +113,9 @@ def check_streaming(binary):
     with exchange(binary, paths=("/a", "/b", "/c")) as (peer, client):
         peer.sendall(fixed(b"first")[:-2])
         read_prefix(client, b"fir")
-        peer.sendall(b"st" + HINTS + CHUNKED[:22])
+        peer.sendall(b"st" + HINTS + OK + b"X-Pad: " + b"x" * 4096)
         read_prefix(client, b"st")
-        peer.sendall(CHUNKED[22:] + b"6\r\nsec")
+        peer.sendall(b"\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nsec")
         read_prefix(client, b"sec")
         peer.sendall(b"ond\r\n0\r\nX-End: yes\r\n")
         read_prefix(client, b"ond")
