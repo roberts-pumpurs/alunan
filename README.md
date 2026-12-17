@@ -69,6 +69,12 @@ The [WebSocket example](docs/adr/0231-default-lints.md#prototype) shows
 how to enable `alunan/discarded_result` and explain one exception.
 `check`, `build` and `run` ignore lint levels and exceptions.
 
+A workspace can also [check discarded results with a project rule](docs/adr/0246-project-lint-rules.md).
+Run `alunan lint inspect` to see the module hashes without executing any
+rule. Read the policy and WebAssembly text before setting
+`ALUNAN_LINT_TRUST` outside the checkout. The rule receives facts about
+each discard, including whether the call wrote to standard error.
+
 ## Package the compiler for arm64 macOS
 
 Contributors can build a local archive with the [recorded tool versions](scripts/macos-toolchain.txt),

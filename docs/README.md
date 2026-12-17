@@ -271,11 +271,11 @@ driver and interrupt APIs to the rules they depend on.
 | [0222. Check which dispatcher branches return a reservation](adr/0222-admission-returns.md) | Accepted for the prototype | Check the paths that return a reservation after setup failure or retirement in optimized code. |
 | [0223. Keep the event byte borrowed through DMA cancellation](adr/0223-scoped-event-dma.md) | Accepted for the prototype | Keep the destination byte on loan until virtual Chip A acknowledges DMA completion or cancellation. |
 | [0224. Iterate by calling a named cursor's next method](adr/0224-iterators.md) | Proposed | Keep the cursor and the call that advances it visible. Prove progress and preserve the cursor on early exit. |
-| [0225. Match integers by value and range](adr/0225-numeric-match.md) | Proposed | Match integer literals and bounded ranges. Reject overlap and report uncovered values for the target width. |
+| [0225. Match integers by value and range](adr/0225-numeric-match.md) | Proposed | The prototype checks literals and bounded ranges for overlap and reports uncovered values for the target width. |
 | [0226. Allow `else if` and inspect a borrowed result with `if let`](adr/0226-conditionals.md) | Proposed | The prototype accepts direct `else if`. Borrowed `if let` with a guard remains a proposal. |
 | [0227. Bind a payload with let-else when failure leaves the block](adr/0227-let-else.md) | Proposed | Bind a successful payload after a failure path that cannot fall through. Account for every owner. |
 | [0228. Shorten same-name fields and allow trailing commas in signatures and calls](adr/0228-syntax-conveniences.md) | Proposed | The prototype accepts same-name fields and trailing commas. A transfer of ownership still requires `move`. |
-| [0229. Run built-in and project lints on checked Alunan source](adr/0229-extensible-lints.md) | Proposed | Built-in rules support workspace levels and exact exceptions. Pinned WebAssembly rules remain a proposal. |
+| [0229. Run built-in and project lints on checked Alunan source](adr/0229-extensible-lints.md) | Proposed | Built-in rules support workspace levels and exact exceptions. Workspaces can add reviewed WebAssembly rules for discards. |
 | [0231. Warn when a copied operand hides a mistake](adr/0231-default-lints.md) | Proposed | The prototype warns about self-comparisons, self-assignments, adjacent literal writes to one byte and redundant discard. |
 | [0232. Grant native entropy to one Rust std crate](adr/0232-rust-native-entropy.md) | Accepted for the prototype | Grant one Rust std crate the imports for seeding a hash map. Check them in isolation before linking host adapters. |
 | [0233. Prove early returns before a loop](adr/0233-entry-guards.md) | Accepted for the prototype | Use each branch fact to check a return or continue to loop induction. |
@@ -286,6 +286,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0238. Exchange a fixed reply over WASI 0.3.3 TCP streams](adr/0238-wasi-loopback-streams.md) | Accepted for the prototype | Check the destination before a WASI 0.3.3 TCP exchange and await both stream results. |
 | [0240. Trace suspension in writeAllWhenReady](adr/0240-write-all-when-ready.md) | Accepted for the prototype | Compare two waits in the extracted library loop with native task switches. Check the suffix after each wake and the count after cancellation. |
 | [0245. Check UTF-8 progress across live WebSocket fragments](adr/0245-split-utf8-dispatch.md) | Accepted for the prototype | Track the validated prefix of a fragmented text message while another peer makes progress. Check close code 1007 for invalid and truncated text. |
+| [0246. Run reviewed project rules on checked discards](adr/0246-project-lint-rules.md) | Proposed | Inspect pinned WebAssembly rules before approving a policy. Each rule sees four bytes per discard and has a fixed execution budget. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

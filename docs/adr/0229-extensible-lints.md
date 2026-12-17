@@ -33,7 +33,9 @@ text, or WAT. Keep rule source, levels and exceptions in the checkout.
 The [prototype](0231-default-lints.md#prototype) runs four warnings by
 default. It accepts version 1 policies with built-in levels, including
 the optional `alunan/discarded_result` rule, and checks exact exceptions.
-Project rules, inspection and WebAssembly execution remain proposals.
+[ADR 0246](0246-project-lint-rules.md) implements inspection and approved
+project rules for discards. Its interpreter charges for initializing
+locals as well as running instructions. Only `lint` runs project rules.
 
 ### What can fail
 

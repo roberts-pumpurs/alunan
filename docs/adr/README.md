@@ -255,6 +255,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0065. Contract narrowing](0065-contract-narrowing.md)
 * [0229. Run built-in and project lints on checked Alunan source](0229-extensible-lints.md)
 * [0231. Warn when a copied operand hides a mistake](0231-default-lints.md)
+* [0246. Run reviewed project rules on checked discards](0246-project-lint-rules.md)
 
 ### [Formal verification](0100_formal_verification/README.md)
 
