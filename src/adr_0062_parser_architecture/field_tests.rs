@@ -111,6 +111,16 @@ fn final_commas_preserve_callback_restrictions_and_arity() {
 }
 
 #[test]
+fn empty_enum_and_match_lists_reach_their_semantic_checks() {
+    reject("enum Empty {}", "enum Empty {}", "at least one variant");
+    reject(
+        "fn f() -> Int { match true {} }",
+        "match true {}",
+        "missing match arm for false",
+    );
+}
+
+#[test]
 fn stray_commas_report_the_token_and_recover() {
     for bad in [
         "fn g() -> Unit { f(,); }",
@@ -118,6 +128,10 @@ fn stray_commas_report_the_token_and_recover() {
         "fn f(x: Bool,,) -> Bool { x }",
         "fn f(cb: fn(Bool,,)) -> Unit {}",
         "fn f() -> Unit { let r = R { x,, }; }",
+        "enum State { Started,, }",
+        "fn f() -> Bool { match true { true => true,, } }",
+        "fn f(x: R only { a,, }) -> Unit {}",
+        "fn f(x: R) -> Unit { let { a,, } = move x; }",
     ] {
         let source = format!("{bad} fn after() -> Unit {{ let n = ; }}");
         let (_, errors) = recover(&source);

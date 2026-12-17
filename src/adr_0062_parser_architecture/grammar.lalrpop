@@ -32,8 +32,8 @@ pub Declaration: Declaration = {
         let (parameters, lifetimes) = params.unwrap_or_default();
         Declaration::Struct {name,parameters,lifetimes,marker,fields,span:l..r}
     },
-    <l:@L> "enum" <name:Name> "{" <variants:(<Variant> ",")*> <last:Variant?> "}" <r:@R> =>
-        Declaration::Enum { name, variants: variants.into_iter().chain(last).collect(), span: l..r },
+    <l:@L> "enum" <name:Name> <variants:BracedList<Variant>> <r:@R> =>
+        Declaration::Enum { name, variants, span: l..r },
     <l:@L> "type" <name:Name> <parameter:("(" <List<AliasParam>> ")")?> "=" <ty:Type> ";" <r:@R> =>
         Declaration::Alias { name, brand:None, parameter, ty, span: l..r },
     <l:@L> "type" <name:Name> "<" <brand:Name> ">" "=" <ty:Type> ";" <r:@R> =>
@@ -175,8 +175,7 @@ ParameterType: TypeName = {
     Type,
     MutableSlice,
 };
-OwnedFields: Vec<(String,crate::data::Span)> = "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" =>
-    fields.into_iter().chain(last).collect();
+OwnedFields: Vec<(String,crate::data::Span)> = BracedList<BoundName>;
 FieldSet: Bound = {
     "only" <fields:OwnedFields> => Bound::Fields(Selection::Only, fields),
     "without" <fields:OwnedFields> => Bound::Fields(Selection::Without, fields),
@@ -250,6 +249,8 @@ Field: FieldInit = <l:@L> <name:Name> <r:@R> <value:(":" <Expr>)?> => {
     FieldInit { name, span:l..r, value }
 };
 ParenList<T>: Vec<T> = "(" <items:TrailingList<T>?> ")" => items.unwrap_or_default();
+BracedList<T>: Vec<T> = "{" <items:(<T> ",")*> <last:T?> "}" =>
+    items.into_iter().chain(last).collect();
 TrailingList<T>: Vec<T> = <first:T> <rest:("," <T>)*> ","? =>
     std::iter::once(first).chain(rest).collect();
 List<T>: Vec<T> = <first:T> <rest:("," <T>)*> =>
@@ -310,7 +311,7 @@ Initializer: Expr = {
 };
 PlainLet: Statement = {
     "let" "{" <fields:(<BoundName> ",")*> ".." <rest:BoundName> ","? "}" "=" <e:Expr> => Statement::Split(fields, Some(rest), e),
-    "let" "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" "=" <e:Expr> => Statement::Split(fields.into_iter().chain(last).collect(), None, e),
+    "let" <fields:OwnedFields> "=" <e:Expr> => Statement::Split(fields, None, e),
     "let" "(" <a:Name> "," <b:Name> ")" "=" <e:Expr> => Statement::Unpack([a,b], e),
     "let" <m:"mut"?> <name:Name> ":" <ty:Type> "=" <rhs:InitialValue> => Statement::Let(name, m.is_some(), Some(ty), rhs),
     "let" <m:"mut"?> <name:Name> "=" <value:Initializer> => Statement::Let(name, m.is_some(), None, value),
@@ -478,8 +479,7 @@ PostfixKind: Kind = {
     },
     "attempt" "->" <result:Type> <body:Block> => Kind::Block {attempt:true,result,body},
     "->" <result:Type> <body:Block> => Kind::Block {attempt:false,result,body},
-    "match" <input:Expr> "{" <arms:(<Arm> ",")*> <last:Arm?> "}" =>
-        Kind::Match(Box::new(input), arms.into_iter().chain(last).collect()),
+    "match" <input:Expr> <arms:BracedList<Arm>> => Kind::Match(Box::new(input), arms),
     "move" <name:Name> => Kind::Move(name),
     "copy" <name:Name> => Kind::Copy(name),
     "&" "mut" <name:Name> => Kind::Borrow(name),
