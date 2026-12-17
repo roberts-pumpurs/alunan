@@ -1,0 +1,122 @@
+use core::bytes::equal;
+
+pub struct Span implements Copy { pub start: usize, pub end: usize }
+pub enum Lookup { End, Invalid(usize) }
+pub enum Problem { Missing, Duplicate, Cycle, InvalidSpan }
+pub enum GraphError { At(usize, Problem) }
+
+fn nameEnd(data: Bytes, start: usize, end: usize)
+    -> Result<{ n: usize | start < n && n <= data.len() }, GraphError> {
+    if start >= end || end > data.len() { return Err(GraphError.At(start, Problem.InvalidSpan)); }
+    Ok(end)
+}
+
+fn required(result: Result<Span, Lookup>) -> Result<Span, GraphError> {
+    match move result {
+        Ok(span) => Ok(move span),
+        Err(Lookup.End) => Err(GraphError.At(0, Problem.InvalidSpan)),
+        Err(Lookup.Invalid(at)) => Err(GraphError.At(at, Problem.InvalidSpan)),
+    }
+}
+
+pub fn edge(data: Bytes, count: usize, task: usize, slot: usize, reference: fn(Bytes, usize, usize) -> Result<Span, Lookup>)
+    -> Result<usize, GraphError> {
+    if task >= count || slot == 0 { return Err(GraphError.At(0, Problem.InvalidSpan)); }
+    let span = match reference(data, task, slot) {
+        Ok(s) => move s,
+        Err(Lookup.End) => { return Ok(count); },
+        Err(Lookup.Invalid(at)) => { return Err(GraphError.At(at, Problem.InvalidSpan)); },
+    };
+    let end = nameEnd(data, span.start, span.end)?;
+    let dependency = &data[span.start..end];
+    let mut i = 0;
+    while i < count {
+        let name = required(reference(data, i, 0))?;
+        let limit = nameEnd(data, name.start, name.end)?;
+        let candidate = &data[name.start..limit];
+        if equal(dependency, candidate) { return Ok(i); }
+        i += 1;
+    }
+    Err(GraphError.At(span.start, Problem.Missing))
+}
+
+fn fill(state: &mut [u8], value: u8) -> Unit {
+    let mut i = 0;
+    while i < state.len() {
+        state[i] = value;
+        i += 1;
+    }
+}
+
+fn checkDependencies(data: Bytes, state: &mut [u8], task: usize, reference: fn(Bytes, usize, usize) -> Result<Span, Lookup>)
+    -> Result<Unit, GraphError> {
+    fill(&mut state, b'?');
+    let name = required(reference(data, task, 0))?;
+    discard nameEnd(data, name.start, name.end)?;
+    let mut slot = 0;
+    while slot < state.len() {
+        slot += 1;
+        let next = edge(data, state.len(), task, slot, reference)?;
+        if next >= state.len() { break; }
+        if state[next] == b'+' {
+            return Err(GraphError.At(required(reference(data, task, slot))?.start, Problem.Duplicate));
+        }
+        if next == task {
+            return Err(GraphError.At(required(reference(data, task, slot))?.start, Problem.Cycle));
+        }
+        state[next] = b'+';
+    }
+    Ok(())
+}
+
+fn finishOneTask(data: Bytes, state: &mut [u8], reference: fn(Bytes, usize, usize) -> Result<Span, Lookup>)
+    -> Result<Unit, GraphError> {
+    let mut task = state.len();
+    let mut i = state.len();
+    while i > 0 {
+        i -= 1;
+        if state[i] != b'D' {
+            state[i] = b'?';
+            task = i;
+        }
+    }
+
+    let mut depth = 0;
+    while depth < state.len() && task < state.len() {
+        state[task] = b'V';
+        let mut slot = 0;
+        while slot < state.len() {
+            slot += 1;
+            let next = edge(data, state.len(), task, slot, reference)?;
+            if next >= state.len() {
+                state[task] = b'D';
+                return Ok(());
+            }
+            if state[next] == b'V' {
+                return Err(GraphError.At(required(reference(data, task, slot))?.start, Problem.Cycle));
+            }
+            if state[next] != b'D' {
+                task = next;
+                break;
+            }
+        }
+        depth += 1;
+    }
+    Ok(())
+}
+
+pub fn validate(data: Bytes, state: &mut [u8], reference: fn(Bytes, usize, usize) -> Result<Span, Lookup>)
+    -> Result<Unit, GraphError> {
+    let mut task = 0;
+    while task < state.len() {
+        checkDependencies(data, &mut state, task, reference)?;
+        task += 1;
+    }
+    let mut remaining = state.len();
+    while remaining > 0 {
+        finishOneTask(data, &mut state, reference)?;
+        remaining -= 1;
+    }
+    fill(&mut state, 0u8);
+    Ok(())
+}

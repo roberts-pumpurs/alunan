@@ -1,0 +1,64 @@
+use crate::graph::{Lookup, Span, GraphError, edge};
+
+pub enum LaunchKind { Start, Wait, Done }
+pub struct Launch implements Copy { pub kind: LaunchKind, pub task: usize }
+pub enum Outcome { Succeeded, Failed }
+
+enum State { Pending, Running, Succeeded, Failed, Cancelled }
+
+impl State {
+    fn marker(self) -> u8 {
+        match self {
+            State.Pending => 0u8,
+            State.Running => 1u8,
+            State.Succeeded => 2u8,
+            State.Failed => 3u8,
+            State.Cancelled => 4u8,
+        }
+    }
+}
+
+fn ready(data: Bytes, state: Bytes, task: usize, reference: fn(Bytes, usize, usize) -> Result<Span, Lookup>)
+    -> Result<Bool, GraphError> {
+    let mut slot = 0;
+    while slot < state.len() {
+        slot += 1;
+        let dep = edge(data, state.len(), task, slot, reference)?;
+        if dep >= state.len() { return Ok(dep == state.len()); }
+        if state[dep] != State.Succeeded.marker() { return Ok(false); }
+    }
+    Ok(false)
+}
+
+pub fn claim(data: Bytes, state: &mut [u8], reference: fn(Bytes, usize, usize) -> Result<Span, Lookup>)
+    -> Result<Launch, GraphError> {
+    let mut idle = LaunchKind.Done;
+    let mut task = 0;
+    while task < state.len() {
+        let marker = state[task];
+        if marker == State.Running.marker() { idle = LaunchKind.Wait; }
+        if marker == State.Pending.marker() && ready(data, &state[0..state.len()], task, reference)? {
+            state[task] = State.Running.marker();
+            return Ok(Launch { kind: LaunchKind.Start, task: task });
+        }
+        task += 1;
+    }
+    Ok(Launch { kind: idle, task: state.len() })
+}
+
+pub fn finish(state: &mut [u8], task: usize, outcome: Outcome) -> Bool {
+    if task >= state.len() || state[task] != State.Running.marker() { return false; }
+    state[task] = match outcome {
+        Outcome.Succeeded => State.Succeeded.marker(),
+        Outcome.Failed => State.Failed.marker(),
+    };
+    true
+}
+
+pub fn cancel(state: &mut [u8]) -> Unit {
+    let mut task = 0;
+    while task < state.len() {
+        if state[task] == State.Pending.marker() { state[task] = State.Cancelled.marker(); }
+        task += 1;
+    }
+}
