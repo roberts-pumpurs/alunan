@@ -231,6 +231,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0037. Incremental compilation](0037-incremental-compilation.md)
 * [0038. Cache lifetime](0038-cache-lifetime.md)
 * [0039. Native backend](0039-native-backend.md)
+* [0254. Test staged MLIR lowering on checked byte loops](0254-mlir-backend.md)
 * [0059. Compiler data](0059-compiler-data.md)
 * [0060. Loan analysis](0060-loan-analysis.md)
 * [0061. Constraint checking](0061-constraint-checking.md)

@@ -147,6 +147,7 @@ subset leaves the rest of a proposal open.
 | 0250 | [Check two suspended writers at different offsets](adr/0250-two-suspended-writers.md) compares two Lean traces with native retries of `cdef` and `def`. Shutdown preserves counts of two and three bytes. | Lean checks each writer within 64 steps before and 64 after parking. Python checks the native wake order. The probe controls readiness. |
 | 0251 | [Grant native entropy to one locked Rust dependency graph](adr/0251-rust-entropy-graph.md) lets a JSON parser use the default Rust hash set to catch duplicate keys. Changing a feature invalidates the grant even when Cargo.lock stays the same. | The grant covers a single root dependency and its selected libraries. Local source contents need separate review. Native symbol checks cannot restrict foreign execution. |
 | 0253 | [Check split UTF-8 across workers and slot reuse](adr/0253-split-utf8-slot-reuse.md) checks offsets 1 and 2, close code 1007 and both final echoes after a new peer takes the first slot. | The probe limits listener polling to idle workers to force reuse. The proof covers the recorded schedule. |
+| 0254 | [MLIR evaluation](adr/0254-mlir-backend.md) is proposed. A standalone C specialization passed 4,176 byte-range checks and produced vector XOR on arm64 macOS. | The compiler still emits C. Lean export needs support for the key refinement and byte XOR. No application speedup has been measured. |
 
 ### What changed after writing the WebSocket pair
 

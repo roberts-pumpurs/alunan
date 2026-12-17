@@ -291,6 +291,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0250. Check two suspended writers at different offsets](adr/0250-two-suspended-writers.md) | Accepted for the prototype | Check that two parked tasks retry the right suffix in either wake order and keep their separate counts on shutdown. |
 | [0251. Grant native entropy to one locked Rust dependency graph](adr/0251-rust-entropy-graph.md) | Accepted on native targets | Pin randomness access to the selected Rust libraries, features and dependency edges. A changed graph needs a fresh review. |
 | [0253. Check split UTF-8 across workers and slot reuse](adr/0253-split-utf8-slot-reuse.md) | Accepted for the prototype | Keep independent validator offsets on two workers. Start the replacement connection at zero even when it takes the retired slot. |
+| [0254. Test staged MLIR lowering on checked byte loops](adr/0254-mlir-backend.md) | Proposed | Compare specialized C, direct LLVM and MLIR on the WebSocket mask and a byte copy. Keep the existing backend throughout the experiment. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
@@ -414,6 +415,11 @@ How much does the backend matter for the byte loop? The
 [native backend experiment](research/native-backends.md) compares C,
 LLVM IR and Rust with two code generators. It measures compilation,
 linking, scan speed and code size separately.
+
+Could the WebSocket client apply a four-byte mask to 16 bytes at once?
+The [Mojo and MLIR study](research/mojo-mlir.md) shows what Clang
+already does with a specialized C loop. The [experiment](roadmap.md#evaluate-mlir-on-the-websocket-masking-loop)
+would compare that loop with direct LLVM and staged MLIR in both peers.
 
 Does a grep user need Clang? The [distribution experiment](research/compiler-distribution.md)
 tests which tools are needed to build and run a program on macOS.

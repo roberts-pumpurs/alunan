@@ -2,6 +2,11 @@
 
 Status: Accepted
 
+[Proposed ADR 0254](0254-mlir-backend.md) compares a four-byte mask
+specialization in C with direct LLVM and staged MLIR. The
+[experiment](../roadmap.md#evaluate-mlir-on-the-websocket-masking-loop)
+keeps C as the native reference.
+
 ## Context
 
 Can a failed write bypass the release of grep's pending buffer?

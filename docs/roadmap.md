@@ -198,8 +198,11 @@ rules for discards. These designs still await review.
 
 ## Evaluate MLIR on the WebSocket masking loop
 
-**Proposed goal.** Decide whether staged lowering through MLIR improves
-real programs enough to justify maintaining a second path. Keep the
+**Proposed goal.** [ADR 0254](adr/0254-mlir-backend.md) asks whether
+staged lowering through MLIR saves enough CPU time in the actual client
+and server to justify maintaining a second path. The
+[Mojo study](research/mojo-mlir.md) traces KGEN through LLVM and shows
+how a standalone C specialization already produces vector XOR. Keep the
 [checked graph](adr/0036-compiler-architecture.md), the
 interpreter and the [working C backend](adr/0039-native-backend.md).
 The [matcher experiment](research/native-backends.md#measurements)
@@ -211,6 +214,8 @@ compared handwritten LLVM IR with C. It did not measure MLIR.
    Compare optimized C today, C specialized for a four-byte mask,
    direct LLVM IR and staged MLIR. Keep a generic fallback for other
    nonempty keys. Use the same target, optimization level and inputs.
+   Profile both peers first. Stop if eliminating copy and mask work
+   entirely could save less than 10% of CPU time per frame.
 2. **Check semantics first.** Compare every output byte with the
    interpreter and both C variants, including the [codec vector](../tests/library/codecs.alu).
    Test empty input, misaligned starts, SIMD blocks and every scalar tail,
@@ -218,19 +223,26 @@ compared handwritten LLVM IR with C. It did not measure MLIR.
    messages across chunks. A full client chunk contains 4,096 complete
    mask cycles. Simulate a split after five bytes within a frame.
    The next byte must use the second key byte. A new frame starts over.
-   Prove the index and mask phase at vector and scalar loop exits.
-   Mutate the phase, final store and tail bound. Require the proof or
-   differential test to detect each change. Keep host calls, cleanup
-   order and source spans observable.
+   Extend Lean export to the nonempty key refinement and byte XOR.
+   Relate the checked loop to the actual lowering plan. Prove the
+   index and mask phase at vector and scalar loop exits at both word
+   widths. Mutate the phase, a shuffle lane, final store and tail bound.
+   Require the proof or differential test to detect each change. Keep
+   host calls, cleanup order and source spans observable.
 3. **Measure build and runtime costs.** Separate checking, lowering, optimization,
    object generation and linking for clean, unchanged and single-edit
-   builds. Measure the mask loop and the real client and server under
-   concurrent load. Record throughput, latency, code size and peak
-   build memory. Compare with the faster correct C baseline.
+   builds. Measure the mask loop and the real client and server against
+   [independent peers](../examples/websocket/verify.py) under concurrent
+   load. Record throughput, latency, code size and peak build memory.
+   Compare with the fastest correct C variant. Check whether `copyBytes`
+   can use the same conversions while preserving the untouched suffix.
 4. **Decide.** Drop the experiment if a simpler C change captures the
    same gains, if improved loop throughput disappears in the full
-   workload, or if any required check weakens. Require a reproducible
-   win over optimized alternatives on both native architectures before
-   proposing wider use. Record the build and maintenance cost, target
-   gaps and remaining trust in a separate decision. Keep C available
-   on every supported target throughout the experiment.
+   workload, if direct LLVM ties with less maintenance, or if any
+   required check weakens. The [proposed budgets](adr/0254-mlir-backend.md#measurements-and-decision)
+   require at least 10% less median CPU time per frame and at most 10%
+   extra median time from edit to executable on both arm64 and x86-64.
+   Require a gain above measurement noise and reuse on both loops.
+   Record costs, target gaps and remaining trust in a new decision
+   before adopting any backend change. Keep C available on every
+   supported target throughout the experiment.

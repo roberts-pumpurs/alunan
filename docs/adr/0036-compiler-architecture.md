@@ -2,6 +2,10 @@
 
 Status: Accepted
 
+[Proposed ADR 0254](0254-mlir-backend.md) would test a second lowering
+after checking. The interpreter and Lean exporter would still read the
+same Rust graph.
+
 ## Context
 
 Can a failed write skip the release of `pending`? Run this search
