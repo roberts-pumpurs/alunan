@@ -4825,6 +4825,11 @@ fn worker_cuts_read_an_unaligned_sequence_after_a_three_byte_payload() {
 }
 
 #[test]
+fn typed_sequence_shifts_unaligned_records_and_updates_a_full_block() {
+    compare_sanitized_program("ordered-slots", "");
+}
+
+#[test]
 fn typed_sequence_releases_each_block_on_success_and_failed_growth() {
     let source = "tests/programs/typed-sequence.alu";
     let dir = tempfile::tempdir().unwrap();

@@ -23,6 +23,7 @@ drivers, components and virtual firmware.
       Compare interpreted and compiled calls with different field types.
 - [x] Grow a [sequence of match records](adr/0380-typed-sequences.md). Keep prior elements on failure,
       reject stale views and release once on early return.
+- [x] [Replace a record in place](adr/0381-sequence-assignment.md) after proving the index is initialized.
 - [x] [Search explicit files and stdin](adr/0330-literal-search.md).
       Follow the [build and verification commands](../examples/search/README.md).
       Match across reads, finish a partial line and return 2 for a failed

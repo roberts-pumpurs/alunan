@@ -1,0 +1,74 @@
+use alloc::*;
+
+struct Entry implements Copy { key: u32, offset: u32 }
+
+fn put<A>(entries: &mut Sequence<Entry, A>, key: u32, offset: u32, a: &mut Allocator<A>)
+    -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A> {
+    let prior = entries.items();
+    let mut at = 0;
+    while at < prior.len() {
+        let current = prior[at];
+        if current.key == key {
+            entries[at] = Entry { key, offset };
+            return Ok(());
+        }
+        if current.key > key { break; }
+        at += 1;
+    }
+    let mut i = prior.len();
+    let entry = Entry { key, offset };
+    appendGrowing(entries, copy entry, a)?;
+    if at < i && i < entries.len() {
+        while i > at {
+            let items = entries.items();
+            let previous = items[i - 1];
+            entries[i] = copy previous;
+            i -= 1;
+        }
+        entries[i] = copy entry;
+    }
+    Ok(())
+}
+
+fn ordered(items: &[Entry], second: u32) -> Bool {
+    if items.len() != 4 { return false; }
+    let a = items[0];
+    let b = items[1];
+    let c = items[2];
+    let d = items[3];
+    a.key == 1u32 && a.offset == 10u32 && b.key == 2u32 && b.offset == second
+        && c.key == 4u32 && c.offset == 40u32 && d.key == 5u32 && d.offset == 50u32
+}
+
+fn exercise<A>(a: &mut Allocator<A>) -> Result<Bool, OutOfMemory> needs Alloc<A>, Free<A> {
+    let mut marker: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move marker, a);
+    appendGrowing(&mut marker, b"x", a)?;
+    let mut entries: Sequence<Entry, A> = Sequence.empty();
+    defer Sequence.free(move entries, a);
+    put(&mut entries, 2u32, 20u32, a)?;
+    put(&mut entries, 5u32, 50u32, a)?;
+    put(&mut entries, 4u32, 40u32, a)?;
+    put(&mut entries, 1u32, 10u32, a)?;
+    match put(&mut entries, 3u32, 30u32, a) {
+        Ok(_) => -> Unit { return Ok(false); },
+        Err(_) => (),
+    };
+    if !ordered(entries.items(), 20u32) { return Ok(false); }
+    put(&mut entries, 2u32, 99u32, a)?;
+    let bytes = marker.bytes();
+    Ok(ordered(entries.items(), 99u32) && bytes.len() == 1 && bytes[0] == 120u8)
+}
+
+fn main() -> Int needs Alloc, Free, Reset {
+    let mut pool = Arena.fixed(57);
+    let status: Int = with allocator(pool) as a<A> {
+        match exercise(a) {
+            Ok(true) => 0,
+            Ok(false) => 1,
+            Err(_) => 2,
+        }
+    };
+    pool.reset();
+    status
+}

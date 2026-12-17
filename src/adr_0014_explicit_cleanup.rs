@@ -237,6 +237,7 @@ pub fn check(
                 | Op::FileAppendSome(buffer, _)
                 | Op::SyncFile(buffer, _)
                 | Op::CheckLive(buffer)
+                | Op::Store(buffer, ..)
                 | Op::Append {
                     buffer: crate::data::Place { local: buffer, .. },
                     ..

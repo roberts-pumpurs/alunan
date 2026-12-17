@@ -169,7 +169,10 @@ transactions. Both engines replayed the same operations as the Python
 reference at all 81 byte cuts of a three-transaction history.
 This comparison runs in memory. On a managed file,
 [`readAt`](adr/0610-positioned-file-reads.md) lets a lookup read a value
-without changing where a sequential scan resumes.
+without changing where a sequential scan resumes. An ordered index can
+[replace an offset](adr/0381-sequence-assignment.md) in a full sequence
+without allocating. Insertion checks that growth succeeded before
+shifting any entries.
 The [store checklist](implementation.md#durable-store) tracks indexing
 and recovery after interrupted writes and compaction.
 

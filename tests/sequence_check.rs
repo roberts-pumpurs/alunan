@@ -176,3 +176,137 @@ fn main() -> Int { 0 }
         Some("use Sequence.free"),
     );
 }
+
+const REPLACE: &str = r#"
+use alloc::*;
+struct Hit<T> implements Copy { line: usize, value: T }
+fn replace<A>(hits: &mut Sequence<Hit<usize>, A>, i: usize, hit: Hit<usize>) -> Unit {
+    if i < hits.len() {
+        hits[i] = copy hit;
+        hits[i] = Hit { line: i, value: hit.value };
+    }
+}
+fn main() -> Int { 0 }
+"#;
+
+#[test]
+fn replacement_requires_a_matching_record_and_an_initialized_index() {
+    check(REPLACE, None);
+    check(
+        &REPLACE.replace("i < hits.len()", "i <= hits.len()"),
+        Some("cannot prove the record index"),
+    );
+    check(
+        &REPLACE
+            .replace("i: usize", "other: &mut Sequence<Hit<usize>, A>, i: usize")
+            .replace("i < hits.len()", "i < other.len()"),
+        Some("cannot prove the record index"),
+    );
+    check(
+        &REPLACE.replace("hits[i] = copy hit", "hits[true] = copy hit"),
+        Some("expected usize"),
+    );
+    check(
+        &REPLACE.replace("hit: Hit<usize>", "hit: Hit<Bool>"),
+        Some("expected Hit<usize>"),
+    );
+    check(
+        &REPLACE.replace("copy hit", "hit"),
+        Some("copy to duplicate"),
+    );
+}
+
+#[test]
+fn replacement_ends_the_shared_items_loan() {
+    let source = SOURCE.replace(
+        "appendGrowing(&mut hits, copy hit, a)?;",
+        "hits[0] = copy hit;",
+    );
+    check(&source, None);
+    check(
+        &source.replace("return Ok(hit.value);", "return Ok(items.len());"),
+        Some("invalidate borrowed items"),
+    );
+    check(
+        &source.replace("hits[0] =", "items[0] ="),
+        Some("expected a mutable byte array or Sequence"),
+    );
+    check(
+        &source.replace("hits[0] =", "hits.items()[0] ="),
+        Some("expected a local byte array or Sequence"),
+    );
+}
+
+#[test]
+fn replacement_needs_exclusive_access_through_both_operands() {
+    let source = REPLACE.replace(
+        "fn replace",
+        "fn size<A>(s: &mut Sequence<Hit<usize>, A>) -> usize { s.len() }
+fn replace",
+    );
+    for store in [
+        "hits[size(hits)] = copy hit",
+        "hits[i] = Hit { line: size(hits), value: 1 }",
+    ] {
+        check(
+            &source.replace("hits[i] = copy hit", store),
+            Some("already borrowed"),
+        );
+    }
+}
+
+#[test]
+fn replacement_requires_a_mutable_owner_and_current_length() {
+    let source = SOURCE.replace(
+        "let items = hits.items();",
+        "if hits.len() > 0 { hits[0] = Hit { line: 1, value: 3 }; }
+    let items = hits.items();",
+    );
+    check(&source, None);
+    check(
+        &source
+            .replace("add(&mut hits, a)?;", "")
+            .replace("let mut hits", "let hits"),
+        Some("expected a mutable Sequence"),
+    );
+    check(
+        &source.replace("hits[0] =", "add(&mut hits, a)?; hits[0] ="),
+        Some("cannot prove the record index"),
+    );
+}
+
+#[test]
+fn growth_cannot_make_an_out_of_bounds_write_look_unreachable() {
+    let source = SOURCE.replace(
+        "appendGrowing(&mut hits, copy hit, a)?;",
+        "let end = items.len(); hits[end] = copy hit;",
+    );
+    check(&source, Some("cannot prove the record index"));
+    check(
+        &source.replace(
+            "add(&mut hits, a)?;",
+            "appendGrowing(&mut hits, Hit { line: 1, value: 2 }, a)?;",
+        ),
+        Some("cannot prove the record index"),
+    );
+}
+
+#[test]
+fn a_length_check_follows_a_move_but_cannot_authorize_a_released_owner() {
+    let source = r#"
+use alloc::*;
+struct Hit implements Copy { line: usize }
+fn edit<A>(hits: Sequence<Hit, A>, a: &mut Allocator<A>, i: usize) -> Unit needs Free<A> {
+    let n = hits.len();
+    let mut moved = move hits;
+    defer Sequence.free(move moved, a);
+    if i < n { moved[i] = Hit { line: 2 }; }
+}
+fn main() -> Int { 0 }
+"#;
+    check(source, None);
+    check(
+        &source.replace("defer Sequence.free", "Sequence.free"),
+        Some("use of a released buffer"),
+    );
+}

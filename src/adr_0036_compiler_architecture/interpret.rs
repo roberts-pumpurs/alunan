@@ -336,6 +336,13 @@ impl<'v> Value<'v> {
         std::mem::replace(self, Self::Scalar(0))
     }
 
+    fn take_record(&mut self) -> RecordValue<'v> {
+        let Self::Record(fields) = self.take_owned() else {
+            unreachable!("checked sequence element")
+        };
+        RecordValue(fields)
+    }
+
     fn plain(result: Result<usize, Failure>) -> Self {
         Self::Result(result.map_err(Fault::Plain))
     }
@@ -1130,14 +1137,10 @@ impl Program {
                         let mut dest = std::mem::take(storage_at(stack, slot, buffer.field));
                         let result = match &mut dest {
                             Block::Records(seq) => {
-                                let Value::Record(fields) = stack[scope.slot(*bytes)].take_owned()
-                                else {
-                                    unreachable!("checked record append")
-                                };
+                                let item = stack[scope.slot(*bytes)].take_record();
                                 let id = allocator.expect("record growth requires an allocator");
-                                stack[scope.slot(id)].with_allocator(stack, allocators, |a| {
-                                    seq.append(RecordValue(fields), a)
-                                })
+                                stack[scope.slot(id)]
+                                    .with_allocator(stack, allocators, |a| seq.append(item, a))
                             }
                             Block::Bytes(buf) => {
                                 let source = stack[scope.slot(*bytes)].bytes(stack);
@@ -1244,6 +1247,18 @@ impl Program {
                             }
                             crate::moves::ArrayInit::Copy(src) => get(*src).bytes(stack).into(),
                         })
+                    }
+                    Op::Store(owner, index, value)
+                        if matches!(body.locals[*value].0, Ty::Record(_)) =>
+                    {
+                        let i = get(*index).scalar();
+                        let item = stack[scope.slot(*value)].take_record();
+                        let Block::Records(seq) = storage_at(stack, scope.slot(*owner), None)
+                        else {
+                            unreachable!("checked sequence")
+                        };
+                        seq.replace(i, item);
+                        Value::Scalar(0)
                     }
                     Op::Store(array, index, value) => {
                         let i = get(*index).scalar();

@@ -1,10 +1,11 @@
-use crate::data::{Binary, ByteIndex, Conversion, Op, Ty};
+use crate::data::{Binary, Body, ByteIndex, Conversion, Instruction, Op, Ty};
 
 pub const DECREASE: &str =
     "cannot prove recursive calls decrease the unsigned counters in declaration order";
 
-pub fn requirement(op: &Op, dest: Ty) -> Option<&'static str> {
-    match op {
+pub fn requirement(body: &Body, inst: &Instruction) -> Option<&'static str> {
+    let dest = body.locals[inst.dest].0;
+    match &inst.op {
         Op::Convert(Conversion::ToInt, _) => Some("cannot prove the `toInt` argument fits Int"),
         Op::Bits(crate::data::Bits::Left | crate::data::Bits::Right, ..) => {
             Some("cannot prove the shift count is less than the operand width")
@@ -19,6 +20,9 @@ pub fn requirement(op: &Op, dest: Ty) -> Option<&'static str> {
         }
         Op::Index(..) if matches!(dest, Ty::Record(_)) => {
             Some("cannot prove the record index is below the slice length")
+        }
+        Op::Store(owner, ..) if body.sequence_owner(*owner).is_some() => {
+            Some("cannot prove the record index is below the initialized Sequence length")
         }
         Op::Index(..) | Op::ByteRef(..) | Op::Store(..) => {
             Some("cannot prove the byte index is below the slice length")
