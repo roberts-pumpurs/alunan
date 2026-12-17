@@ -106,6 +106,8 @@ def package(binary):
         shutil.copy(binary, root / "bin/alunan")
         examples = sp.check_output(["git", "-c", "tar.umask=0022", "archive", "HEAD", "examples"])
         with tarfile.open(fileobj=io.BytesIO(examples)) as sources:
+            if hasattr(tarfile, "data_filter"):
+                sources.extraction_filter = tarfile.data_filter
             sources.extractall(root, members=(entry for entry in sources if entry.isfile()))
         shutil.copy("scripts/macos-toolchain.txt", root)
         shutil.copyfile("scripts/installed.md", root / "README.md")

@@ -247,8 +247,10 @@ for the packaged compiler.
   system grep for 14 inputs and check six argument cases in each engine.
   Run `cargo test --locked --test distribution` for missing tools and
   an executable copied away from the compiler. Both tests use the same
-  Mac. The local archive measured 10,624,044 bytes with a 26,655,728-byte
-  compiler on the [pinned toolchain](../scripts/macos-toolchain.txt).
+  Mac. Run `python3 -B tests/package-macos.py` to exclude build outputs,
+  local edits and symlinks. At `6a6e777` the [pinned toolchain](../scripts/macos-toolchain.txt)
+  produced a 14,231,284-byte archive with a 36,453,760-byte compiler.
+  All 122 example files matched the committed sources.
 - [ ] Repeat on a second arm64 Mac with no developer tools installed.
 - [x] Preserve two [nested scalar results](../tests/programs/nested-result.alu).
   Run `cargo test --locked nested_result` for two errors of the same
