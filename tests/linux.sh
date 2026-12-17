@@ -25,8 +25,9 @@ for cpu in aarch64 x86_64; do
     compile -include "$PWD/tests/library/child-wait.c" "$dir/child.c" -o "$dir/observed"
     compile tests/library/child-probe.c -o "$dir/probe"
     "$alu" build --target "$target" tests/library/tool.alu -o "$dir/tool"
+    "$alu" build --target "$target" tests/library/tool-pair.alu -o "$dir/tool-pair"
     compile tests/library/tool-probe.c -o "$dir/tool-probe"
-    "$alu" dump-c --target "$target" tests/library/tool.alu > "$dir/tool.c"
+    "$alu" dump-c --target "$target" tests/library/tool-pair.alu > "$dir/tool.c"
     compile -I "$dir" tests/library/tool-provider.c -o "$dir/tool-provider"
     "$alu" build --target "$target" tests/library/list.alu -o "$dir/list"
     "$alu" dump-c --target "$target" tests/library/list.alu > "$dir/list.c"
@@ -90,6 +91,10 @@ for cpu in aarch64 x86_64; do
             ./tool-provider ./tool-probe
             ALUNAN_TOOLS=1 ALUNAN_TOOL_probe=/checks/tool-probe \
                 ALUNAN_ARGV_probe=all ALUNAN_ENV_probe=all ./tool
+            ALUNAN_TOOLS=1 ALUNAN_PARALLEL_TOOLS=1 \
+                ALUNAN_TOOL_large=/checks/tool-probe ALUNAN_ARGV_large=all \
+                ALUNAN_TOOL_probe=/checks/tool-probe ALUNAN_ARGV_probe=all \
+                ALUNAN_ENV_probe=all ./tool-pair
             ./signed
             ./i2c
             ./spi

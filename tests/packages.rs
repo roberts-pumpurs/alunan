@@ -5056,13 +5056,16 @@ fn supervised_child_entries_reject_nul_and_short_storage_before_writing() {
 fn supervised_child_captures_granted_tools() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    write(dir, "tool.alu", include_str!("library/tool.alu"));
+    let single = include_str!("library/tool.alu").replace("runTool,", "runTool, runToolPair,");
+    write(dir, "tool.alu", &single);
     let report = String::from_utf8(ok(dir, &["explain", "--host", "tool.alu"]).stdout).unwrap();
     for grant in ["ALUNAN_TOOL_", "ALUNAN_ARGV_", "ALUNAN_ENV_"] {
         assert!(report.contains(grant), "{report}");
     }
     assert!(!report.contains("ALUNAN_SPAWN"), "{report}");
-    fs::write(dir.join("tool.c"), ok(dir, &["dump-c", "tool.alu"]).stdout).unwrap();
+    assert!(!report.contains("ALUNAN_PARALLEL_TOOLS"), "{report}");
+    write(dir, "pair.alu", include_str!("library/tool-pair.alu"));
+    fs::write(dir.join("tool.c"), ok(dir, &["dump-c", "pair.alu"]).stdout).unwrap();
     for bin in ["tool-probe", "tool-provider"] {
         assert!(
             Command::new("cc")

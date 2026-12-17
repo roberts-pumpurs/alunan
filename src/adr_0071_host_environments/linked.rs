@@ -301,7 +301,7 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                 "ChildWait" => names.extend(["waitpid", "poll"]),
                 "SignalSend" => names.extend(["kill"]),
                 "Spawn" => {
-                    if request.method == Some("capture") {
+                    if matches!(request.method, Some("capture" | "capturePair")) {
                         names.extend(["strcmp", "strncmp", "strlen"]);
                         if darwin {
                             names.extend([
