@@ -1,13 +1,13 @@
 # Can a native TLS client verify a peer before the first HTTP write?
 
-Yes, in a standalone test. OpenSSL 3.5.8 and 3.6.5 each passed the
+Yes, in a standalone test. OpenSSL 3.5.8, 3.5.9 and 3.6.5 each passed the
 same eight subtests against Go 1.26.8 on arm64 macOS. Keep HTTPS
 blocked in Alunan. The test links native libraries with process authority
 outside the [build and entropy checks](../adr/0520-rust-tls-client.md).
 
 ## Reproduce the exchange
 
-Run these commands at the repository root with Go, cgo, a C compiler,
+Run these commands at the repository root with Go 1.21 or later, cgo, a C compiler,
 pkg-config and OpenSSL 3 development files. The [script] builds a test
 executable with a private cache and prints its dynamic dependencies.
 It needs no Go modules or network access.
@@ -18,13 +18,14 @@ rg -n 'SSL_connect|SSL_write|offered|ReadFull|peer.request' tests/tls-provider
 ```
 
 These were the Nix inputs on the test machine with Apple Clang 21.0.0.
-The second run changes only the OpenSSL package.
+The runs change only the OpenSSL package.
 
 ```sh
 export PATH=/nix/store/fc7bj1azw5i0nc3lg415c7r7i1mg8ykn-go-1.26.8/bin:/nix/store/1allpgnx9xs7wwkwjg1nrwcfzpqpwb1r-pkg-config-0.29.2/bin:$PATH
-export PKG_CONFIG_PATH=/nix/store/34b3165np916braz411gcqzd16rwcayz-openssl-3.6.5-dev/lib/pkgconfig
+export PKG_CONFIG_PATH=/nix/store/dcykpgf1f81mb8cik0njh35pdgipv4s7-openssl-3.5.9-dev/lib/pkgconfig
 sh tests/tls-provider/check.sh
 PKG_CONFIG_PATH=/nix/store/k3x2i3dc9i95qqh43wf2i2byl5fwc80s-openssl-3.5.8-dev/lib/pkgconfig sh tests/tls-provider/check.sh
+PKG_CONFIG_PATH=/nix/store/34b3165np916braz411gcqzd16rwcayz-openssl-3.6.5-dev/lib/pkgconfig sh tests/tls-provider/check.sh
 ```
 
 ## What crossed the connection?
@@ -55,9 +56,9 @@ TLS 1.3 and sent the expected SNI.
 
 The time cases change only the [verification time]. The root stays valid.
 Go received a remote TLS alert on every denial. With OpenSSL 3.6.5's
-[middlebox compatibility] enabled, the wrong-root case sent a plaintext
-alert and Go reported a bad record MAC. Clearing that option let Go
-authenticate the alert.
+[middlebox compatibility] enabled, Go reported a bad record MAC in
+the wrong-root case. After the client cleared that option, Go received
+the unknown CA alert.
 
 The peer compares the entire request with
 `GET / HTTP/1.1\r\nHost: fetch.test\r\n\r\n`. It sends the response
@@ -75,17 +76,8 @@ library allocations. The test uses a fixed clock, fresh keys and no
 session reuse. It covers neither revocation nor a live clock, TCP
 deadlines, cancellation, redirects or grant enforcement.
 
-The 3.6.5 executable links `libssl.3.dylib` and `libcrypto.3.dylib`.
-The matching CLI reports OS-specific [entropy seeding]. The library
-imports `CCRandomGenerateBytes`, `dlopen`, `open` and `time`.
-
-```sh
-/nix/store/kn5jqhs4988bi664mmbv20fzz67gj8rd-openssl-3.6.5-bin/bin/openssl version -a
-nm -u "$(pkg-config --variable=libdir libcrypto)/libcrypto.3.dylib" | grep -E 'CCRandom|dlopen|_open$|_time$'
-```
-
-Imports cannot identify which calls the handshake made. The client
-disables automatic [configuration loading] but still relies on OpenSSL
+The 3.5.9 executable links [the inspected libraries](tls-provider-link.md).
+The client disables automatic [configuration loading] but still relies on OpenSSL
 for random bytes. It never calls Alunan's `Entropy.fill`. A native
 provider needs a review of the libraries, providers and imports on
 each target, plus evidence that denying entropy prevents the handshake.
@@ -106,5 +98,4 @@ This test supplies no Linux or Alunan link evidence.
 [unexpected EOF]: https://docs.openssl.org/3.6/man3/SSL_get_error/
 [BIO pair]: https://docs.openssl.org/3.6/man3/BIO_s_bio/
 [net.Pipe]: https://pkg.go.dev/net#Pipe
-[entropy seeding]: https://docs.openssl.org/3.6/man7/EVP_RAND-SEED-SRC/
 [configuration loading]: https://docs.openssl.org/3.6/man3/OPENSSL_init_crypto/

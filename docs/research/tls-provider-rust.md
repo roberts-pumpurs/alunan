@@ -38,6 +38,7 @@ a downstream consumer. The table covers only the named paths.
 
 Run the [metadata probe](../../tests/tls-provider/rust/metadata.py)
 from the repository root. Set `CARGO` to select a Cargo executable.
+The local run used `/etc/profiles/per-user/rob/bin/cargo`.
 
 ```sh
 python3 -IB tests/tls-provider/rust/metadata.py
