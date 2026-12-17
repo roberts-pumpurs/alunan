@@ -57,8 +57,8 @@ lists dependencies and acceptance tests for all six waves.
 | 2 | Run the project's build and verification tasks from a TOML file. | Detect cycles, skip current outputs and keep dependents from starting after failure or cancellation. |
 | 3 | Fetch and stream HTTP and HTTPS responses. | Exercise independent peers, explicit trust, redirects, deadlines and cancellation. |
 | 4 | Store key-value transactions durably. | Recover after interrupted commits and compaction without exposing a partial transaction. |
-| 5 | Run a collaborative issue tracker. Build developer tools in Alunan. | Exercise authenticated HTTP, SQLite and live updates. Use the tools on this repository. |
-| 6 | Evaluate compiler performance and proof coverage. | Publish clean and incremental measurements and apply the [backend decision criteria](#evaluate-mlir-on-the-websocket-masking-loop). |
+| 5 | Run a collaborative [issue tracker](implementation.md#issue-tracker-and-developer-tools). Build developer tools in Alunan. | Exercise authenticated HTTP, SQLite and live updates. Use the tools on this repository. |
+| 6 | Evaluate [compiler performance](implementation.md#compiler-measurements) and proof coverage. | Publish clean and incremental measurements and apply the [backend decision criteria](#evaluate-mlir-on-the-websocket-masking-loop). |
 
 ### Search progress
 

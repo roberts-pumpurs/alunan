@@ -166,6 +166,33 @@ independent of the log decoder.
 - [ ] Connect the proof to the decoder for arbitrary inputs. Keep the
       filesystem assumptions explicit.
 
+## Issue tracker and developer tools
+
+The [tracker](general-purpose.md#wave-5-serve-an-issue-tracker-and-build-the-tools)
+needs one observable result across the service, database and live clients.
+
+- [ ] Decode create, read and edit requests. Reject an edit with a missing
+      or stale version before it can overwrite a newer issue.
+- [ ] Save an edit and its notification in one SQLite transaction. Reopen
+      after interruption and verify that both changes survived or neither did.
+- [ ] Authenticate callers and enforce permissions on reads, writes and live
+      subscriptions. A denied edit must leave both the issue and event log unchanged.
+- [ ] Have a second client observe a committed edit exactly once during a
+      live session. Restart with saved data and shut down with a slow peer.
+- [ ] Use machine-readable diagnostics in an editor. Check source ranges
+      before an edit, after a failed check and after a repair.
+- [ ] Exercise navigation, completion, file watching, API documentation
+      and lint extensions on the same workspace.
+
+## Compiler measurements
+
+- [ ] [Measure clean, unchanged and edited builds](general-purpose.md#wave-6-measure-the-compiler-and-extend-verification)
+      of search, tasks and both WebSocket commands. Separate native compilation
+      from linking. Compare output and diagnostics after deleting the cache.
+- [ ] [Evaluate the masking loop](roadmap.md#evaluate-mlir-on-the-websocket-masking-loop)
+      against optimized C. Report application performance and build cost before
+      deciding whether to adopt another backend.
+
 ## Check and run grep
 
 - [x] Parse the [runnable matcher](../examples/line.alu) directly from source.
