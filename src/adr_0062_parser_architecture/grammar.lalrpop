@@ -266,9 +266,10 @@ Item: Option<Stmt> = {
 ElseBody<Rest>: Vec<Stmt> = {
     Block,
     <l:@L> "if" <test:Expr> <yes:Block> <no:Rest> <r:@R> =>
-        vec![Stmt { kind: Statement::If(test, yes, no.into()), span: l..r }],
+        vec![Stmt { kind: Statement::If(test, yes, no), span: l..r }],
 };
-RequiredElse: Vec<Stmt> = "else" <ElseBody<RequiredElse>>;
+RequiredElse: Vec<Stmt> = "else" <ElseBody<RequiredFallback>>;
+RequiredFallback: Option<Vec<Stmt>> = <body:RequiredElse> => Some(body);
 #[inline]
 OptionalElse: Option<Vec<Stmt>> = ("else" <ElseBody<OptionalElse>>)?;
 
