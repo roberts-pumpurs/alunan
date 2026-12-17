@@ -290,27 +290,45 @@ with tempfile.TemporaryDirectory() as directory:
         ], *options)
     print("Proved both guarded loops and rejected broken returns, reads and steps at both widths")
 
-    # A branch inside the inner update still needs its own proof.
-    unsupported = guarded.replace(
+    early = guarded.replace(
         "i += 1;", "if pattern.len() == 1 { return true; } i += 1;"
     )
-    scan.write_text(unsupported)
-    loop = prove("scan", source=scan, status=2)
-    guard = "pattern.len() > i"
-    start = unsupported.index(guard)
-    for expected in [
-        "open obligation for scan",
-        "scan.alu:1:1",
-        f"-- exit 0 8 {start} {start + len(guard)}",
-        "unsolved goals",
-        "x0.length <",
-        "x1.length <",
-        "bytes0 :",
-        "bytes1 :",
-        "∃ fuel",
-    ]:
-        assert expected in loop.stderr, loop.stderr
-    assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
+    for bits, options in [(64, ()), (32, ("--target", "wasm32-wasip2"))]:
+        scan.write_text(early)
+        check_mutations("scan", scan, [
+            (".ret 38", ".ret 36", "State.stuck"),
+            ("39, .constant 1", "39, .constant 0", "i1.add 0"),
+        ], *options)
+        check_mutations("matchesPairs", SOURCE, [
+            ("51, .constant 1", "51, .constant 0", "i1.add 0"),
+            ("52, .constant 2", "52, .constant 0", "i1.add 0"),
+            ("52, .constant 2", "52, .constant 3", "omega could not prove"),
+            (".binary .lt 35 36", ".binary .le 35 36", "omega could not prove"),
+            (".index 0 44", ".index 0 36", "omega could not prove"),
+            (".index 1 48", ".index 1 36", "omega could not prove"),
+        ], *options)
+
+        # A break takes a third path to the full-match test.
+        unsupported = early.replace("== 1 { return true;", "== 1 { break;")
+        scan.write_text(unsupported)
+        loop = prove("scan", *options, source=scan, status=2)
+        for block, guard in [(8, "pattern.len() > i"), (11, "pattern.len() == 1")]:
+            start = unsupported.index(guard)
+            span = f"-- exit 0 {block} {start} {start + len(guard)}"
+            assert span in loop.stderr, loop.stderr
+        for expected in [
+            "open obligation for scan",
+            "scan.alu:1:1",
+            "unsolved goals",
+            f"x0.length < 2 ^ {bits}",
+            f"x1.length < 2 ^ {bits}",
+            "bytes0 : (x0.all fun x => decide (x < 256)) = true",
+            "bytes1 : (x1.all fun x => decide (x < 256)) = true",
+            "∃ fuel",
+        ]:
+            assert expected in loop.stderr, loop.stderr
+        assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
+    print("Proved early returns and steps of one or two bytes at both widths")
 
     # The resettable counter occupies the earlier slot.
     clock = work / "clock.alu"

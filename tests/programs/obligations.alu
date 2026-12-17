@@ -207,3 +207,23 @@ fn mergePairs(a: usize, b: usize, initial: usize) -> usize {
 fn full(a: usize, b: usize, initial: usize) -> Bool {
     mergePairs(a, b, initial) == 100
 }
+
+fn matchesPairs(line: Bytes, pattern: Bytes) -> Bool {
+    if pattern.len() == 0 { return true; }
+    if pattern.len() > line.len() { return false; }
+
+    let mut start = 0;
+    while start <= line.len() - pattern.len() {
+        let mut i = 0;
+        while i < pattern.len() && line[start + i] == pattern[i] {
+            if i + 1 < pattern.len() && line[start + i + 1] == pattern[i + 1] {
+                i += 2;
+            } else {
+                i += 1;
+            }
+        }
+        if i == pattern.len() { return true; }
+        start += 1;
+    }
+    false
+}

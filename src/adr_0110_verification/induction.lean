@@ -11,11 +11,11 @@ theorem finish {v} (h : v.valid program.bits program.root.result) : finishes (.r
   ⟨v, .refl _, h⟩
 
 theorem increasing {limit : Nat} {pred : Nat → Prop}
-    (next : ∀ i, i < limit → (i+1 < limit → pred (i+1)) → pred i)
+    (next : ∀ i, i < limit → (∀ j, i+1 ≤ j → j < limit → pred j) → pred i)
     (i : Nat) (lt : i < limit) : pred i := by
   apply next i lt
-  intro h
-  exact increasing next (i+1) h
+  intro j progress bound
+  exact increasing next j bound
 termination_by limit - i
 decreasing_by omega
 
