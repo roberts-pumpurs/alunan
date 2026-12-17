@@ -86,8 +86,7 @@ func serve(conn net.Conn, cert tls.Certificate, truncate bool) observation {
 	return seen
 }
 
-func TestExchange(t *testing.T) {
-	t.Log(version())
+func certificates() (time.Time, []byte, []byte, func(...string) tls.Certificate) {
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	caKey := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 	ca := &x509.Certificate{
@@ -101,13 +100,6 @@ func TestExchange(t *testing.T) {
 	otherKey := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 	wrong := must(x509.CreateCertificate(rand.Reader, &other, &other, &otherKey.PublicKey, otherKey))
 
-	// A client that loads default paths would trust the server in the wrong-root case.
-	path := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: root}), 0600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SSL_CERT_FILE", path)
-
 	key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 	leaf := &x509.Certificate{
 		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: host},
@@ -119,6 +111,41 @@ func TestExchange(t *testing.T) {
 		der := must(x509.CreateCertificate(rand.Reader, leaf, ca, &key.PublicKey, caKey))
 		return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 	}
+	return now, root, wrong, issue
+}
+
+func runExchange(t *testing.T, cert tls.Certificate, root []byte, at time.Time, cut bool) (result, observation) {
+	t.Helper()
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	if err := server.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	observed := make(chan observation, 1)
+	go func() { observed <- serve(server, cert, cut) }()
+	got := exchange(client, root, at.Unix())
+	if got.status == "setup" {
+		client.Close()
+	}
+	return got, <-observed
+}
+
+func TestExchange(t *testing.T) {
+	t.Log(version())
+	now, root, wrong, issue := certificates()
+
+	// A client that loads default paths would trust the server in the wrong-root case.
+	path := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: root}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSL_CERT_FILE", path)
+
 	t.Run("invalid-input", func(t *testing.T) {
 		for _, der := range [][]byte{nil, root[:len(root)-1], append(root, 0)} {
 			if got := exchange(nil, der, now.Unix()); got.status != "setup" {
@@ -130,6 +157,7 @@ func TestExchange(t *testing.T) {
 		}
 	})
 	valid := issue(host)
+	leaf := must(x509.ParseCertificate(valid.Certificate[0]))
 	for _, tc := range []struct {
 		name string
 		root []byte
@@ -146,21 +174,8 @@ func TestExchange(t *testing.T) {
 		{"cut-record", root, valid, now, "truncated"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client, server := net.Pipe()
-			defer client.Close()
-			defer server.Close()
-			deadline := time.Now().Add(5 * time.Second)
-			if err := server.SetDeadline(deadline); err != nil {
-				t.Fatal(err)
-			}
-			if err := client.SetDeadline(deadline); err != nil {
-				t.Fatal(err)
-			}
 			cut := tc.want == "truncated"
-			observed := make(chan observation, 1)
-			go func() { observed <- serve(server, tc.cert, cut) }()
-			got := exchange(client, tc.root, tc.at.Unix())
-			peer := <-observed
+			got, peer := runExchange(t, tc.cert, tc.root, tc.at, cut)
 			t.Logf("SNI=%q status=%s offered=%d decrypted=%d response=%d peer=%v",
 				peer.sni, got.status, got.offered, len(peer.request), len(got.response), peer.err)
 			if got.status != tc.want || peer.sni != host || peer.version != tls.VersionTLS13 {
