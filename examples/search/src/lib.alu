@@ -1,0 +1,11 @@
+use core::bytes::equal;
+
+pub fn matches(line: Bytes, pattern: Bytes) -> Bool {
+    if pattern.len() == 0 || pattern.len() > line.len() { return false; }
+    let mut start = 0;
+    while start <= line.len() - pattern.len() {
+        if equal(&line[start..start + pattern.len()], pattern) { return true; }
+        start += 1;
+    }
+    false
+}

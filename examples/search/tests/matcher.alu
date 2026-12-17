@@ -1,0 +1,17 @@
+use search::matches;
+
+fn testLiteralMatch() -> Bool {
+    matches(b"aab", b"ab") && matches(b".*", b".*") && !matches(b"ab", b".*")
+}
+
+fn testLiteralBytes() -> Bool {
+    matches(b"\xff\0A", b"\xff\0") && !matches(b"\xff\0A", b"a")
+}
+
+fn testPatternLongerThanLine() -> Bool {
+    !matches(b"", b"x") && !matches(b"open", b"openChecked")
+}
+
+fn testEmptyPattern() -> Bool {
+    !matches(b"text", b"") && !matches(b"", b"")
+}
