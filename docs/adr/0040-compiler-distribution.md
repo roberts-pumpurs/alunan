@@ -25,8 +25,8 @@ who installs the release can check source and run the interpreter
 with that package alone.
 
 The [packager](../../scripts/package-macos.py) takes regular files under
-`examples/` from Git `HEAD`. This excludes local builds, uncommitted
-edits, and symlinks. Run `python3 -B tests/package-macos.py` to check
+`examples/` and the [Vim script](0284-suspension-sites.md) from Git
+`HEAD`. This excludes local builds, uncommitted edits and symlinks. Run `python3 -B tests/package-macos.py` to check
 the archive contents.
 
 For a native build, use Apple's installed Command Line Tools or Xcode.

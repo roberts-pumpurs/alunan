@@ -248,9 +248,14 @@ for the packaged compiler.
   Run `cargo test --locked --test distribution` for missing tools and
   an executable copied away from the compiler. Both tests use the same
   Mac. Run `python3 -B tests/package-macos.py` to exclude build outputs,
-  local edits and symlinks. At `6a6e777` the [pinned toolchain](../scripts/macos-toolchain.txt)
-  produced a 14,231,284-byte archive with a 36,453,760-byte compiler.
-  All 122 example files matched the committed sources.
+  local edits and symlinks. With the sources at `1467c7d` the
+  [pinned toolchain](../scripts/macos-toolchain.txt) produced a
+  14,281,311-byte archive with a 36,614,736-byte compiler. All 122
+  example files and the Vim script matched the committed sources.
+  In a fresh extraction, the [WebSocket commands](../scripts/installed.md#build-the-websocket-example)
+  echoed `hello` and the server exited cleanly on Control-C. Vim marked
+  [the three suspending calls](../tests/programs/suspension.alu) using
+  the installed compiler.
 - [ ] Repeat on a second arm64 Mac with no developer tools installed.
 - [x] Preserve two [nested scalar results](../tests/programs/nested-result.alu).
   Run `cargo test --locked nested_result` for two errors of the same
@@ -986,7 +991,7 @@ nothing. Update the row when a test lands.
 
 | ADR | Status and gap | Requires | Rust module | Acceptance criteria | Verification |
 | --- | --- | --- | --- | --- | --- |
-| [0005](adr/0005-suspension.md) | Partial. Signatures constrain calls, trait methods, callbacks and handlers. Native connection tasks can suspend on I/O. Editor highlighting remains open. | 0001, 0007 | [`adr_0005_suspension`](../src/adr_0005_suspension.rs) | Reject a suspending helper, callback or handler under a non-suspending signature. Accept a blocking reader. | `cargo test --locked suspension_effects` and `cargo test --locked callback_effects` |
+| [0005](adr/0005-suspension.md) | Signatures constrain calls, trait methods, callbacks and handlers. Native connection tasks can suspend on I/O. [Vim](adr/0284-suspension-sites.md) marks possible suspension in saved standalone files. | 0001, 0007 | [`adr_0005_suspension`](../src/adr_0005_suspension.rs) | Reject a suspending helper, callback or handler under a non-suspending signature. Accept a blocking reader. | `cargo test --locked suspension_effects`, `cargo test --locked callback_effects` and [the compiler and Vim checks](adr/0284-suspension-sites.md#checks) |
 | [0006](adr/0006-traits-and-effects.md) | Shared methods check effects on calls and implementations. A parameterized effect accepts one type or policy. General bounds remain open. | 0001, 0036 | [`adr_0006_traits_and_effects`](../src/adr_0006_traits_and_effects.rs) | Dispatch a matcher by type and an emitter by handler. Distinguish missing trait implementations from wrong effect arguments. | `cargo test --locked matcher_and_emit`, `cargo test --locked policy_effect`, `cargo test --locked trait_effect` and `cargo test --locked host_capability` |
 | [0010](adr/0010-discard.md) | Verified for current types, including owner pairs and retry errors. | 0009, 0014 | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Reject unused non-unit results and discarded owners. Evaluate `discard` once and propagate only when `?` is present. | `cargo test --locked -- explicit_discard propagation_skips owned_results` and [the program corpus](research/pilot/corpus.py) |
 | [0011](adr/0011-memory-safety.md) | Partial. [Ownership checks](ownership-correctness.md) cover escaping views, resets and duplicate releases. [Scoped worker loans](adr/0279-partition-worker-loan.md) exclude concurrent parent access. The finite proof covers a subset of the graph. | 0012, 0014, 0041 | `adr_0011_memory_safety`, `adr_0060_loan_analysis` | Reject dangling views, invalidating resets, uninitialized reads, races and duplicate releases. Run valid native cases under sanitizers without a collector. | `cargo test --locked --bin alunan -- reject_unsafe_edits ownership_model_rejects_mixed_pools view_last_use_cannot_escape freed_twice` and `cargo test --locked --test packages -- worker_slices partition_on_workers task_output` |

@@ -95,6 +95,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0001. Typed effects](0001-typed-effects.md)
 * [0004. Allocation](0004-allocation.md)
 * [0005. Suspension](0005-suspension.md)
+* [0284. Mark calls that may suspend in Vim](0284-suspension-sites.md)
 * [0006. Traits and effects](0006-traits-and-effects.md)
 * [0007. Explicit effects](0007-explicit-effects.md)
 * [0044. Pure functions in types](0044-pure-functions.md)

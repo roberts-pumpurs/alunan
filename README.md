@@ -75,6 +75,20 @@ rule. Read the policy and WebAssembly text before setting
 `ALUNAN_LINT_TRUST` outside the checkout. The rule receives facts about
 each discard, including whether the call wrote to standard error.
 
+## See which calls can suspend
+
+With Vim 9.1 and `+textprop`, open a standalone file from the checkout.
+
+```sh
+cargo build --locked
+PATH="$PWD/target/debug:$PATH" vim -S editors/vim/alunan.vim tests/programs/lending-cursor.alu
+```
+
+Run `:AlunanSuspension`. Vim underlines `pause()` because its signature
+declares `Suspend`. Editing clears the marks and saving refreshes them.
+Run the command again when an imported file changes. The [compiler report](docs/adr/0284-suspension-sites.md)
+also accounts for the callback or handler bound at each call.
+
 ## Package the compiler for arm64 macOS
 
 Contributors can build a local archive with the [recorded tool versions](scripts/macos-toolchain.txt),

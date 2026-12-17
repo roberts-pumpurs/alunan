@@ -173,6 +173,7 @@ subset leaves the rest of a proposal open.
 | 0281 | [Both byte returns](adr/0281-cursor-byte-paths.md) preserve progress across reversed comparisons and a one-step difference in path length. Invalid reads fail on either path. | A loan still outstanding at the segment boundary can leave the proof open. Three byte paths require the finite fallback. |
 | 0282 | The [optional Wasmtime host](adr/0282-wasi-loopback-host.md) enforces one IPv4 loopback endpoint for both WASI profiles. Even a component without an environment import cannot connect to a different port. | Select the [host executable](../hosts/wasi-loopback/README.md) separately. It allows repeated connections to that port and imposes no deadline. |
 | 0283 | [Two file grants](adr/0283-record-grants.md) survive construction, helper calls, callbacks and splits. The interpreter and native host agree on the order of appends and closes in 19 cases with identical policies and paths. | Two direct append files. Nested owners still share one scope. Native command arguments need distinct policy names to select different directories. |
+| 0284 | [Suspension sites](adr/0284-suspension-sites.md) use the checked effects of calls, callbacks and handlers. The Vim command clears stale marks after an edit or a failed check. | Saved standalone files only. Rerun the command after changing an import. A missing mark cannot prove that a call never suspends. |
 
 ### What changed after writing the WebSocket pair
 
