@@ -1,9 +1,13 @@
 use alloc::*;
-use search::{fail, searchFile, searchStdin, validPattern};
+use search::{Cancellation, fail, searchFile, searchStdin, validPattern};
 use std::fs::*;
 use std::io::*;
 
 struct SearchRoot implements PathPolicy { const pattern: Bytes = b"*" }
+
+handler Uninterrupted implements Cancellation {
+    fn stopping() -> Bool { false }
+}
 
 fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>) -> Int
     needs Stdin, Stdout, Stderr, Alloc<A>, Free<A>, Stall,
@@ -22,7 +26,7 @@ fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>)
     let mut i = 2;
     while i < argv.len() {
         let path = argv[i];
-        let code = searchFile(root, path, b"", pattern, alloc);
+        let code = handle searchFile(root, path, b"", pattern, alloc) with Uninterrupted;
         if code == 2 { return 2; }
         if code == 0 { found = true; }
         i += 1;

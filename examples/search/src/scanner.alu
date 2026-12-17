@@ -19,9 +19,14 @@ handler StandardInput implements Input {
     }
 }
 
+pub effect Cancellation {
+    fn stopping() -> Bool;
+}
+
 handler FileInput<S>(file: &mut ReadFile<S>) implements Input {
     fn read(into: &mut [u8])
-        -> Result<{ n: usize | n <= into.len() }, ReadError> needs FsRead<S> {
+        -> Result<{ n: usize | n <= into.len() }, ReadError> needs FsRead<S>, Cancellation {
+        if Cancellation.stopping() { return Err(ReadError.Cancelled); }
         readInto(file, &mut into)
     }
 }
@@ -38,7 +43,8 @@ pub fn searchStdin<A>(pattern: Bytes, alloc: &mut Allocator<A>) -> Int
 
 pub fn searchFile<S, A>(
     root: &ReadDir<S>, path: Bytes, prefix: Bytes, pattern: Bytes, alloc: &mut Allocator<A>
-) -> Int needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Stdout, Stderr, Alloc<A>, Free<A>, Stall {
+) -> Int needs Cancellation, FsOpenRead<S>, FsRead<S>, FsClose<S>,
+               Stdout, Stderr, Alloc<A>, Free<A>, Stall {
     let mut file = match root.openRead(path) {
         Ok(owner) => move owner,
         Err(_) => { return failAt(path, b"cannot open file"); },
@@ -53,7 +59,7 @@ pub fn searchFile<S, A>(
 
 fn scanFile<S, A>(
     file: &mut ReadFile<S>, prefix: Bytes, path: Bytes, pattern: Bytes, alloc: &mut Allocator<A>
-) -> Result<Bool, ScanError> needs FsRead<S>, Stdout, Alloc<A>, Free<A>, Stall {
+) -> Result<Bool, ScanError> needs Cancellation, FsRead<S>, Stdout, Alloc<A>, Free<A>, Stall {
     handle scan(prefix, path, pattern, alloc) with FileInput(&mut file)
 }
 
