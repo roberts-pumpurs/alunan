@@ -726,7 +726,12 @@ fn statement(
         Op::EmptyBuffer => {
             return format!("storage_{dst} = empty_buffer(); {dst} = &storage_{dst};");
         }
-        Op::BufferView(x) => format!("(Bytes){{{}->data, {}->len}}", local(*x), local(*x)),
+        Op::BufferView(x) => format!(
+            "({}){{{}->data, {}->len}}",
+            ty(body.locals[inst.dest].0),
+            local(*x),
+            local(*x)
+        ),
         Op::Swap([a, b]) => {
             let (a, b) = (storage(*a), storage(*b));
             return format!("{{ Buffer saved = *{a}; *{a} = *{b}; *{b} = saved; }} {dst} = 0;");
@@ -1730,10 +1735,15 @@ static {result} alu_rust_{index}({view}) {{
                 continue;
             }
             // Wrap only the callback. Emit the ordinary checked body and its cleanup.
-            let action = current().backend.adapter("Threads", "consumeOnWorker")?;
+            let (method, job) = if sig.name == crate::host::MUTATE {
+                ("mutateOnWorker", "MutableByteJob")
+            } else {
+                ("consumeOnWorker", "ByteJob")
+            };
+            let action = current().backend.adapter("Threads", method)?;
             writeln!(
                 c,
-                "    ByteJob job = {{.context=s{slot}.ctx0, .invoke=s{slot}.op0}};"
+                "    {job} job = {{.context=s{slot}.ctx0, .invoke=s{slot}.op0}};"
             )
             .unwrap();
             writeln!(c, "    s{slot}.ctx0 = &job; s{slot}.op0 = {action};").unwrap();

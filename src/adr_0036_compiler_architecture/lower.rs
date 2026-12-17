@@ -2178,6 +2178,15 @@ impl Builder<'_> {
             (_, Ty::Arena) => self.arena_argument(arg),
             (_, Ty::Allocator(_)) => Ok(self.resource(arg, buffers::Resource::Allocator)?.0),
             (_, Ty::Buffer(_)) => Ok(self.resource(arg, buffers::Resource::Buffer)?.0),
+            (Kind::Method(receiver, name, args), Ty::ByteArray)
+                if name == "bytesMut"
+                    && args.is_empty()
+                    && self.function.name == crate::host::MUTATE
+                    && self.defs.aliases.visibility.toolchain(&self.function.span) =>
+            {
+                let (buffer, _) = self.resource(receiver, buffers::Resource::Buffer)?;
+                Ok(self.emit(Ty::ByteArray, Op::BufferView(buffer), span))
+            }
             (Kind::Method(receiver, name, args), Ty::Bytes)
                 if name == "bytes"
                     && args.is_empty()

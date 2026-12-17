@@ -64,6 +64,12 @@ joined scope. The worker borrows its bytes. The parent frees the owner
 using the original allocator. Grant `ALUNAN_THREADS=one` for this call
 alone. A program that also starts a parallel group needs `all`.
 
+Use [mutateOnWorker](../adr/0213-mutable-worker-loan.md) to keep the
+buffer. Pass `&mut buffer` and a named worker that takes `&mut [u8]`
+and returns `Int`. The parent sees the edits after join and still owns
+the release. The call requires `Threads`, `Stall`, the worker's effects
+and the same launch grant as `consumeOnWorker`.
+
 ## Bounded standard input and output
 
 On macOS and Linux, [standard streams](../adr/0170-inherited-streams.md)

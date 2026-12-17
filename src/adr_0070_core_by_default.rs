@@ -163,7 +163,10 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "withLine",
         ],
     ),
-    ("std::thread", &["Threads", "parallel", "consumeOnWorker"]),
+    (
+        "std::thread",
+        &["Threads", "parallel", "consumeOnWorker", "mutateOnWorker"],
+    ),
     (
         "std::process",
         &["Spawn", "ChildWait", "SignalSend", "ChildError", "runChild"],
@@ -286,6 +289,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
         let space = match name {
             "parallel"
             | "consumeOnWorker"
+            | "mutateOnWorker"
             | "readPreopened"
             | "readTransferred"
             | "replaceFile"
@@ -314,6 +318,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::process", "runChild") => crate::host::RUN_CHILD.into(),
                 ("std::thread", "parallel") => crate::host::PARALLEL.into(),
                 ("std::thread", "consumeOnWorker") => crate::host::CONSUME.into(),
+                ("std::thread", "mutateOnWorker") => crate::host::MUTATE.into(),
                 ("std::wasi", _)
                 | ("std::fs::publish" | "std::fs::walk" | "std::fs::transfer", _)
                 | ("std::fs", "FsList" | "ListError")

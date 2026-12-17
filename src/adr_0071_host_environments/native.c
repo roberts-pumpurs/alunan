@@ -174,7 +174,7 @@ static WallNowResult WallNow_now(void *ctx) {
 }
 #endif
 
-#if defined(ALU_PARALLEL) || defined(ALU_CONSUME)
+#if defined(ALU_PARALLEL) || defined(ALU_SINGLE_WORKER)
 #include <pthread.h>
 static int worker_stack(pthread_attr_t *attr) {
   if (pthread_attr_init(attr))
@@ -187,7 +187,21 @@ static int worker_stack(pthread_attr_t *attr) {
 }
 #endif
 
-#ifdef ALU_CONSUME
+#ifdef ALU_SINGLE_WORKER
+static int start_and_join(void *(*run)(void *), void *job) {
+  pthread_t thread;
+  pthread_attr_t attr;
+  if (!worker_stack(&attr))
+    return 0;
+  int failed = pthread_create(&thread, &attr, run, job);
+  pthread_attr_destroy(&attr);
+  if (failed)
+    return 0;
+  if (pthread_join(thread, NULL))
+    abort();
+  return 1;
+}
+
 typedef struct {
   void *context;
   intptr_t (*invoke)(void *, Bytes);
@@ -202,17 +216,24 @@ static void *run_bytes(void *ptr) {
 static intptr_t consume_worker(void *ptr, Bytes data) {
   ByteJob *job = ptr;
   job->data = data;
-  pthread_t thread;
-  pthread_attr_t attr;
-  if (!worker_stack(&attr))
-    return 2;
-  int failed = pthread_create(&thread, &attr, run_bytes, job);
-  pthread_attr_destroy(&attr);
-  if (failed)
-    return 2;
-  if (pthread_join(thread, NULL))
-    abort();
-  return job->status;
+  return start_and_join(run_bytes, job) ? job->status : 2;
+}
+
+typedef struct {
+  void *context;
+  intptr_t (*invoke)(void *, Array);
+  Array data;
+  intptr_t status;
+} MutableByteJob;
+static void *run_mutable_bytes(void *ptr) {
+  MutableByteJob *job = ptr;
+  job->status = job->invoke(job->context, job->data);
+  return NULL;
+}
+static intptr_t mutate_worker(void *ptr, Array data) {
+  MutableByteJob *job = ptr;
+  job->data = data;
+  return start_and_join(run_mutable_bytes, job) ? job->status : 2;
 }
 #endif
 

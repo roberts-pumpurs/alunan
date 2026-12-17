@@ -34,19 +34,33 @@ static int start(pthread_t *thread, const pthread_attr_t *attr,
 }
 static ssize_t observe(int fd, const void *data, size_t size) {
   if (fd == 1) {
-    if (pthread_equal(parent, pthread_self()) || data != block)
+    if (data != block)
       abort();
-    mark('w');
-    if (getenv("CANCEL") && raise(SIGTERM))
-      abort();
+    if (pthread_equal(parent, pthread_self())) {
+      mark('p');
+    } else {
+      mark('w');
+      if (getenv("CANCEL") && raise(SIGTERM))
+        abort();
+    }
   }
   return write(fd, data, size);
 }
+static void aborted(int sig) {
+  _Exit(86);
+}
 static int join(pthread_t thread, void **result) {
   int rc = pthread_join(thread, result);
-  if (!rc)
-    mark('j');
-  return rc;
+  if (rc)
+    return rc;
+  if (getenv("FAIL_JOIN")) {
+    if (signal(SIGABRT, aborted) == SIG_ERR)
+      abort();
+    mark('f');
+    return EINVAL;
+  }
+  mark('j');
+  return 0;
 }
 #define malloc allocate_block
 #define free release_block
