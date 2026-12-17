@@ -1,0 +1,6 @@
+fn choose(x: Int) -> Int {
+    let n: Int = if x < 5 { 3 } else { 6 };
+    n
+}
+
+fn main() -> Int { choose(7) }
