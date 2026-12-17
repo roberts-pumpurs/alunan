@@ -1,0 +1,34 @@
+use alloc::*;
+use std::io::*;
+
+fn acquire<A>(text: &str, alloc: &mut Allocator<A>)
+    -> Result<(String<A>, String<A>), OutOfMemory> needs Alloc<A>, Free<A> {
+    let first = String.concat(&["A"], alloc)?;
+    errdefer String.free(move first, alloc);
+    let second = String.concat(&[text], alloc)?;
+    Ok((move first, move second))
+}
+
+fn show<A>(text: &str, early: Bool, alloc: &mut Allocator<A>)
+    -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A>, Stdout {
+    let (first, second) = acquire(text, alloc)?;
+    defer String.free(move first, alloc);
+    defer String.free(move second, alloc);
+    discard Stdout.line(bytes(first.asStr()));
+    if early { return Ok(()); }
+    discard Stdout.line(bytes(second.asStr()));
+    Ok(())
+}
+
+fn main(argv: &[Bytes]) -> Int needs Alloc, Free, Reset, Stdout {
+    let mut pool = Arena.fixed(2);
+    let text = if argv.len() > 2 { "BB" } else { "B" };
+    let result = with allocator(pool) as scratch<S> {
+        show(text, argv.len() == 2, scratch)
+    };
+    pool.reset();
+    match move result {
+        Ok(_) => { discard Stdout.line(b"done"); 0 },
+        Err(_) => { discard Stdout.line(b"full"); 1 },
+    }
+}
