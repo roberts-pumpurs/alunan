@@ -1,0 +1,24 @@
+version = 1
+
+[[package]]
+name = "issue_live"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+issue_auth = "../issue-auth"
+
+[[package]]
+name = "base64"
+version = "0.1.0"
+source = "../base64"
+
+[package.dependencies]
+
+[[package]]
+name = "issue_auth"
+version = "0.1.0"
+source = "../issue-auth"
+
+[package.dependencies]
+base64_codec = "../base64"

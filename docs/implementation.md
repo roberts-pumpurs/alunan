@@ -191,10 +191,10 @@ needs one observable result across the service, database and live clients.
       storage. Compare the reply with the committed event after racing edits.
 - [x] [Issue reader and editor roles](adr/0732-issue-sessions.md).
       Deny both at expiry and discard them on restart.
-- [ ] Authenticate callers and enforce permissions on reads, writes and live
+- [x] Authenticate callers and enforce permissions on reads, writes and live
       subscriptions. A denied edit must leave both the issue and event log unchanged.
-- [ ] Have a second client observe a committed edit exactly once during a
-      live session. Restart with saved data and shut down with a slow peer.
+- [x] [Observe one message for the winning edit](adr/0734-issue-live.md)
+      on a second client. Restart with saved data and shut down with a slow peer.
 - [x] [Report original source ranges](adr/0700-check-diagnostics.md) for a
       saved file. Check edits, related locations and repairs across modules.
 - [x] [Display diagnostics in Vim](adr/0701-saved-diagnostics.md).

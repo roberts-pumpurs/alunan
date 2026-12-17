@@ -4,6 +4,7 @@ import asyncio
 import os
 import stat
 import struct
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,13 +20,18 @@ class Service:
     address: tuple
     reader: bytes = field(repr=False)
     editor: bytes = field(repr=False)
+    authorize_live: Callable[[bytes], Awaitable[bool]] = field(repr=False)
 
 
-async def _exchange(child, prefix, on_edit):
-    child.stdin.write(struct.pack(">H", len(prefix)) + prefix)
+async def _exchange(child, data, on_edit, *, live):
+    child.stdin.write(struct.pack(">H", 0 if live else len(data)) + data)
     await child.stdin.drain()
     read = child.stdout.readexactly
     tag = await read(1)
+    if live:
+        if tag not in (b"A", b"D"):
+            raise ValueError("invalid subscription decision")
+        return tag == b"A"
     if tag == b"M":
         return None
     if tag not in (b"R", b"E"):
@@ -61,10 +67,34 @@ async def launch(binary, directory, *, on_edit=None, adapter=ADAPTER):
     loop = asyncio.get_running_loop()
     pipe = asyncio.Lock()
     peers = {}
+    checks = set()
     failure = None
 
-    async def serve(reader, writer, deadline):
+    async def exchange(data, *, live):
         nonlocal failure
+        try:
+            return await asyncio.wait_for(_exchange(child, data, on_edit, live=live), 10)
+        except Exception as error:  # noqa: BLE001 - Propagate callback failures through launch.
+            failure = error
+            server.close()
+            return None
+
+    async def check_live(field):
+        async with pipe:
+            if not server.is_serving():
+                return False
+            return await exchange(field, live=True) is True
+
+    async def authorize_live(field: bytes) -> bool:
+        if not isinstance(field, bytes) or len(field) != 31 or not server.is_serving():
+            return False
+        # A cancelled caller must leave the pipe locked until its reply is consumed.
+        check = loop.create_task(check_live(field))
+        checks.add(check)
+        check.add_done_callback(checks.discard)
+        return await asyncio.shield(check)
+
+    async def serve(reader, writer, deadline):
         timer = loop.call_at(deadline, writer.close)
         prefix = b""
         try:
@@ -74,13 +104,10 @@ async def launch(binary, directory, *, on_edit=None, adapter=ADAPTER):
                     return
                 prefix += chunk
                 async with pipe:
-                    if failure or writer.is_closing() or loop.time() >= deadline:
+                    if not server.is_serving() or writer.is_closing() or loop.time() >= deadline:
                         return
-                    try:
-                        reply = await asyncio.wait_for(_exchange(child, prefix, on_edit), 10)
-                    except Exception as error:  # noqa: BLE001 - Propagate callback failures through launch.
-                        failure = error
-                        server.close()
+                    reply = await exchange(prefix, live=False)
+                    if failure:
                         return
                 if reply is not None:
                     writer.write(reply)
@@ -100,7 +127,7 @@ async def launch(binary, directory, *, on_edit=None, adapter=ADAPTER):
         peers[writer] = loop.create_task(serve(reader, writer, loop.time() + PEER_SECONDS))
 
     try:
-        child.stdin.write(b"issues/1\n")
+        child.stdin.write(b"issues/2\n")
         await child.stdin.drain()
         roles = await asyncio.wait_for(child.stdout.readexactly(62), 10)
         server = await asyncio.start_server(
@@ -109,12 +136,12 @@ async def launch(binary, directory, *, on_edit=None, adapter=ADAPTER):
         )
         try:
             await server.start_serving()
-            yield Service(server.sockets[0].getsockname(), roles[:31], roles[31:])
+            yield Service(server.sockets[0].getsockname(), roles[:31], roles[31:], authorize_live)
         finally:
             server.close()
             for writer in peers:
                 writer.close()
-            await asyncio.gather(*peers.values())
+            await asyncio.gather(*peers.values(), *checks)
             await server.wait_closed()
         if failure:
             raise failure

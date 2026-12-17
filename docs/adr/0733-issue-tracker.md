@@ -42,7 +42,7 @@ expire after five minutes. Restart discards both immediately.
 
 ## Private pipes
 
-The launcher writes `issues/1` followed by LF before the tracker issues
+The launcher writes `issues/2` followed by LF before the tracker issues
 credentials. This keeps an accidental launch with empty input quiet.
 The greeting identifies the protocol version. The launcher must still
 provide private pipes. It reads two 31-byte authorization values from
@@ -88,7 +88,8 @@ callback. A broken pipe can also leave the caller without a reply.
 Read the saved state before deciding what to do. A second POST can
 create another issue.
 
-The callback provides no replay, subscriber authorization or WebSocket
-delivery. The [loopback checks](../../examples/issues/README.md#run-the-checks) compare
+[ADR 0734](0734-issue-live.md) adds an optional WebSocket listener
+and a zero-length prefix for subscription checks in version 2.
+The callback provides no replay. The [loopback checks](../../examples/issues/README.md#run-the-checks) compare
 the reply and callback bytes with the saved event. They also reopen
 the database after a lost reply.

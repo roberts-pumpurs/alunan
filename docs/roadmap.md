@@ -244,7 +244,10 @@ The handler returns the winning edit's event bytes.
 after five minutes. The [loopback tracker](adr/0733-issue-tracker.md)
 checks these sessions before calling storage. In a race between two
 edits with the same version, one returned 200 and one returned 412.
-Only one event reached the callback. Live subscribers remain open.
+The [WebSocket subscriber](adr/0734-issue-live.md) received one message
+matching the successful reply and the saved event. The tracker checks
+the session again before each send. A disconnected reader must fetch
+the current issue over HTTP. The server keeps no replay queue.
 
 [`alunan check --json`](adr/0700-check-diagnostics.md) reports byte ranges
 in saved files. In the search package, replacing `args.index` with

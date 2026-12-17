@@ -1,6 +1,7 @@
 use core::bytes::{copyBytes, equal, readBig, writeBig};
 use issue_auth::{Role, Sessions, authorize, issue};
 use issue_http::{Status, Step, header, parse, route};
+use issue_live::canSubscribe;
 use issue_service::{Access, Response, ServiceError, handleDecoded};
 use std::io::{Stdin, Stdout, readExact, writeAll};
 use std::process::{Spawn, ChildWait, SignalSend};
@@ -78,7 +79,7 @@ fn respond(sessions: &Sessions, data: Bytes) -> Bool
 fn main() -> Int needs Stdin, Stdout, Entropy, MonoNow, Spawn, ChildWait, SignalSend, Stall {
     let mut hello = [0u8; 9];
     let Ok(_hello) = readExact(&mut hello) else { return 2; };
-    if !equal(&hello[0..9], b"issues/1\n") { return 2; }
+    if !equal(&hello[0..9], b"issues/2\n") { return 2; }
 
     let mut reader = [0u8; 31];
     let mut editor = [0u8; 31];
@@ -93,8 +94,14 @@ fn main() -> Int needs Stdin, Stdout, Entropy, MonoNow, Spawn, ChildWait, Signal
         if count == 0 { return 0; }
         let Ok(_rest) = readExact(&mut prefix[count..2]) else { return 2; };
         let Ok(n) = readBig(&prefix[0..2]) else { return 2; };
-        if n == 0 || n > data.len() { return 2; }
-        let Ok(_read) = readExact(&mut data[0..n]) else { return 2; };
-        if !respond(&sessions, &data[0..n]) { return 2; }
+        if n == 0 {
+            let Ok(_field) = readExact(&mut data[0..31]) else { return 2; };
+            let decision = if canSubscribe(&sessions, &data[0..31]) { b"A" } else { b"D" };
+            let Ok(_sent) = writeAll(decision) else { return 2; };
+        } else {
+            if n > data.len() { return 2; }
+            let Ok(_read) = readExact(&mut data[0..n]) else { return 2; };
+            if !respond(&sessions, &data[0..n]) { return 2; }
+        }
     }
 }
