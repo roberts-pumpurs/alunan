@@ -158,14 +158,6 @@ impl Builder<'_> {
                 span: input.span.clone(),
             });
             id
-        } else if let Kind::Name(name) = &input.kind
-            && let Some((id, _)) = self.names.get(name)
-            && self.body.success_enums.contains(id)
-        {
-            self.expr(&Expr {
-                kind: Kind::Move(name.clone()),
-                span: input.span.clone(),
-            })?
         } else {
             self.expr(input)?
         };

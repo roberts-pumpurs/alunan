@@ -369,7 +369,7 @@ fn claim(ready: Bool) -> Result<Launch, GraphError> {
 
 fn main() -> Int {
     let Ok(next) = claim(true) else { return 1; };
-    match next {
+    match move next {
         Launch.Start(index) => { if index == 42 { return 0; } 2 },
         Launch.Wait => 3,
         Launch.Done => 4,
@@ -389,7 +389,7 @@ fn main() -> Int {
             }}
             fn poll() -> Int {{
                 match claim(false) {{
-                    Ok(next) => match next {{
+                    Ok(next) => match move next {{
                         Launch.Start(_) => 1, Launch.Wait => 2, Launch.Done => 3,
                     }},
                     Err(GraphError.Cycle) => 4,
@@ -414,6 +414,11 @@ fn main() -> Int {
                 "Launch.Start(42)",
                 "Other.Start(42)",
                 "expected Launch, found Other",
+            ),
+            (
+                "Launch.Wait)",
+                "GraphError.Cycle)",
+                "expected Launch, found GraphError",
             ),
             ("Launch.Done => 4,", "", "missing match arm for Launch.Done"),
             ("Launch.Start(index)", "Launch.Start", "bind the payload"),
@@ -452,16 +457,17 @@ fn main() -> Int {
 
     #[test]
     fn result_payload_enum_is_move_only() {
+        let bare = LAUNCH.replace("match move next", "match next");
+        let error = compile(&bare)
+            .err()
+            .expect("implicitly moved a payload enum");
+        assert!(error.message.contains("move next"), "{error:?}");
         for (use_next, reason) in [
             ("let again = next;", "transfer the enum with `move next`"),
             ("let again = copy next;", "cannot copy"),
             ("let again = move next;", "moved enum"),
-            (
-                "discard match next { Launch.Start(_) => 1, Launch.Wait => 2, Launch.Done => 3 };",
-                "moved",
-            ),
         ] {
-            let src = LAUNCH.replace("match next", &format!("{use_next} match next"));
+            let src = LAUNCH.replace("match move next", &format!("{use_next} match move next"));
             let error = compile(&src).err().expect("reused a moved enum");
             assert!(error.message.contains(reason), "{error:?}");
         }
@@ -475,7 +481,7 @@ fn main() -> Int {
             fn read(bytes: Bytes) -> Result<u8, GraphError> {
                 let result: Result<Launch, GraphError> = Ok(Launch.Start(0));
                 let next = (move result)?;
-                match next {
+                match move next {
                     Launch.Start(i) => Ok(bytes[i]),
                     Launch.Wait => Err(GraphError.Cycle),
                 }
@@ -497,7 +503,7 @@ fn main() -> Int {
         compile(source).unwrap();
         let borrowed = source.replace("match &next", "match move next");
         let error = compile(&borrowed).err().expect("moved a borrowed enum");
-        assert!(error.message.contains("borrowed"), "{error:?}");
+        assert!(error.message.contains("borrowed payload enum"), "{error:?}");
         let implicit = source
             .replace("match &r {", "match move r {")
             .replace("match &reason", "match reason");

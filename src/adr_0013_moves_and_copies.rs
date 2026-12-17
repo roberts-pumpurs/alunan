@@ -30,7 +30,9 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
             "cannot copy an append handle, pass it by mutable borrow"
         }
         Ty::Buffer(_) | Ty::Allocator(_) => "cannot copy a buffer or allocator",
-        Ty::Error(_) if body.success_enums.contains(&id) => "cannot copy a payload enum, use move",
+        Ty::Error(_) | Ty::BorrowedError(_) if body.success_enums.contains(&id) => {
+            "cannot copy a payload enum, inspect it by reference"
+        }
         Ty::Error(_) | Ty::BorrowedError(_) => "cannot copy an error, inspect it by reference",
         Ty::ByteArray => "cannot copy an exclusive reference to an array",
         _ => "copy requires a fixed byte array in this subset",
@@ -56,6 +58,9 @@ pub fn check_copy(body: &Body, id: LocalId, name: &str, span: &Span) -> Result<(
                     "transfer the {kind} with `move {name}` or inspect the {kind} with `match &{name}`"
                 ),
             ));
+        }
+        Ty::BorrowedError(_) if body.success_enums.contains(&id) => {
+            "cannot take ownership of a borrowed payload enum"
         }
         Ty::BorrowedError(_) => "cannot take ownership of a borrowed error",
         Ty::Union(_) => "use move to transfer a union or copy to duplicate it",

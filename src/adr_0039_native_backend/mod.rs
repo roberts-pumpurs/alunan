@@ -236,14 +236,6 @@ fn forward(source: String, from: Ty, to: Ty) -> String {
     )
 }
 
-// On success the error variant slot holds the union member tag.
-fn union_payload(result: String, dest: Ty) -> String {
-    format!(
-        "({}){{.tag={result}.variant, .value={result}.value}}",
-        ty(dest)
-    )
-}
-
 fn member_test(tag: &str, group: crate::unions::Scalars) -> String {
     group
         .members()
@@ -293,13 +285,28 @@ fn io_code(failure: Failure) -> &'static str {
     }
 }
 
-// Pack a successful value identically in an ordinary Ok and a native
-// visitor. Only a scalar union needs a runtime member tag.
+// On success the variant slot holds the union member or enum variant.
 fn success_fields(value: &str, layout: Ty) -> String {
     match layout {
         Ty::Union(_) => format!(".variant={value}.tag, .value={value}.value"),
+        Ty::Error(_) => format!(".variant={value}.variant, .value={value}.value"),
         Ty::Float => format!(".value=float_bits({value})"),
         _ => format!(".value={value}"),
+    }
+}
+
+fn success_payload(result: &str, dest: Ty) -> String {
+    match dest {
+        Ty::Union(_) => format!(
+            "({}){{.tag={result}.variant, .value={result}.value}}",
+            ty(dest)
+        ),
+        Ty::Error(member) | Ty::BorrowedError(member) => format!(
+            "(Result){{.error={}, .variant={result}.variant, .value={result}.value}}",
+            tag(member)
+        ),
+        Ty::Float => format!("float_value({result}.value)"),
+        _ => format!("{result}.value"),
     }
 }
 
@@ -493,12 +500,7 @@ fn statement(
                 ty(body.locals[inst.dest].0)
             )
         }
-        Op::Payload(x) if matches!(body.locals[inst.dest].0, Ty::Union(_)) => {
-            union_payload(local(*x), body.locals[inst.dest].0)
-        }
-        Op::UnwrapError(x, _) | Op::ReadSuccess(x) | Op::Payload(x)
-            if body.locals[inst.dest].0 == Ty::Float =>
-        {
+        Op::UnwrapError(x, _) if body.locals[inst.dest].0 == Ty::Float => {
             format!("float_value({}.value)", local(*x))
         }
         Op::Payload(x) | Op::UnwrapError(x, 0) if body.locals[*x].0.file_result() => {
@@ -606,9 +608,10 @@ fn statement(
         Op::FindText(x, y) => format!("find_text({}, {})", local(*x), local(*y)),
         Op::Utf8(x) => format!("validate_utf8({})", local(*x)),
         Op::Utf8Incomplete(x) => format!("{}.error == UTF8_INCOMPLETE", local(*x)),
-        Op::Utf8Offset(x) | Op::PanicCode(x) | Op::ReadSuccess(x) | Op::Payload(x) => {
-            format!("{}.value", local(*x))
+        Op::Payload(x) | Op::ReadSuccess(x) => {
+            success_payload(&local(*x), body.locals[inst.dest].0)
         }
+        Op::Utf8Offset(x) | Op::PanicCode(x) => format!("{}.value", local(*x)),
         Op::Inject(id, member) => format!(
             "({}){{.tag={}, .value={}}}",
             ty(body.locals[inst.dest].0),
@@ -1063,11 +1066,7 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
             failure,
         } => {
             let x = local(result);
-            let payload = if matches!(body.locals[dest].0, Ty::Union(_)) {
-                union_payload(x.clone(), body.locals[dest].0)
-            } else if body.locals[dest].0 == Ty::Float {
-                format!("float_value({x}.value)")
-            } else if body.locals[result].0.rust_owner().is_some() {
+            let payload = if body.locals[result].0.rust_owner().is_some() {
                 format!("{x}.owner")
             } else if body.locals[result].0.text_result() {
                 format!("{x}.text")
@@ -1080,7 +1079,7 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
             } else if body.locals[result].0.nested_result() {
                 format!("{x}.inner")
             } else {
-                format!("{x}.value")
+                success_payload(&x, body.locals[dest].0)
             };
             format!(
                 "if ({x}.error != OK) goto {}; {} = {payload}; goto {};",

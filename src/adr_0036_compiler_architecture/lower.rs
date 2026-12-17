@@ -333,7 +333,7 @@ impl Builder<'_> {
     }
 
     fn assign(&mut self, dest: LocalId, op: Op, span: &Span) {
-        if matches!(self.ty(dest), Ty::Error(_))
+        if matches!(self.ty(dest), Ty::Error(_) | Ty::BorrowedError(_))
             && match op {
                 Op::Payload(_) => true,
                 Op::Take(src) | Op::Copy(src) => self.body.success_enums.contains(&src),
@@ -1420,7 +1420,12 @@ impl Builder<'_> {
                     ));
                 }
                 if matches!(self.ty(id), Ty::BorrowedError(_)) {
-                    return Err(Error::new(span.clone(), "cannot move a borrowed error"));
+                    let message = if self.body.success_enums.contains(&id) {
+                        "cannot move a borrowed payload enum"
+                    } else {
+                        "cannot move a borrowed error"
+                    };
+                    return Err(Error::new(span.clone(), message));
                 }
                 if self.ty(id) == Ty::ResultRef {
                     return Err(Error::new(
@@ -2918,10 +2923,18 @@ impl Builder<'_> {
                     format!("{name} expects one argument"),
                 ));
             };
-            if let Some(ty @ Ty::Result(shape @ ResultShape::Payload(_), _)) = expected {
-                let value = match arg.kind {
-                    Kind::Member(..) | Kind::Method(..) => self.error_field(arg, shape.ty())?,
-                    _ => self.expect(arg, shape.ty())?,
+            if let Some(ty @ Ty::Result(ResultShape::Payload(member), _)) = expected {
+                let value = if let Kind::Member(base, _) | Kind::Method(base, ..) = &arg.kind
+                    && let Kind::Name(name) = &base.kind
+                    && !self.names.contains_key(name)
+                    && let Some(actual) = self.defs.aliases.errors(name)
+                {
+                    if actual != member {
+                        return Err(self.mismatch(&arg.span, Ty::Error(member), Ty::Error(actual)));
+                    }
+                    self.error_field(arg, Ty::Error(member))?
+                } else {
+                    self.expect(arg, Ty::Error(member))?
                 };
                 return Ok((ty, Op::Ok(value)));
             }

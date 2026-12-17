@@ -917,7 +917,7 @@ pub struct Body {
     pub limit_sites: la_arena::ArenaMap<LocalId, limits::Site>,
     // Each exclusive byte view keeps its immediate parent for reborrows.
     pub slice_parents: la_arena::ArenaMap<LocalId, LocalId>,
-    // Both sides use Ty::Error. Only an owned Ok binding permits bare match.
+    // Distinguish Ok bindings from errors in move diagnostics. Both use Ty::Error.
     pub success_enums: std::collections::BTreeSet<LocalId>,
     // An event loop with a live owner needs a feasible path to cleanup.
     pub event_loops: la_arena::ArenaMap<BlockId, crate::adr_0046_never::EventLoop>,
