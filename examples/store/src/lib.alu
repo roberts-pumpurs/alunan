@@ -1,0 +1,56 @@
+use alloc::{Allocator, Buffer};
+use std::fs::*;
+use store_log::{Recovery, Stop, readTransaction, recover};
+
+pub struct Snapshot<A> {
+    pub data: Buffer<A>,
+    pub recovery: Recovery,
+}
+
+pub enum ReopenError { Open, Read, Close }
+
+pub fn reopen<S, A>(readDir: &ReadDir<S>, name: Bytes, alloc: &mut Allocator<A>)
+    -> Result<Snapshot<A>, ReopenError>
+    needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Alloc<A>, Free<A>, Stall {
+    let data = match readFile(readDir, name, alloc) {
+        Ok(buf) => move buf,
+        Err(_: OpenError) => { return Err(ReopenError.Open); },
+        Err(FinishError.Work(_)) => { return Err(ReopenError.Read); },
+        Err(FinishError.Both(_, _)) => { return Err(ReopenError.Read); },
+        Err(FinishError.Cleanup(buf, _)) => {
+            Buffer.free(move buf, alloc);
+            return Err(ReopenError.Close);
+        },
+    };
+    let recovery = recover(data.bytes());
+    Ok(Snapshot { data: move data, recovery: move recovery })
+}
+
+pub fn isSingleTransaction(frame: Bytes) -> Bool {
+    let Ok(tx) = readTransaction(frame, 0) else { return false; };
+    tx.next == frame.len()
+}
+
+pub enum CommitError { Invalid, Read, Incomplete, Corrupt, Open, Uncertain }
+
+pub fn commit<S, A>(
+    readDir: &ReadDir<S>, appendDir: &AppendDir<S>, name: Bytes, frame: Bytes, alloc: &mut Allocator<A>
+) -> Result<Unit, CommitError> needs FsOpenRead<S>, FsRead<S>, FsOpenAppend<S>, FsAppend<S>,
+    FsSync<S>, FsClose<S>, Alloc<A>, Free<A>, Stall {
+    if !isSingleTransaction(frame) { return Err(CommitError.Invalid); }
+
+    let Ok(snapshot) = reopen(readDir, name, alloc) else { return Err(CommitError.Read); };
+    let { data, recovery } = move snapshot;
+    Buffer.free(move data, alloc);
+    match recovery.stop {
+        Stop.Incomplete => { return Err(CommitError.Incomplete); },
+        Stop.Corrupt => { return Err(CommitError.Corrupt); },
+        Stop.End => {},
+    };
+
+    match recordSynced(appendDir, name, frame) {
+        Ok(_) => Ok(()),
+        Err(_: OpenError) => Err(CommitError.Open),
+        Err(_) => Err(CommitError.Uncertain),
+    }
+}

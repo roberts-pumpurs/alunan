@@ -1,0 +1,27 @@
+use alloc::{Allocator, Buffer};
+use core::bytes::equal;
+use std::fs::{PathPolicy, ReadDir, AppendDir, FsOpenRead, FsRead, FsClose, FsOpenAppend, FsAppend, FsSync};
+use store::{commit, reopen};
+use store_log::{Kind, Operation, Stop, append};
+
+struct Journal implements PathPolicy { const pattern: Bytes = b"journal" }
+
+fn main<A>(input: &ReadDir<Journal>, output: &AppendDir<Journal>, alloc: &mut Allocator<A>) -> Int
+    needs FsOpenRead<Journal>, FsRead<Journal>, FsOpenAppend<Journal>, FsAppend<Journal>,
+    FsSync<Journal>, FsClose<Journal>, Alloc<A>, Free<A>, Stall {
+    let source = b"oldnew\x00\xff";
+    let ops = &[
+        Operation { kind: Kind.Delete, keyStart: 0, keyEnd: 3, valueStart: 0, valueEnd: 0 },
+        Operation { kind: Kind.Put, keyStart: 3, keyEnd: 6, valueStart: 6, valueEnd: 8 }
+    ];
+    let mut buffer = [0u8; 64];
+    let Ok(n) = append(&mut buffer, 0, source, ops) else { return 1; };
+    if n > buffer.len() { return 1; }
+    let frame = &buffer[0..n];
+    let Ok(_saved) = commit(input, output, b"journal", frame, alloc) else { return 3; };
+    let Ok(log) = reopen(input, b"journal", alloc) else { return 4; };
+    let { data, recovery } = move log;
+    defer Buffer.free(move data, alloc);
+    if recovery.stop != Stop.End || recovery.end != n { return 5; }
+    if equal(data.bytes(), frame) { 0 } else { 6 }
+}

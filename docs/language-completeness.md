@@ -219,6 +219,7 @@ subset leaves the rest of a proposal open.
 | 0521 | The [native TLS prototype](adr/0521-native-tls-records.md) tests a Go peer with an explicit root, name and verification time. | Standalone C client. The compiler does not admit these libraries. The Alunan CLI supports plain HTTP. |
 | 0600 | The [store log](adr/0600-store-log.md) validates a transaction before exposing its operations. Both engines match the independent history at all 81 byte cuts. | Recovery assumes a prefix of one append. No filesystem guarantees yet. |
 | 0610 | [Positional reads](adr/0610-positioned-file-reads.md) return a checked prefix without changing the open file's sequential offset. | Managed regular files under the existing read grant. The caller handles short reads and concurrent file changes. |
+| 0620 | [Store commits](adr/0620-store-commit.md) check the existing log before appending, syncing and closing one frame. Replay stops at the first damaged frame. | One writer and a stable, precreated file. A lost acknowledgement requires reconciliation. The filesystem must preserve the synced prefix. |
 
 ### What changed after writing the WebSocket pair
 

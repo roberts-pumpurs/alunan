@@ -173,8 +173,13 @@ without changing where a sequential scan resumes. An ordered index can
 [replace an offset](adr/0381-sequence-assignment.md) in a full sequence
 without allocating. Insertion checks that growth succeeded before
 shifting any entries.
-The [store checklist](implementation.md#durable-store) tracks indexing
-and recovery after interrupted writes and compaction.
+
+The [store commands](../examples/store/README.md) refuse to append
+after a torn or corrupt transaction. A [commit](adr/0620-store-commit.md)
+acknowledges one frame after file sync and close. A writer killed before
+acknowledgement can leave a complete frame. Reopen the log before
+retrying. The [store checklist](implementation.md#durable-store) tracks
+the ordered index, compaction, concurrent readers and recovery proof.
 
 ## Implementation order
 

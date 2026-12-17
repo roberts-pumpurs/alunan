@@ -1,0 +1,7 @@
+[package]
+name = "journal"
+version = "0.1.0"
+
+[dependencies]
+store = { path = ".." }
+store_log = { path = "../../store-log" }

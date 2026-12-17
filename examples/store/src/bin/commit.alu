@@ -1,0 +1,25 @@
+mod policy;
+
+use alloc::Allocator;
+use crate::policy::Store;
+use std::fs::*;
+use std::io::{Stdin, readToEnd};
+use store::{CommitError, commit};
+
+fn main<A>(
+    argv: &[Bytes], readDir: &ReadDir<Store>, appendDir: &AppendDir<Store>, alloc: &mut Allocator<A>
+) -> Int needs Stdin, FsOpenRead<Store>, FsRead<Store>, FsOpenAppend<Store>, FsAppend<Store>,
+    FsSync<Store>, FsClose<Store>, Alloc<A>, Free<A>, Stall {
+    if argv.len() != 1 { return 2; }
+    let mut frame = [0u8; 65547];
+    let Ok(n) = readToEnd(&mut frame) else { return 2; };
+    match commit(readDir, appendDir, Store.pattern, &frame[0..n], alloc) {
+        Ok(_) => 0,
+        Err(CommitError.Invalid) => 2,
+        Err(CommitError.Read) => 2,
+        Err(CommitError.Open) => 2,
+        Err(CommitError.Incomplete) => 3,
+        Err(CommitError.Corrupt) => 4,
+        Err(CommitError.Uncertain) => 5,
+    }
+}

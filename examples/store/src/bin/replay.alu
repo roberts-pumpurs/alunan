@@ -1,0 +1,24 @@
+mod policy;
+
+use alloc::{Allocator, Buffer};
+use crate::policy::Store;
+use std::fs::*;
+use std::io::{Stdout, writeAll};
+use store::reopen;
+use store_log::Stop;
+
+fn main<A>(argv: &[Bytes], readDir: &ReadDir<Store>, alloc: &mut Allocator<A>) -> Int
+    needs Stdout, FsOpenRead<Store>, FsRead<Store>, FsClose<Store>, Alloc<A>, Free<A>, Stall {
+    if argv.len() != 1 { return 2; }
+    let Ok(snapshot) = reopen(readDir, Store.pattern, alloc) else { return 2; };
+    let { data, recovery } = move snapshot;
+    defer Buffer.free(move data, alloc);
+    let bytes = data.bytes();
+    if recovery.end > bytes.len() { return 2; }
+    let Ok(_written) = writeAll(&bytes[0..recovery.end]) else { return 2; };
+    match recovery.stop {
+        Stop.End => 0,
+        Stop.Incomplete => 3,
+        Stop.Corrupt => 4,
+    }
+}

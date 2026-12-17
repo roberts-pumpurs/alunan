@@ -150,7 +150,7 @@ independent of the log decoder.
       Preserve the file position used by sequential reads.
 - [ ] Build an ordered index of keys and value offsets. Check replacement,
       deletion, duplicate keys and allocation failure.
-- [ ] Commit to a real file and reopen it. Interrupt writes, syncs and
+- [x] [Commit to a real file and reopen it](adr/0620-store-commit.md). Interrupt writes, syncs and
       acknowledgements. Document the guarantees required of the filesystem
       and the possible outcomes of an interrupted commit.
 - [ ] Compact the log with concurrent readers and one writer. Interrupt
