@@ -1,0 +1,12 @@
+use std::io::{Stdin, Stdout, writeAll};
+use trace::{Trace, run};
+
+handler Record implements Trace {
+    fn emit(data: Bytes) -> Bool needs Stdout, Stall {
+        match writeAll(data) { Ok(_) => true, Err(_) => false, }
+    }
+}
+
+fn main() -> Int needs Stdin, Stdout, Stall {
+    handle run() with Record
+}

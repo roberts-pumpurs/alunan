@@ -1,0 +1,77 @@
+use core::bytes::writeBig;
+use std::io::{Stdin, readExact};
+use store_log::{Kind, Operation, Stop, Transaction, nextOperation, readTransaction, recover};
+
+pub effect Trace {
+    fn emit(data: Bytes) -> Bool;
+}
+
+fn number(n: usize) -> Bool needs Trace {
+    let mut buf = [0u8; 2];
+    writeBig(&mut buf, n) && Trace.emit(&buf[0..2])
+}
+
+fn stop(reason: Stop) -> Bool needs Trace {
+    match reason {
+        Stop.End => Trace.emit(b"E"),
+        Stop.Incomplete => Trace.emit(b"I"),
+        Stop.Corrupt => Trace.emit(b"C"),
+    }
+}
+
+fn operation(data: Bytes, op: Operation) -> Bool needs Trace {
+    if op.keyStart > op.keyEnd || op.keyEnd > data.len() ||
+        op.valueStart > op.valueEnd || op.valueEnd > data.len() { return false; }
+    let key = &data[op.keyStart..op.keyEnd];
+    let value = &data[op.valueStart..op.valueEnd];
+    let tag = if op.kind == Kind.Put { b"P" } else { b"D" };
+    Trace.emit(tag) && number(key.len()) && Trace.emit(key) && number(value.len()) && Trace.emit(value)
+}
+
+fn operations(data: Bytes, tx: &mut Transaction) -> Bool needs Trace {
+    let mut count = 0;
+    while count < data.len() {
+        match nextOperation(data, &mut tx) {
+            Ok(op) => { if !operation(data, move op) { return false; } },
+            Err(Stop.End) => { return true; },
+            Err(_) => { return false; },
+        };
+        count += 1;
+    }
+    false
+}
+
+fn observe(data: Bytes) -> Bool needs Trace {
+    let mut at = 0;
+    while at <= data.len() {
+        let mut tx = match readTransaction(data, at) {
+            Ok(tx) => move tx,
+            Err(reason) => {
+                let prefix = recover(data);
+                let readStop = match move reason {
+                    Stop.End => Stop.End,
+                    Stop.Incomplete => Stop.Incomplete,
+                    Stop.Corrupt => Stop.Corrupt,
+                };
+                return stop(readStop) && number(prefix.end) && stop(prefix.stop);
+            },
+        };
+        if tx.next <= at || tx.next > data.len() { return false; }
+        at = tx.next;
+        if !Trace.emit(b"T") || !number(at) || !operations(data, &mut tx) { return false; }
+    }
+    false
+}
+
+pub fn run() -> Int needs Stdin, Stall, Trace {
+    let mut data = [0u8; 255];
+    let mut header = [0u8; 1];
+    loop {
+        let Ok(count) = Stdin.read(&mut header) else { return 1; };
+        if count == 0 { return 0; }
+        let n = widenUsize(header[0]);
+        if n > data.len() { return 1; }
+        let Ok(_input) = readExact(&mut data[0..n]) else { return 1; };
+        if !observe(&data[0..n]) { return 2; }
+    }
+}
