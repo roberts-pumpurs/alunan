@@ -33,16 +33,19 @@ macOS with Clang's AddressSanitizer and UndefinedBehaviorSanitizer.
 | [Split and recover a pair](../tests/programs/finish-split.alu) | 4 | 15 | 48 command runs |
 | [Nested slice aliases](../tests/support/nested_ranges.rs) | 84 | 21 | 84 function calls |
 | [Two arenas and a swap](../tests/programs/arena-swap.alu) | 2 | 8 | 4 command runs |
+| [Growth across a join](../tests/programs/arena-join.alu) | 2 | 8 | 4 command runs |
 | [Two files in one grant](../tests/programs/grant-transfer.alu) | 1 | 9 | 19 command runs |
 | [Nested catches and cleanup](../tests/support/exit_scopes.rs) | 2 | 6 | 8 command runs |
 
 The tests predict the verdict from the source choices before the
 compiler builds its graph. Both engines matched the expected output
-for every legal case. The [finite model](#one-allocation-and-two-bindings)
+for every legal case. The [finite model](#two-blocks-and-two-bindings)
 checks the compiler's verdict and graph for 154 straight-line functions
-and 74 functions with a branch. Another 54 functions check two views. The [operation inventory](ownership-operations.md)
-traces all 89 operations and five exits through the compiler. Only the
-fragment below has a proof of preservation.
+and 74 functions with a branch. Another 54 functions take two views
+of one block, and 200 start with two blocks. The
+[operation inventory](ownership-operations.md) traces all 89 operations
+and five exits through the compiler. Only the fragment below has a
+proof of preservation.
 
 ## What counts as a failure
 
@@ -235,8 +238,9 @@ open wherever the model still excludes an operation.
 #### Two blocks and two bindings
 
 Run `cargo test --locked ownership_model`. The
-[model](../src/adr_0014_explicit_cleanup/model.rs) starts with a block owned by `a` and, for swap probes, a second block
-owned by `b`. Each block has a live bit and a version bit. Each binding
+[model](../src/adr_0014_explicit_cleanup/model.rs) starts with one or
+two logical blocks. At entry, `a` owns the first and `b` owns the second
+if present. Each block has a live bit and a version bit. Each binding
 holds a block number or nothing. Two slots record shared views. A final
 bit marks return.
 
@@ -251,6 +255,7 @@ two steps suffice to break it. Borrow `a`, then free `a`.
 | --- | --- | --- |
 | `let v = a.bytes()` | `BufferView` | The binding owns the block. Record the owner and current version in the selected slot. |
 | `discard v.len()` | `Len` | This is the view's only read in the generated functions. |
+| `appendGrowing(&mut a, b"+", left)` | `Append` | Growth needs exclusive access even if the request fails. Success toggles the version. Failure preserves the block. |
 | `let b = move a` | `MoveBuffer` | The source owns the block and its view has ended. |
 | `Buffer.free(move b, alloc)` | `Free` | The binding owns the block and has no live view. |
 | End of the function | `Return(None)` | No binding owns the block. |
@@ -278,9 +283,9 @@ of the bytes it saw. Clearing a buffer toggles the version. One bit
 suffices because the first invalid change already breaks preservation.
 Four bit pairs for liveness, four for versions, nine pairs of bindings,
 nine choices per view and two return states give 23,328 candidates.
-Check all 13 operations from every valid state. A check of only the first
-slot would allow a clear, move or free while the second view still
-needs the original bytes.
+Check all 15 operations from every valid state. A check of only the first
+slot would allow a clear, growth, move or free while the second view
+still needs the original bytes.
 
 Start both views on `a` or move to `b` first. Read the views in either
 order or finish the first read before taking the second view. Try a
@@ -307,6 +312,40 @@ The [native harness](../tests/native_grep.rs) also checks each address
 at release. Deferred cleanup frees block 2 first after an even number
 of swaps and block 1 first after an odd number. Moving either read
 after the swap must fail at compile time.
+
+#### What survives a failed replacement at a join?
+
+Run `cargo test --locked ownership_model_growth`. In
+[arena-join](../tests/programs/arena-join.alu), `grow` saves a view
+of one buffer and tries to append `+` to the other. It prints the target
+inside the branch and reads the saved view after the join.
+Follow `v` and `w` into `saved`. The model checks both paths before
+and after erasure, including the allocator identity on each append
+and release.
+
+Each arena starts with one byte in use. The two-byte replacement
+fits only in the three-byte arena. The
+[test](../tests/support/arena_join.rs) reverses the capacities to
+exercise both outcomes on each arm. It compares the interpreter's
+output with the model. Both engines check that each arena gets its
+own blocks back exactly once before reset.
+
+The [native test](../tests/native_grep.rs) numbers the initial requests
+for `a` and `b` as 1 and 2. Request 3 tries to replace the target.
+Success releases the old block immediately. The two deferred calls
+then release `b` and `a` in that order.
+
+| Target | Result | Lines printed | Release order |
+| --- | --- | --- | --- |
+| `a` | Failure | `a`, `b` | 2, 1 |
+| `a` | Success | `a+`, `b` | 1, 2, 3 |
+| `b` | Failure | `b`, `a` | 2, 1 |
+| `b` | Success | `b+`, `a` | 2, 3, 1 |
+
+Two edits save a view of the target. Two more omit a deferred
+release. The model and compiler reject all four edits.
+Four more edits pass the other allocator to the append or release.
+The compiler rejects those during lowering, before graph comparison.
 
 #### Which owner reaches the join?
 
@@ -359,7 +398,11 @@ For a separate comparison across the whole [program corpus](research/pilot/corpu
 run `cargo build --locked --release` then
 `python3 docs/research/pilot/corpus.py` on arm64 macOS.
 
-The proof covers one allocation and up to two shared views. Multiple live
-allocations and the general correspondence between source and graph remain
-open. Concurrency, suspension, cancellation and foreign calls need
-their own execution rules before this model can cover them.
+The preservation proof covers at most two logical blocks, two owner
+bindings and two shared views. It treats successful growth as one
+version change. The tests check physical replacement, allocator
+identity and release order on specific programs. The proof does
+not cover the temporary third allocation during replacement or
+establish source-to-graph correspondence for arbitrary programs.
+Concurrency, suspension, cancellation and foreign calls need their
+own execution rules.

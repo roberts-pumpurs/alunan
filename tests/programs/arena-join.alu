@@ -1,0 +1,38 @@
+use alloc::*;
+use std::io::*;
+
+fn grow<A, B>(mut a: Buffer<A>, mut b: Buffer<B>, flag: Bool,
+              left: &mut Allocator<A>, right: &mut Allocator<B>) -> Unit
+    needs Alloc<A>, Alloc<B>, Free<A>, Free<B>, Stdout {
+    defer Buffer.free(move a, left);
+    defer Buffer.free(move b, right);
+    let saved = if flag {
+        let v = b.bytes();
+        discard appendGrowing(&mut a, b"+", left);
+        discard Stdout.line(a.bytes());
+        v
+    } else {
+        let w = a.bytes();
+        discard appendGrowing(&mut b, b"+", right);
+        discard Stdout.line(b.bytes());
+        w
+    };
+    discard Stdout.line(saved);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Alloc, Free, Reset, Stdout {
+    let mut first = Arena.fixed(2);
+    let mut second = Arena.fixed(3);
+    with allocator(first) as left<L> {
+        with allocator(second) as right<R> {
+            let mut a: Buffer<L> = Buffer.empty();
+            let mut b: Buffer<R> = Buffer.empty();
+            discard appendGrowing(&mut a, b"a", left);
+            discard appendGrowing(&mut b, b"b", right);
+            grow(move a, move b, argv.len() > 1, left, right);
+        };
+    };
+    second.reset();
+    first.reset();
+    0
+}
