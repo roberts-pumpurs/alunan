@@ -246,6 +246,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0197. Preserve neighboring bytes across mutable slice calls](adr/0197-mutable-ranges.md) | Accepted for the prototype | Lean checks disjoint loans and proves that each replacement preserves the prefix and suffix. |
 | [0198. Check the caller's bytes after a read handler replies](adr/0198-mutable-handler-input.md) | Accepted for the prototype | Lean tracks the bytes an installed handler changes on success and cancellation. |
 | [0199. Prove conditional calls to counting loops](adr/0199-conditional-loop-calls.md) | Accepted for the prototype | Alunan proves both outcomes of a comparison after a call. |
+| [0200. Prove countdowns and reverse byte searches](adr/0200-descending-loops.md) | Accepted for the prototype | Alunan proves a positive counter before decrement and the new index below the slice length. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

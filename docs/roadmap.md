@@ -28,8 +28,10 @@ the remaining P2 extensions.
    can reuse a counter. [Loop proofs through calls](adr/0192-loop-callers.md)
    cover both returns in `noZero`. [Repeated calls](adr/0195-repeated-loop-calls.md)
    cover `twoCounts` and `countThenReach`. [Conditional calls](adr/0199-conditional-loop-calls.md)
-   cover both arms in `branchAfterCall` and `chooseSearch`. Next, prove
-   `countDown` and reject a zero decrement or a subtraction at zero.
+   cover both arms in `branchAfterCall` and `chooseSearch`. [Descending
+   loops](adr/0200-descending-loops.md) cover a reverse search after a
+   decrement. Next, prove `seek` using distance to a target. Reject
+   stalled steps on either side of the target.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins

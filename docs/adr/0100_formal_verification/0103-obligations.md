@@ -16,6 +16,7 @@ use the actual exit state at each later header. [Caller frames](../0192-loop-cal
 keep the caller in the proof when a helper runs the loop. [Repeated
 calls](../0195-repeated-loop-calls.md) can pass a scalar result into the next loop.
 [Conditional calls](../0199-conditional-loop-calls.md) cover both arms after a comparison.
+[Descending loops](../0200-descending-loops.md) can read bytes from the end.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

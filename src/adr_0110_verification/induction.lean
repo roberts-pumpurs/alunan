@@ -18,3 +18,12 @@ theorem increasing {limit : Nat} {pred : Nat → Prop}
   exact increasing next (i+1) h
 termination_by limit - i
 decreasing_by omega
+
+theorem descending {limit : Nat} {pred : Nat → Prop}
+    (next : ∀ i, i < limit → (0 < i → pred (i-1)) → pred i)
+    (i : Nat) (lt : i < limit) : pred i := by
+  apply next i lt
+  intro h
+  exact descending next (i-1) (by omega)
+termination_by i
+decreasing_by omega

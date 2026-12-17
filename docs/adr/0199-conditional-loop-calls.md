@@ -40,4 +40,4 @@ Run `python3 -Bu tests/obligations.py`. Prove both functions, including
 `chooseSearch` at wasm32 width. Check that empty input skips the search
 and that a single byte enters it whether or not the byte is zero.
 Swap the successors and require both the path check and the original
-proof to fail. Check the source map and open fuel goal for `countDown`.
+proof to fail. See [0200](0200-descending-loops.md) for `countDown`.

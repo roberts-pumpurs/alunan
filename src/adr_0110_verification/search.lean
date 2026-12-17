@@ -1,6 +1,6 @@
 apply resume {test}
 cbv
-rw [byteAt?, List.getElem?_eq_getElem (by omega)]
+{update}rw [byteAt?, List.getElem?_eq_getElem (by (try simp only [Nat.sub_eq]); omega)]
 cbv
 cases test : Nat.beq _ _ <;> cbv
 case true =>

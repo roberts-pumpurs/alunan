@@ -139,6 +139,24 @@ with tempfile.TemporaryDirectory() as directory:
     assert "arm2" in failure, failure
     print("Lean rejected swapped successors between counting helpers")
 
+    for item, changes in [
+        ("countDown", [(".constant 1", ".constant 0", "i0.sub 0"),
+                       (".binary .gt", ".binary .ge", "omega")]),
+        ("reverseSearch", [(".index 0 7", ".index 0 3", "omega")]),
+    ]:
+        (work / "Obligations.lean").write_text(prove(item).stdout)
+        graph = subprocess.check_output(
+            [ALUNAN, "dump-lean", "--item", item, SOURCE], text=True,
+        )
+        for before, after, diagnostic in changes:
+            assert graph.count(before) == 1
+            (work / "Subject.lean").write_text(graph.replace(before, after))
+            lean("-o", "Subject.olean", "Subject.lean")
+            failure = lean("Obligations.lean", status=1)
+            assert diagnostic in failure and "i0" in failure, failure
+    print("Lean rejected a stalled countdown, underflow and a read before the decrement")
+
+prove("countBackAndForth", "--target", "wasm32-wasip2")
 prove("chooseSearch", "--target", "wasm32-wasip2")
 prove("twoCounts")
 prove("bothSearches", "--target", "wasm32-wasip2")
@@ -150,9 +168,9 @@ prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
 prove("parity")
-loop = prove("countDown", status=2)
+loop = prove("seek", status=2)
 for expected in [
-    "open obligation for countDown",
+    "open obligation for seek",
     "obligations.alu",
     "-- exit",
     "unsolved goals",
@@ -160,4 +178,4 @@ for expected in [
 ]:
     assert expected in loop.stderr, loop.stderr
 assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
-print("Proved conditional calls. A descending counter still leaves a fuel goal.")
+print("Proved descending loops. A loop with two directions still leaves a fuel goal.")

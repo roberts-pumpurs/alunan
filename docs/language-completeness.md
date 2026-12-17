@@ -103,6 +103,7 @@ subset leaves the rest of a proposal open.
 | 0197 | [Preserve neighboring bytes across mutable slice calls](adr/0197-mutable-ranges.md) covers adjacent, nested and empty ranges, including error returns. | See 0198 for mutable handler arguments. Heap allocation remains open. |
 | 0198 | [Check the caller's bytes after a read handler replies](adr/0198-mutable-handler-input.md) covers capture-free handlers on fixed arrays. | Host input and the stream reader's result bound remain open. |
 | 0199 | [Prove conditional calls to counting loops](adr/0199-conditional-loop-calls.md) covers direct calls on either branch after a comparison. | Branches that join before returning still need an invariant or an author proof. |
+| 0200 | [Prove countdowns and reverse byte searches](adr/0200-descending-loops.md) covers descending counters and a reverse search with an early return. | A loop that can move toward its target in either direction still leaves a fuel goal. |
 
 ### What changed after writing the WebSocket pair
 

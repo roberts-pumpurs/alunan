@@ -14,12 +14,14 @@ use std::fmt::Write;
 struct Level {
     parent: Option<usize>,
     search: String,
+    reverse_input: Option<LocalId>,
     start: BlockId,
     header: BlockId,
     first: BlockId,
     exit: BlockId,
     step: BlockId,
     counter: LocalId,
+    descending: bool,
 }
 
 fn indent(text: &str) -> String {
@@ -44,6 +46,7 @@ fn levels(body: &Body, exit: &ExitProof) -> Option<Vec<Level>> {
             return None;
         };
         let mut search = String::new();
+        let mut reverse_input = None;
         let (step, nested) = match blocks[yes].exit {
             Exit::Jump(target) if target == header => (yes, false),
             Exit::Jump(inner) => {
@@ -52,16 +55,24 @@ fn levels(body: &Body, exit: &ExitProof) -> Option<Vec<Level>> {
                 };
                 (no, true)
             }
-            Exit::Branch { yes: hit, no, .. }
-                if matches!(blocks[hit].exit, Exit::Return(_))
-                    && blocks[yes]
-                        .instructions
-                        .iter()
-                        .any(|i| matches!(i.op, Op::Index(..))) =>
-            {
+            Exit::Branch { yes: hit, no, .. } if matches!(blocks[hit].exit, Exit::Return(_)) => {
+                let input = blocks[yes].instructions.iter().find_map(|i| match i.op {
+                    Op::Index(data, _) => Some(data),
+                    _ => None,
+                })?;
+                // A reverse scan decrements before the read. The miss
+                // block then jumps straight back to the header.
+                if blocks[no].instructions.is_empty() {
+                    reverse_input = Some(input);
+                }
                 search = format!(
                     include_str!("../search.lean"),
                     test = steps(yes),
+                    update = if reverse_input.is_some() {
+                        include_str!("update.lean")
+                    } else {
+                        ""
+                    },
                     hit = indent(&exit.after(steps(hit)))
                 );
                 (no, false)
@@ -71,17 +82,19 @@ fn levels(body: &Body, exit: &ExitProof) -> Option<Vec<Level>> {
         if blocks[step].exit != Exit::Jump(header) {
             return None;
         }
-        let counter = blocks[step]
-            .instructions
-            .iter()
-            .find_map(|inst| match inst.op {
-                Op::Binary(Binary::Add, x, _)
-                    if inst.dest == x && body.locals[x].0 == Ty::Usize =>
-                {
-                    Some(x)
-                }
-                _ => None,
-            })?;
+        let update = if reverse_input.is_some() { yes } else { step };
+        let (counter, descending) =
+            blocks[update]
+                .instructions
+                .iter()
+                .find_map(|inst| match inst.op {
+                    Op::Binary(op @ (Binary::Add | Binary::Sub), x, _)
+                        if inst.dest == x && body.locals[x].0 == Ty::Usize =>
+                    {
+                        Some((x, op == Binary::Sub))
+                    }
+                    _ => None,
+                })?;
         if levels.iter().any(|l: &Level| l.header == header)
             || levels[group..].iter().any(|l| l.counter == counter)
         {
@@ -90,12 +103,14 @@ fn levels(body: &Body, exit: &ExitProof) -> Option<Vec<Level>> {
         levels.push(Level {
             parent,
             search,
+            reverse_input,
             start,
             header,
             first: yes,
             exit: no,
             step,
             counter,
+            descending,
         });
         if nested {
             parent = Some(levels.len() - 1);
@@ -380,6 +395,11 @@ fn induction(
         format!(
             include_str!("advance.lean"),
             steps = steps(levels[depth].step),
+            update = if levels[depth].reverse_input.is_some() {
+                ""
+            } else {
+                include_str!("update.lean")
+            },
             depth = depth
         )
     };
@@ -416,6 +436,15 @@ fn induction(
         let mut other = Vec::new();
         let mut intro = String::new();
         let mut invariant = String::new();
+        if let Some(input) = level.reverse_input {
+            let bytes = call.params.get(layout.slots[input])?;
+            write!(
+                invariant,
+                "(match ({bytes} : Value) with | .bytes xs => i{depth} ≤ xs.length | _ => False) → "
+            )
+            .unwrap();
+            write!(intro, " inside{depth}").unwrap();
+        }
         for slot in 0..layout.slots.iter().count() {
             if let Some(Some(n)) = known.get(&slot) {
                 slots.push(format!("some (.scalar .usize i{n})"));
@@ -443,6 +472,11 @@ fn induction(
         };
         let induction = format!(
             include_str!("level.lean"),
+            induction = if level.descending {
+                "descending"
+            } else {
+                "increasing"
+            },
             depth = depth,
             bits = bits,
             intro = intro,
