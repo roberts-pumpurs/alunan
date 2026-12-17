@@ -207,7 +207,8 @@ needs one observable result across the service, database and live clients.
       Replace and repair a dependency while leaving the caller unchanged.
 - [x] [Inspect the issue decoder and library effects offline](adr/0704-api-docs.md).
       Refuse private paths, stale locks and packages that fail checking.
-- [ ] Exercise a reviewed project lint on the issue tracker.
+- [x] [Catch a discarded tracker reply](adr/0705-issue-lint.md).
+      Require approval for a changed rule and leave ordinary checks independent.
 
 ## Compiler measurements
 
@@ -261,13 +262,17 @@ needs one observable result across the service, database and live clients.
 - [x] [Import file reads from a locked package](adr/1103-file-reader-package.md).
       Compare the store and search grants. Exercise read and close failures.
       Retire the built-in `std::fs::readFile` after migrating the callers.
+- [x] [Restore two versions from a private index](adr/1104-local-package-index.md).
+      Review transitive inputs and grants, then run offline without the index.
 
 ## Language reference and conformance
 
 - [x] [Check the first reference cases](adr/1200-language-reference.md).
       Compare diagnostics on the host and both WASI profiles. Compare
       interpreter and native output, including a change that preserves status.
-- [ ] Cover ownership, cleanup, capabilities, concurrency and modules.
+- [x] [Check moves, loans and cleanup](adr/1201-ownership-conformance.md).
+      Observe which allocation is released when the next acquisition fails.
+- [ ] Cover capabilities, concurrency and modules.
       Keep target limits and experimental features visible.
 
 ## Check and run grep

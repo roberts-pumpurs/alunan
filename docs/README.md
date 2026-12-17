@@ -384,6 +384,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0702. Follow imported functions and complete public names in Vim](adr/0702-saved-navigation.md) | Verified with Vim | Follow a re-export and insert a public import without suggesting private names. |
 | [0703. Refresh Vim diagnostics when a saved dependency changes](adr/0703-saved-dependencies.md) | Verified with Vim | Replace an imported file, observe the call error and repair it without editing the caller. |
 | [0704. Read public declarations with the installed compiler](adr/0704-api-docs.md) | Verified on macOS | Find a traversal callback’s effects and inspect a re-export in the issue tracker. |
+| [0705. Catch a discarded write in a tracker reply](adr/0705-issue-lint.md) | Verified in a package copy | Show the lost write at its source and require fresh approval after a rule change. |
 | [0710. Commit each issue edit and its event together](adr/0710-issue-storage.md) | Implemented for native tools | One of two edits with the same prior version succeeds. A failed event insert rolls back the edit. |
 | [0720. Require a version before dispatching an issue edit](adr/0720-issue-routes.md) | Implemented for request fields | Decode a quoted version and format an edit for both the writer and live readers. |
 | [0730. Read one issue request per connection](adr/0730-issue-http.md) | Implemented for loopback tests | Split the request, stall another peer and cancel a pending read. |
@@ -402,7 +403,9 @@ driver and interrupt APIs to the rules they depend on.
 | [1101. Ship Base64 as a core-only package](adr/1101-base64-package.md) | Implemented | Which bytes remain after the caller runs out of space? |
 | [1102. Separate ordered byte ranges from store replay](adr/1102-ordered-bytes.md) | Verified with store replay | Move sorted lookup, insertion and deletion into a package. Only insertion requires an allocator. |
 | [1103. Read a whole file through a locked package](adr/1103-file-reader-package.md) | Verified in both engines | Test short reads, growth refusal and cleanup with an independently installed caller. |
+| [1104. Restore reviewed packages from a private directory](adr/1104-local-package-index.md) | Verified on macOS | Restore two Base64 versions and a session library, remove the index and run the relocated caller. |
 | [1200. Pair language rules with executable cases](adr/1200-language-reference.md) | Partial reference | Why can a conversion succeed when the runner rejects the same number as a status? |
+| [1201. Check ownership at the transfer, the last use and the exit](adr/1201-ownership-conformance.md) | Verified on macOS | Detect reversed releases even when output and exit status stay the same. |
 | [1300. Lower checked scalar branches and calls through MLIR](adr/1300-checked-scalar-mlir.md) | Verified for scalar control flow | Compare signed choices and unsigned exit status guards with the interpreter and optimized C. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).

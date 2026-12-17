@@ -237,6 +237,7 @@ subset leaves the rest of a proposal open.
 | 0702 | [Vim navigation](adr/0702-saved-navigation.md) follows imported functions through aliases and completes public names. | Saved package files only. Each query checks the package. |
 | 0703 | [Saved dependency changes](adr/0703-saved-dependencies.md) refresh diagnostics for an unchanged caller. | Only named files are polled. Changes with identical metadata may go unnoticed. |
 | 0704 | [Offline API help](adr/0704-api-docs.md) lists public paths, effects and borrow clauses. | Builtins without source have labels. Package queries require a locked native check without external tools. |
+| 0705 | [A reviewed tracker lint](adr/0705-issue-lint.md) catches a discarded reply write. | The rule also matches other discarded results. The tracker loads no rule by default. |
 | 0710 | [SQLite issue storage](adr/0710-issue-storage.md) saves a versioned edit and its event in one transaction. | The granted Python child has OS access. A lost reply can follow a successful commit. |
 | 0720 | [Issue routes](adr/0720-issue-routes.md) require an expected version on edits and render the committed version and event ID. | The HTTP caller must handle duplicate fields, authentication and storage errors. |
 | 0730 | The [issue HTTP fixture](adr/0730-issue-http.md) frames one request and rejects duplicate fields. | Fixture replies only. A connection callback cannot launch the SQLite adapter. |
@@ -255,7 +256,9 @@ subset leaves the rest of a proposal open.
 | 1101 | The [Base64 package](adr/1101-base64-package.md) encodes into caller storage under an ordinary path dependency. | A short buffer can retain whole output blocks. A path lock identifies the location and version, so local source changes still take effect. |
 | 1102 | [Ordered byte ranges](adr/1102-ordered-bytes.md) store the latest value for each byte key. | The caller must keep the original bytes, live count and sequence together. |
 | 1103 | [Whole-file reads](adr/1103-file-reader-package.md) return an owned buffer through a locked package. | The caller supplies the allocator and directory grant and handles close failure. |
+| 1104 | [A local package index](adr/1104-local-package-index.md) restores reviewed versions and transitive sources for a locked offline build. | The initial tree and receipt must be trusted. The index cannot authenticate a publisher. |
 | 1200 | The [language reference](adr/1200-language-reference.md) pairs integer and short-circuit rules with observable cases. | WASI checks types and widths. The execution comparison covers two native-host engines. |
+| 1201 | [Ownership cases](adr/1201-ownership-conformance.md) check moves, loan lifetimes and deferred cleanup. | The native probe observes releases. The interpreter exposes program output and status. |
 | 1300 | [Checked scalar graphs](adr/1300-checked-scalar-mlir.md) lower ordinary calls and branches to MLIR. | Only standalone arm64 Mac cases. Fixed inputs allow constant folding. |
 
 ### What changed after writing the WebSocket pair

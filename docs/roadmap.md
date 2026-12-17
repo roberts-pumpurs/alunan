@@ -263,7 +263,10 @@ Set [`g:alunan_watch`](adr/0703-saved-dependencies.md) to the saved
 dependencies that should trigger another check. The default list is empty.
 Use [`alunan doc std::fs`](adr/0704-api-docs.md) to find file operations
 offline. In `examples/issue-api`, `alunan doc --locked issue_api::decode`
-shows the public signature after checking the package.
+shows the public signature after checking the package. A
+[reviewed project lint](adr/0705-issue-lint.md) catches a discarded
+header write in a copy of the tracker. The rule also flags unrelated
+discarded results because the lint record omits the callee’s name.
 The [tracker checklist](implementation.md#issue-tracker-and-developer-tools)
 covers the service, database, notifications and editor integration.
 
@@ -320,6 +323,11 @@ through their own package locks. The caller still supplies a read grant and
 allocator. Removing `std::fs::readFile` reduced the total to 248 public
 paths. The number of implicit names stayed at 59.
 
+A [private index](adr/1104-local-package-index.md) restores two versions
+of Base64 and the session library from a reviewed lock and receipt.
+The relocated caller runs offline after the index is removed. Publisher
+authentication remains open.
+
 ### Language reference and conformance
 
 [Version 1 of the reference](reference/README.md) covers integer arithmetic,
@@ -328,6 +336,10 @@ connects each rule to [executable cases](../tests/conformance/README.md).
 The runner accepts `toInt(256)` as a conversion but returns 2 for an
 invalid process status. Both engines must also agree on the output
 when a branch changes without changing the exit status.
+
+The [ownership chapter](reference/ownership.md) follows moves and loans
+through store replay. The [native cleanup probe](adr/1201-ownership-conformance.md)
+detects reversed releases even when status and output remain identical.
 
 ## Implementation order
 

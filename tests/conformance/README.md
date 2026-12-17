@@ -1,4 +1,4 @@
-# Integer and control flow conformance
+# Language conformance
 
 Run the cases for [reference v1](../../docs/reference/README.md) from
 the repository root with Python 3 and a 64-bit host compiler.
@@ -6,11 +6,17 @@ Native builds need Apple's Command Line Tools on arm64 macOS
 or Zig on Linux. Set `ALUNAN` to an absolute path.
 
 ```sh
-ALUNAN="$PWD/target/debug/alunan" python3 -B tests/conformance/run.py
+export ALUNAN="$PWD/target/debug/alunan"
+python3 -B tests/conformance/run.py
+python3 -B tests/conformance/ownership/run.py
 ```
 
 [The runner](run.py) uses a temporary directory here for the package copy,
 lock file, home, caches and binaries. Each command has a 120-second limit.
+
+The [ownership runner](ownership/run.py) checks moves, loans and deferred
+cleanup. Its native probe records the order of releases. See the
+[ownership chapter](../../docs/reference/ownership.md) for the corresponding rules.
 
 ## Find a case
 

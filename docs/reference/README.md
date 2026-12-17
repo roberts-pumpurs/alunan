@@ -1,7 +1,8 @@
 # Alunan language reference v1
 
 This edition covers [integer types](#integer-types), [arithmetic](#arithmetic),
-[checked conversion](#checked-conversion), and [evaluation order](#evaluation-order).
+[checked conversion](#checked-conversion), [evaluation order](#evaluation-order)
+and [ownership and cleanup](ownership.md).
 Version 1 identifies this reference. The compiler remains experimental.
 The rules state the intended behavior. The [conformance cases](../../tests/conformance/README.md)
 record what the compiler accepts, rejects, and executes.
