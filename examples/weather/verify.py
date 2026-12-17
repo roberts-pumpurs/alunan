@@ -224,6 +224,12 @@ subprocess.run([ALU, "build", "--locked", "-p", "firmware", "--target", arm], ch
 image = Path("target") / arm / "firmware/firmware"
 check_layout(image)
 with TemporaryDirectory() as work:
+    serial = Path(work) / "serial"
+    subprocess.run([ALU, "build", "--target", arm, "../../tests/library/board-serial.alu",
+                    "-o", serial], check=True)
+    trace, _, _ = emulate(serial, 0, 0, "disabled")
+    assert trace == [("write", 4, 1), ("read", 8, 0), ("write", 28, 0)], trace
+    print("Linked ARM serial loopback reported success through the lamp")
     division = Path(work) / "division"
     subprocess.run([ALU, "build", "--target", arm, "../../tests/library/board-division.alu",
                     "-o", division], check=True)

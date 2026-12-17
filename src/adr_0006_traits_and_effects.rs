@@ -454,6 +454,28 @@ mod tests {
     }
 
     #[test]
+    fn trait_results_bind_the_same_argument_in_the_body_and_at_each_call() {
+        let src = include_str!("../tests/programs/trait-count.alu");
+        compile(src).unwrap();
+        reject(
+            &src.replace("n <= dst.len()", "n <= cmd.len()"),
+            "method does not match Reader.read",
+        );
+        reject(
+            &src.replace("Ok(dst.len())", "Ok(cmd.len())"),
+            "required count bound",
+        );
+        reject(
+            &src.replace("n <= data.len()", "n <= 1"),
+            "required count bound",
+        );
+        reject(
+            &src.replace("Result<{ n: usize | n <= dst.len() },", "Result<usize,"),
+            "method does not match Reader.read",
+        );
+    }
+
+    #[test]
     fn trait_effect_dispatch_uses_the_impl_order_and_stops_at_the_failed_write() {
         let p = compile(include_str!("../tests/programs/trait-effect.alu")).unwrap();
         for (fail, count, bytes) in [(0, 2, &b"bin\nbark\n"[..]), (1, 1, b""), (2, 2, b"bin\n")] {

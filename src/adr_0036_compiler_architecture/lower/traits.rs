@@ -279,6 +279,10 @@ impl<'a> Builder<'a> {
         };
         let mut values = self.call_arguments(name, method, None, None, args, span)?;
         self.loans.truncate(start);
+        let result_bound = method
+            .result_bound
+            .as_ref()
+            .map(|(bound, _)| bound.bind(&values));
         values.insert(0, receiver);
         let operation = format!("{}.{name}", contract.name);
         let mut promised = std::borrow::Cow::Borrowed(method.needs.as_slice());
@@ -334,6 +338,10 @@ impl<'a> Builder<'a> {
         } else {
             method.result
         };
-        Ok(Some((method, result, Op::Call(target, values, None))))
+        Ok(Some((
+            method,
+            result,
+            Op::Call(target, values, result_bound),
+        )))
     }
 }

@@ -1,0 +1,87 @@
+use std::hal::serial::{Transmit, Receive, Drain, Progress, SerialFault, SerialError};
+
+struct Loopback { pending: Bool, frame: u8, available: Bool, byte: u8 }
+
+impl Transmit<{}> for Loopback {
+    fn send(&mut self, data: Bytes) -> Result<Progress(data.len()), SerialError> {
+        if data.len() == 0 { return Ok(0); }
+        if self.pending { return Err(SerialError.Known(0, SerialFault.Timeout)); }
+        self.frame = data[0];
+        self.pending = true;
+        Ok(1)
+    }
+}
+
+impl Drain<{}> for Loopback {
+    fn drain(&mut self) -> Result<Unit, SerialError> {
+        if !self.pending { return Ok(()); }
+        if self.available { return Err(SerialError.Known(0, SerialFault.Overrun)); }
+        self.byte = self.frame;
+        self.available = true;
+        self.pending = false;
+        Ok(())
+    }
+}
+
+impl Receive<{}> for Loopback {
+    fn receive(&mut self, into: &mut [u8]) -> Result<Progress(into.len()), SerialError> {
+        if into.len() == 0 { return Ok(0); }
+        if !self.available { return Err(SerialError.Known(0, SerialFault.Timeout)); }
+        into[0] = self.byte;
+        self.available = false;
+        Ok(1)
+    }
+}
+
+fn lastByte<E, P: Receive<E>>(port: &mut P, into: &mut [u8]) -> Result<u8, SerialError> needs E {
+    if into.len() == 0 { return Err(SerialError.Known(0, SerialFault.Device)); }
+    let n = port.receive(&mut into)?;
+    Ok(into[n - 1])
+}
+
+fn exchange(uart: &mut Loopback) -> Result<Bool, SerialError> {
+    let mut reply = [0xffu8; 2];
+    let data = b"ab";
+    let n = uart.send(data)?;
+    if n != 1 || !uart.pending { return Ok(false); }
+    let empty = uart.send(b"")?;
+    if empty != 0 { return Ok(false); }
+    let silent = match uart.receive(&mut reply) {
+        Ok(_) => false,
+        Err(SerialError.Known(count, cause)) => match move cause {
+            SerialFault.Timeout => count == 0,
+            _: SerialFault => false,
+        },
+        Err(SerialError.Unknown(_)) => false,
+    };
+    if !silent || reply[0] != 0xffu8 { return Ok(false); }
+    uart.drain()?;
+    if uart.pending { return Ok(false); }
+    let untouched = uart.receive(&mut reply[0..0])?;
+    if untouched != 0 { return Ok(false); }
+    let rest = uart.send(&data[n..data.len()])?;
+    if rest != 1 { return Ok(false); }
+    let full = match uart.drain() {
+        Ok(_) => false,
+        Err(SerialError.Known(count, cause)) => match move cause {
+            SerialFault.Overrun => count == 0,
+            _: SerialFault => false,
+        },
+        Err(SerialError.Unknown(_)) => false,
+    };
+    if !full || !uart.pending { return Ok(false); }
+    let a = lastByte(&mut uart, &mut reply)?;
+    uart.drain()?;
+    let b = lastByte(&mut uart, &mut reply)?;
+    Ok(a == b'a' && b == b'b' && reply[1] == 0xffu8 && !uart.available && !uart.pending)
+}
+
+pub fn loopback() -> Int {
+    let mut uart = Loopback { pending: false, frame: 0u8, available: false, byte: 0u8 };
+    match exchange(&mut uart) {
+        Ok(valid) => match valid { true => 0, false => 1, },
+        Err(_) => 2,
+    }
+}
+
+fn main() -> Int { loopback() }

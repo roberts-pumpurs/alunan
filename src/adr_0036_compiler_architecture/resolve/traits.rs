@@ -40,11 +40,10 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
         || success
             .and_then(crate::unions::Scalars::from_shape)
             .is_none()
-        || sig.result_bound.is_some()
     {
         return Err(Error::new(
             sig.span,
-            "trait methods take values or byte slices and return an unrefined scalar or a Result with scalar success",
+            "trait methods take values or byte slices and return a scalar or a Result with scalar success",
         ));
     }
     Ok(sig)
@@ -396,6 +395,10 @@ impl Resolved {
             sig.name = format!("{bound}<{name}>.{}", sig.name);
             let mut receiver = record;
             receiver.brand = None;
+            // The declaration counts explicit arguments. The body also has self in slot zero.
+            if let Some((bound, _)) = &mut sig.result_bound {
+                *bound = bound.substitute(|i| crate::adr_0042_reusable_indices::Limit::Slot(i + 1));
+            }
             sig.params.insert(
                 0,
                 (

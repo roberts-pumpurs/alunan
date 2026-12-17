@@ -1,0 +1,27 @@
+enum Fault { Timeout }
+
+trait Reader<E> {
+    fn read(&mut self, command: Bytes, into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, Fault> needs E;
+}
+
+struct Port { live: Bool }
+
+impl Reader<{}> for Port {
+    fn read(&mut self, cmd: Bytes, dst: &mut [u8])
+        -> Result<{ n: usize | n <= dst.len() }, Fault> {
+        if !self.live { return Err(Fault.Timeout); }
+        Ok(dst.len())
+    }
+}
+
+fn forward<E, P: Reader<E>>(port: &mut P, data: &mut [u8])
+    -> Result<{ n: usize | n <= data.len() }, Fault> needs E {
+    let n = port.read(b"query", &mut data)?;
+    Ok(n)
+}
+
+fn direct(port: &mut Port, data: &mut [u8])
+    -> Result<{ n: usize | n <= data.len() }, Fault> {
+    port.read(b"query", &mut data)
+}

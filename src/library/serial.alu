@@ -1,0 +1,16 @@
+pub type Progress(capacity: usize) = { n: usize | n <= capacity && (n > 0 || n == capacity) };
+
+pub enum SerialFault { Timeout, Overrun, Framing, Parity, Device }
+pub enum SerialError { Known(usize, SerialFault), Unknown(SerialFault) }
+
+pub trait Receive<E> {
+    fn receive(&mut self, into: &mut [u8]) -> Result<Progress(into.len()), SerialError> needs E;
+}
+
+pub trait Transmit<E> {
+    fn send(&mut self, data: Bytes) -> Result<Progress(data.len()), SerialError> needs E;
+}
+
+pub trait Drain<E> {
+    fn drain(&mut self) -> Result<Unit, SerialError> needs E;
+}

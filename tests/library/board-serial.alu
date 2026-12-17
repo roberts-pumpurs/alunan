@@ -1,0 +1,12 @@
+mod serial;
+use crate::serial::loopback;
+use std::board::chipA::{Lamp, LampWrite};
+use std::hal::gpio::OutputPin;
+
+fn main(lamp: &mut Lamp) -> Int needs LampWrite {
+    let status = loopback();
+    match lamp.set(status == 0) {
+        Ok(_) => status,
+        Err(_) => 3,
+    }
+}

@@ -70,6 +70,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0041. Indexing and arithmetic](0041-indexing-and-arithmetic.md)
 * [0042. Reusable indices](0042-reusable-indices.md)
 * [0043. Refinement aliases](0043-refinement-aliases.md)
+* [0158. Preserve count bounds across trait calls](0158-trait-result-bounds.md)
 * [0053. Conditional borrows](0053-conditional-borrows.md)
 * [0054. Borrow conditions](0054-borrow-conditions.md)
 * [0055. Disjoint byte borrows](0055-disjoint-borrows.md)

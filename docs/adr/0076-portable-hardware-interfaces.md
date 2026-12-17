@@ -218,3 +218,30 @@ The [Chip A lamp](../../src/library/lamp.alu) requires LampWrite.
 Its status register reports a write fault. It exposes neither the latch
 nor the line level. The compiler rejects both read methods even when
 the caller imports the traits and has LampWrite.
+
+## Serial evidence
+
+Can the receiver see the last frame as soon as the sender accepts it?
+
+```sh
+rg -n 'trait (Transmit|Receive|Drain)|SerialError' src/library/serial.alu
+rg -n 'fn (exchange|send|drain|receive)|pending|available' tests/library/serial.alu
+```
+
+[Transmit](../../src/library/serial.alu) reports the accepted prefix.
+[Progress](0158-trait-result-bounds.md) bounds its length. Drain
+confirms transmission. Each operation has its own effect argument.
+On failure, `SerialError.Known` reports a count for that operation
+and the cause. `SerialError.Unknown` carries only the cause.
+
+The [loopback](../../tests/library/serial.alu) has room for one
+outgoing and one incoming frame. Sending two bytes accepts the first.
+A receive before drain times out. Draining again with a full receiver
+reports overrun and keeps the second frame pending. After the reader
+takes the first byte, another drain delivers the second. Empty sends
+and receives leave the pending data alone.
+
+The model runs without host imports on both WASI targets. The
+[ARM entry point](../../tests/library/board-serial.alu) uses LampWrite
+to report the result. Chip A has no UART. The model tests the order
+of operations and leaves physical transmission timing unverified.

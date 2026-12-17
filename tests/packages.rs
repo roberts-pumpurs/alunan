@@ -1957,6 +1957,48 @@ fn append_sync_requires_a_grant_and_an_existing_regular_file() {
 }
 
 #[test]
+fn serial_progress_bounds_and_drain_are_distinct() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/serial.alu");
+    write(dir, "serial.alu", source);
+    ok(dir, &["run", "serial.alu"]);
+    ok(dir, &["build", "serial.alu", "-o", "loopback"]);
+    assert!(
+        Command::new(dir.join("loopback"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    for (invalid, diagnostic) in [
+        (source.replacen("Ok(1)", "Ok(0)", 1), "required count bound"),
+        (
+            source.replace(
+                "self.available = false;\n        Ok(1)",
+                "self.available = false;\n        Ok(2)",
+            ),
+            "required count bound",
+        ),
+        (
+            source.replace("Progress(data.len())", "usize"),
+            "method does not match Transmit.send",
+        ),
+        (
+            source.replace(
+                "if into.len() == 0 { return Err(SerialError.Known(0, SerialFault.Device)); }",
+                "",
+            ),
+            "cannot prove",
+        ),
+    ] {
+        write(dir, "invalid.alu", &invalid);
+        for cmd in ["check", "build", "run"] {
+            err(dir, &[cmd, "invalid.alu"], diagnostic);
+        }
+    }
+}
+
+#[test]
 fn station_simulation_is_core_only_and_board_bindings_are_target_specific() {
     let dir = &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/weather");
     ok(dir, &["run", "--locked", "-p", "simulation"]);
