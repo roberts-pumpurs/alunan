@@ -1,0 +1,49 @@
+version = 1
+
+[[package]]
+name = "issues"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+issue_auth = "../issue-auth"
+issue_http = "../issue-http"
+issue_service = "../issue-service"
+
+[[package]]
+name = "issue_api"
+version = "0.1.0"
+source = "../issue-api"
+
+[package.dependencies]
+
+[[package]]
+name = "issue_auth"
+version = "0.1.0"
+source = "../issue-auth"
+
+[package.dependencies]
+
+[[package]]
+name = "issue_http"
+version = "0.1.0"
+source = "../issue-http"
+
+[package.dependencies]
+issue_api = "../issue-api"
+
+[[package]]
+name = "issue_service"
+version = "0.1.0"
+source = "../issue-service"
+
+[package.dependencies]
+issue_api = "../issue-api"
+issue_storage = "../issue-storage"
+
+[[package]]
+name = "issue_storage"
+version = "0.1.0"
+source = "../issue-storage"
+
+[package.dependencies]
