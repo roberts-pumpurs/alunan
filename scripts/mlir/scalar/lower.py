@@ -14,10 +14,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from checked_ir import darwin_arm64_graph
 
-# Only main's argument count crosses the process boundary.
 ARGV = "&[Bytes]"
-MLIR = {"Int": "i64", "usize": "i64", "Bool": "i1", ARGV: "i32"}
-LIMITS = {"Int": (-(1 << 63), (1 << 63) - 1), "usize": (0, (1 << 64) - 1), "Bool": (0, 1)}
+MLIR = {"Int": "i64", "usize": "i64", "Bool": "i1", "u8": "i8", ARGV: "i32", "Bytes": "!llvm.ptr"}
+LIMITS = {
+    "Int": (-(1 << 63), (1 << 63) - 1),
+    "usize": (0, (1 << 64) - 1),
+    "Bool": (0, 1),
+    "u8": (0, 255),
+}
 PREDICATES = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 NAME = r"[A-Za-z_][A-Za-z_0-9]*"
 
@@ -51,6 +55,10 @@ class Function:
     def symbol(self):
         return "@alunan_" + self.name.replace("#", "_")
 
+    @property
+    def has_index(self):
+        return any(inst.op == "index" for block in self.blocks.values() for inst in block.instructions)
+
 
 def expect(pattern, text):
     match = re.fullmatch(pattern, text)
@@ -66,10 +74,10 @@ def located(line, path):
 
 def instruction(line, types, path):
     text, loc = located(line, path)
-    dest, ty, rhs = expect(r"  (v[0-9]+): (Int|usize|Bool) = (.+)", text)
+    dest, ty, rhs = expect(r"  (v[0-9]+): (Int|usize|Bool|Bytes|u8) = (.+)", text)
     if types.setdefault(dest, ty) != ty:
         raise ValueError(f"inconsistent type for {dest} at {loc}")
-    if re.fullmatch(r"-?[0-9]+", rhs):
+    if ty in LIMITS and re.fullmatch(r"-?[0-9]+", rhs):
         low, high = LIMITS[ty]
         value = int(rhs)
         if not low <= value <= high:
@@ -81,6 +89,8 @@ def instruction(line, types, path):
         return Instruction(dest, "toInt", m.groups(), loc)
     if m := re.fullmatch(r"(v[0-9]+)\.len\(\)", rhs):
         return Instruction(dest, "len", m.groups(), loc)
+    if m := re.fullmatch(r"(v[0-9]+)\[(v[0-9]+)\]", rhs):
+        return Instruction(dest, "index", m.groups(), loc)
     if m := re.fullmatch(r"(v[0-9]+) (<=?|>=?|==|!=) (v[0-9]+)", rhs):
         return Instruction(dest, m[2], (m[1], m[3]), loc)
     callee, args = expect(rf"call ({NAME}#[0-9]+)\((.*)\)", rhs)
@@ -168,6 +178,54 @@ def block_arguments(fn):
     return {label: sorted(args) for label, args in live.items()}
 
 
+def verify_indices(fn):
+    # Single definitions and forward edges let each bound refer to one stable value.
+    defined = set(fn.params)
+    constants = {}
+    lengths = {}
+    false_bounds = {}
+    incoming = {"b0": {}}
+    for label, block in fn.blocks.items():
+        if label not in incoming:
+            continue
+        bounds = incoming[label]
+        for inst in block.instructions:
+            if inst.dest in defined:
+                raise ValueError(f"redefined {inst.dest} at {inst.loc}")
+            defined.add(inst.dest)
+            ty = fn.types[inst.dest]
+            if isinstance(inst.op, int) and ty == "usize":
+                constants[inst.dest] = inst.op
+            elif inst.op == "len":
+                lengths[inst.dest] = inst.args[0]
+            elif inst.op in ("<", "=="):
+                left, right = inst.args
+                if left not in lengths or right not in constants:
+                    continue
+                if inst.op == "<":
+                    false_bounds[inst.dest] = (lengths[left], constants[right])
+                elif constants[right] == 0:
+                    false_bounds[inst.dest] = (lengths[left], 1)
+            elif inst.op == "index":
+                base, index = inst.args
+                if (fn.types[base], ty) not in ((ARGV, "Bytes"), ("Bytes", "u8")):
+                    raise ValueError(f"invalid index types at {inst.loc}")
+                if index not in constants or constants[index] >= bounds.get(base, 0):
+                    raise ValueError(f"unproved index for {ty} = {base}[{index}] at {inst.loc}")
+
+        for arm, target in enumerate(block.targets):
+            if int(target[1:]) <= int(label[1:]):
+                raise ValueError(f"back edge in indexed function at {block.loc}")
+            edge = bounds.copy()
+            if arm == 1 and block.value in false_bounds:
+                base, minimum = false_bounds[block.value]
+                edge[base] = max(edge.get(base, 0), minimum)
+            if target in incoming:
+                other = incoming[target]
+                edge = {k: min(edge[k], other[k]) for k in edge.keys() & other.keys()}
+            incoming[target] = edge
+
+
 def expression(inst, values, types, functions):
     op = inst.op
     ty = types[inst.dest]
@@ -178,8 +236,10 @@ def expression(inst, values, types, functions):
     if op == "len":
         if operands == [ARGV] and ty == "usize":
             return f"arith.extui {args} : i32 to i64"
-    elif ARGV in operands:
-        raise ValueError(f"only len is supported on argv at {inst.loc}")
+        if operands == ["Bytes"] and ty == "usize":
+            return f"func.call @strlen({args}) : (!llvm.ptr) -> i64"
+    elif ARGV in operands or "Bytes" in operands:
+        raise ValueError(f"unsupported argument use at {inst.loc}")
     elif op in ("copy", "toInt"):
         source, result = (ty, ty) if op == "copy" else ("usize", "Int")
         if operands == [source] and ty == result:
@@ -208,6 +268,9 @@ def emit_function(fn, functions):
     types = fn.types
     inputs = block_arguments(fn)
     params = ", ".join(f"%{p}: {MLIR[types[p]]}" for p in fn.params)
+    if fn.has_index:
+        verify_indices(fn)
+        params += ", %argv: !llvm.ptr"
     result = MLIR[fn.result]
     linkage = "attributes {llvm.linkage = #llvm.linkage<internal>}"
     lines = [f"  func.func private {fn.symbol}({params}) -> {result} {linkage} {{"]
@@ -221,8 +284,18 @@ def emit_function(fn, functions):
             args = ", ".join(f"{v}: {MLIR[types[p]]}" for p, v in values.items())
             lines.append(f"  ^{label}" + (f"({args})" if args else "") + ":")
         for i, inst in enumerate(block.instructions):
-            rhs = expression(inst, values, types, functions)
             dest = f"%{label}_{inst.dest}_{i}"
+            if inst.op == "index":
+                base, index = inst.args
+                pointer = "%argv" if types[base] == ARGV else values[base]
+                element = MLIR[types[inst.dest]]
+                lines.append(
+                    f"    {dest}_ptr = llvm.getelementptr {pointer}[{values[index]}] "
+                    f": (!llvm.ptr, i64) -> !llvm.ptr, {element} {inst.loc}"
+                )
+                rhs = f"llvm.load {dest}_ptr : !llvm.ptr -> {element}"
+            else:
+                rhs = expression(inst, values, types, functions)
             lines.append(f"    {dest} = {rhs} {inst.loc}")
             values[inst.dest] = dest
 
@@ -262,6 +335,11 @@ def lower(dump, source):
     main = entries[0]
     body = "\n".join(emit_function(fn, functions) for fn in functions.values())
     params, args, signature = ("%argc: i32", "%argc", "i32") if main.params else ("", "", "")
+    if main.has_index:
+        body = "  func.func private @strlen(!llvm.ptr) -> i64\n" + body
+        params += ", %argv: !llvm.ptr"
+        args += ", %argv"
+        signature += ", !llvm.ptr"
     # One unsigned test also excludes negative Int results.
     return f"""module {{
 {body}

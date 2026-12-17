@@ -24,6 +24,21 @@ COUNT_BRANCH = """fn main(args: &[Bytes]) -> Int {
     if args.len() <= 255 { toInt(args.len()) } else { 41 }
 }
 """
+GLOB_GUARD = """fn main(argv: &[Bytes]) -> Int {
+    if argv.len() < 2 { return 11; }
+    let value = argv[1];
+    if value.len() == 0 { return 12; }
+    if value[0] == b'!' { return 13; }
+    if value[0] > b'~' { 15 } else { 14 }
+}
+"""
+SECOND_BYTE = """fn main(args: &[Bytes]) -> Int {
+    if args.len() < 3 { return 11; }
+    let value = args[2];
+    if value.len() < 2 { return 12; }
+    if value[1] < b'Z' { 15 } else { 14 }
+}
+"""
 
 
 def checked(source, *options):
@@ -49,6 +64,7 @@ fn main(inputs: &[Bytes]) -> Int {
 """
         cls.compare = checked(status + comparison)
         cls.choose = checked(CHOOSE)
+        cls.glob = checked(GLOB_GUARD)
 
     def test_programs(self):
         for dump, cases in [
@@ -60,6 +76,14 @@ fn main(inputs: &[Bytes]) -> Int {
             (self.count, {0: 1, 1: 2, 2: 3, 254: 255, 255: 2, 256: 2}),
             (self.compare, {0: 41, 1: 2, 254: 41, 255: 2, 256: 2}),
             (checked(COUNT_BRANCH), {0: 1, 254: 255, 255: 41}),
+            (self.glob, {
+                (): 11, ("",): 12, ("!abc",): 13, ("x!",): 14, ("~",): 14,
+                (b"\x7f",): 15, (b"\x80",): 15, (b"\xff",): 15,
+            }),
+            (checked(SECOND_BYTE), {
+                ("ab",): 11, ("ab", "a"): 12, ("ab", "aA"): 15, ("ab", "AZ"): 14,
+                ("ab", b"A\xff"): 14,
+            }),
         ]:
             with self.subTest(dump=dump), tempfile.TemporaryDirectory() as directory:
                 out = Path(directory)
@@ -74,7 +98,8 @@ fn main(inputs: &[Bytes]) -> Int {
                 subprocess.run(["cc", out / "mask.o", "-o", out / "run"], check=True)
                 for user_args, expected in cases.items():
                     with self.subTest(user_args=user_args):
-                        result = subprocess.run([out / "run"] + ["x"] * user_args, check=False)
+                        args = ["x"] * user_args if isinstance(user_args, int) else user_args
+                        result = subprocess.run([out / "run", *args], check=False)
                         self.assertEqual(result.returncode, expected)
 
     def test_locations(self):
@@ -84,6 +109,11 @@ fn main(inputs: &[Bytes]) -> Int {
         self.assertIn(r'absent \"file\".alu":81:17', mlir)
         dump = self.count.replace("v0.len()  @4:45", "v0.len()  @91:27")
         self.assertIn(r'absent \"file\".alu":91:27', lower(dump, source))
+        mlir = lower(self.glob, source)
+        self.assertRegex(mlir, r'llvm\.load .*":3:17\)')
+        self.assertRegex(mlir, r'@strlen\(.*":4:8\)')
+        self.assertRegex(mlir, r'llvm\.load .*":5:8\)')
+        self.assertRegex(mlir, r'llvm\.load .*":6:8\)')
 
     def test_foreign_target(self):
         for target in ["wasm32-wasip2", "aarch64-unknown-linux-gnu"]:
@@ -99,6 +129,41 @@ fn main(inputs: &[Bytes]) -> Int {
     if args.len() > 0 { if args[0].len() == 0 { 0 } else { 1 } } else { 2 }
 }""")
         self.assert_rejected(graph, "Bytes = v0[")
+
+    def test_illegal_loads(self):
+        for before, after in [
+            ("v1 < v2", "v1 >= v2"),
+            ("v7 == v8", "v7 != v8"),
+            ("then b3 else b4", "then b4 else b3"),
+            ("return v4", "jump b2"),
+            ("return v10", "jump b6"),
+            ("return v15", "jump b4"),
+            ("v5: usize = 1", "v5: usize = 2"),
+            ("v11: usize = 0", "v11: usize = 1"),
+            ("v16: usize = 0", "v16: usize = 1"),
+            ("v6[v16]", "v6[v7]"),
+            ("v7 == v8", "v1 == v8"),
+            ("v7: usize = v6.len()", "v22: usize = 0  @4:8\n  v23: Bytes = v0[v22]  @4:8\n"
+             "  v7: usize = v23.len()"),
+            ("v8: usize = 0", "v8: usize = 1"),
+            ("b4:", "b4:\n  v6: Bytes = v0[v5]  @5:8"),
+            ("if v9", "v9: Bool = 0  @4:8\n  if v9"),
+            ("v6[v11]", "v0[v11]"),
+            ("v5: usize", "v5: Int"),
+            ("v11: usize", "v11: u8"),
+            ("v6: Bytes", "v6: usize"),
+            ("v0[v5]", "0"),
+            ("v7: usize", "v7: Int"),
+            ("v12: u8", "v12: Int"),
+            ("v13: u8", "v13: usize"),
+            ("u8 = 33", "u8 = 256"),
+            ("u8 = 33", "u8 = -1"),
+            ("v12 == v13", "v6 == v6"),
+        ]:
+            with self.subTest(before=before, after=after):
+                self.assertIn(before, self.glob)
+                with self.assertRaises(ValueError):
+                    lower(self.glob.replace(before, after, 1), Path("program.alu"))
 
     def assert_rejected(self, graph, reason):
         result = subprocess.run(
