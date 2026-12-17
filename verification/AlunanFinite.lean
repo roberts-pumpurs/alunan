@@ -11,6 +11,22 @@ structure Event where
   site : String
   deriving ToJson
 
+structure Exchange where
+  input : List Nat
+  output : List Nat
+  deriving ToJson
+
+structure Schedule where
+  read : Nat
+  write : Nat
+  deriving ToJson
+
+structure StreamPlan where
+  setup : Exchange
+  finish : Exchange
+  schedules : List Schedule
+  deriving ToJson
+
 -- A finite deterministic action table. Include each choice in the action arguments.
 structure Case {ρ : Type} (σ κ : Type) (th : ρ) where
   spec : Name
@@ -26,11 +42,13 @@ structure Case {ρ : Type} (σ κ : Type) (th : ρ) where
   assumptions : List String
   bounds : List String
   cutoff : Option Nat := none
+  stream : Option (StreamPlan × (σ → κ → σ → Exchange)) := none
 
 structure Edge where
   label : String
   event : Event
   destination : Nat
+  wire : Option Exchange
   deriving ToJson
 
 structure Node where
@@ -62,7 +80,8 @@ private def graph (c : Case σ κ th) (p : SafetyProperty ρ σ) : IO (Array Nod
       if dest == work.size then
         seen := seen.insert next dest
         work := work.push next
-      edges := edges.push (Edge.mk (reprStr a) (c.observe s a next) dest)
+      edges := edges.push (Edge.mk (reprStr a) (c.observe s a next) dest
+        (c.stream.map fun (_, project) => project s a next))
     nodes := nodes.push (Node.mk (reprStr s) (p.holdsOn th s) (c.accepts s) edges)
   return nodes
 
@@ -96,6 +115,7 @@ def run {T : Type → Type} [Concrete.LabelTable κ T] [Display κ]
     | _ => throw <| IO.userError "unexpected Veil outcome"
   let report := Json.mkObj [("version", toJson 1), ("property", toJson p.name.toString),
     ("assumptions", toJson c.assumptions), ("bounds", toJson c.bounds),
+    ("stream", toJson (c.stream.map Prod.fst)),
     ("initial", toJson (reprStr c.initial)), ("nodes", toJson nodes),
     ("witness", toJson (c.witness.map reprStr)), ("search", search)]
   IO.FS.writeFile "graph.json" report.compress

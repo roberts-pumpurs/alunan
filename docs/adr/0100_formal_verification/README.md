@@ -35,7 +35,8 @@ after erasure. The [Lean library](../../../verification/Alunan.lean)
 defines execution. Run `python3 tests/verification.py` on macOS for
 the proof package checks. For Veil, follow the
 [setup](../0141-finite-models.md#running-the-checks) and run
-`python3 tests/finite.py`. Open work includes concrete replay,
+`python3 tests/finite.py`. [TCP replay](../0142-stream-replay.md) checks one
+connection. Open work includes other simulated providers,
 stateful handlers, temporal checks and the stream loop.
 
 ## Decisions

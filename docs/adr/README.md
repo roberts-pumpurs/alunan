@@ -226,4 +226,5 @@ a hardware-independent example before adopting it as a general rule.
 * [0140. Required Lean proofs](0140-required-lean-proofs.md)
 * [0112. Proof and state machine views](0100_formal_verification/0112-views.md)
 * [0141. Run and replay finite Veil checks](0141-finite-models.md)
+* [0142. Replay finite traces against a borrowed TCP stream](0142-stream-replay.md)
 * [0113. Rust dependencies in formal proofs](0100_formal_verification/0113-rust.md)

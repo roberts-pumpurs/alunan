@@ -1,7 +1,8 @@
 //! Replay deterministic actions against the generated Veil graph. Rebuild the
 //! graph on every invocation, including when a report supplies the input path.
 mod view;
-use super::{Command, Pin, Set, key, targets};
+use super::{Checked, Command, Pin, Set, key, targets};
+use crate::compiler::replay::{Exchange, Run, StreamPlan};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 pub use view::Level;
@@ -17,6 +18,7 @@ pub struct Graph {
     nodes: Vec<Node>,
     witness: Vec<String>,
     search: Search,
+    stream: Option<StreamPlan>,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +44,8 @@ struct Edge {
     label: String,
     event: Event,
     destination: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wire: Option<Exchange>,
 }
 
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
@@ -122,6 +126,10 @@ pub struct Report {
     transitions: usize,
     trace: Option<Trace>,
     diagnostic: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stream: Option<StreamPlan>,
+    #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    concrete: Vec<Run>,
 }
 
 impl Graph {
@@ -138,6 +146,7 @@ impl Graph {
             for edge in &node.edges {
                 let e = &edge.event;
                 if edge.destination >= self.nodes.len()
+                    || edge.wire.is_some() != self.stream.is_some()
                     || edge.label.is_empty()
                     || !labels.insert(&edge.label)
                     || e.actor.is_empty()
@@ -256,6 +265,8 @@ impl Report {
             transitions: 0,
             trace: None,
             diagnostic: None,
+            stream: None,
+            concrete: vec![],
         }
     }
 
@@ -281,6 +292,13 @@ impl Report {
     pub fn check(&mut self, graph: &Graph, prior: Option<&Self>) -> Result<(), String> {
         if graph.version != 1 || graph.property != self.property {
             return Err("wrong model property or schema".into());
+        }
+        if self.dependencies.job.tcp() != graph.stream.is_some() {
+            return Err("model stream plan and manifest TCP replay must agree".into());
+        }
+        if let Some(plan) = &graph.stream {
+            plan.validate()?;
+            self.stream = Some(plan.clone());
         }
         self.assumptions = graph.assumptions.clone();
         self.bounds = graph.bounds.clone();
@@ -331,6 +349,7 @@ impl Report {
             let path =
                 graph.follow(original.steps.iter().map(|s| &s.edge.label), Some(original))?;
             if !self.matches(old)
+                || old.stream != self.stream
                 || old.assumptions != self.assumptions
                 || old.bounds != self.bounds
                 || old.sites != self.sites
@@ -348,15 +367,36 @@ impl Report {
         Ok(())
     }
 
+    pub fn replay_tcp(&mut self, unit: &Checked, entry: usize) -> Result<(), String> {
+        let stream = self.stream.as_ref().ok_or("missing stream plan")?;
+        let path = self.trace.as_ref().ok_or("missing replay trace")?;
+        let mut phases = vec![&stream.setup];
+        for step in &path.steps {
+            phases.push(step.edge.wire.as_ref().ok_or("missing stream exchange")?);
+        }
+        phases.push(&stream.finish);
+        for &schedule in &stream.schedules {
+            self.concrete.push(
+                unit.program
+                    .replay_tcp(entry, &unit.sources, &phases, schedule)?,
+            );
+        }
+        Ok(())
+    }
+
     pub fn completed(&self) -> bool {
         self.completed
     }
     pub fn status(&self) -> u8 {
-        self.outcome.status().0
+        self.concrete
+            .iter()
+            .map(Run::status)
+            .fold(self.outcome.status().0, u8::max)
     }
 
     pub fn emit(&self, command: Command<'_>, json: bool) -> Result<u8, String> {
-        let (code, outcome) = self.outcome.status();
+        let (_, outcome) = self.outcome.status();
+        let code = self.status();
         if json {
             println!(
                 "{}",
@@ -382,6 +422,9 @@ impl Report {
             }
             if let Some(root) = &self.coverage_intent {
                 eprintln!("Coverage intent {root}. No implementation proof.");
+            }
+            for run in &self.concrete {
+                run.emit();
             }
             if matches!(command, Command::Explain(_)) {
                 println!(

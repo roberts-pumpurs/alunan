@@ -36,6 +36,33 @@ private def event (_ : Snapshot) (frame : Frame) (s : Snapshot) : Event :=
   | .Continue => emit "Continue" "continuation" "append"
   | .Finish => emit "Finish" "final continuation" s!"deliver {reprStr s.delivered}"
 
+private def ascii (s : String) : List Nat := s.toList.map Char.toNat
+
+-- Fixed masks make the fixture reproducible. These bytes never reach a network.
+private def masked (header : Nat) (payload : List Nat) : List Nat :=
+  let mask := [37, 83, 91, 17]
+  [header, 128 + payload.length] ++ mask ++ payload.zipWith (· ^^^ ·) mask
+
+private def session : StreamPlan := {
+  setup := {
+    input := ascii ("GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n" ++
+      "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" ++
+      "Sec-WebSocket-Version: 13\r\n\r\n")
+    output := ascii ("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n" ++
+      "Upgrade: websocket\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n")
+  }
+  finish := ⟨masked 136 [3, 232], [136, 2, 3, 232]⟩
+  schedules := [⟨4096, 4096⟩, ⟨2, 3⟩, ⟨1, 1⟩]
+}
+
+private def wire (_ : Snapshot) (frame : Frame) (s : Snapshot) : Exchange :=
+  match frame with
+  | .StartText => ⟨masked 1 [97], []⟩
+  | .StartBinary => ⟨masked 2 [97], []⟩
+  | .Ping => ⟨masked 137 [63], [138, 1, 63]⟩
+  | .Continue => ⟨masked 0 [], []⟩
+  | .Finish => ⟨masked 128 [98], [if s.delivered == .Text then 129 else 130, 2, 97, 98]⟩
+
 private def scenario (th : Config) : Case Snapshot Frame th := {
   spec := ``Fragments.sameType
   system := (letI : LogSwitch := ⟨false⟩; enumerableTransitionSystem Kind th)
@@ -45,6 +72,7 @@ private def scenario (th : Config) : Case Snapshot Frame th := {
   reference := nextState th
   terminal := fun s => s.delivered != .Idle
   observe := event
+  stream := some (session, wire)
   witness := [.StartText, .Ping, .Continue, .Finish]
   accepts := fun s => s.pinged && s.delivered == .Text
   assumptions := ["Valid frames", "Successful transfers", s!"corruptOnPing={th.corruptOnPing}"]

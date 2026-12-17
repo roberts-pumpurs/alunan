@@ -86,6 +86,12 @@ class Package:
     def replay(self, status=0):
         return self.run("verify", "replay", self.trace, "--locked", status=status)
 
+    def replay_json(self, status=0):
+        result = self.run(
+            "verify", "replay", self.trace, "--locked", "--json", status=status
+        )
+        return json.loads(result.stdout)
+
 
 def fragments(work):
     shutil.copytree(APP / "src", work / "src")
@@ -103,9 +109,39 @@ def fragments(work):
         ).stderr
     )
     record = pkg.explore("established", 0)
-    assert record["coverage_intent"] == "server::frames.alu::receive"
+    assert record["coverage_intent"] == "server::server.alu::connection"
     assert record["completed"] and (record["states"], record["transitions"]) == (9, 14)
-    assert "deliver Text" in pkg.replay().stdout
+    assert "concrete" not in record
+    replayed = pkg.replay_json()
+    assert replayed["outcome"] == "established" and replayed["evidence"] == "replay"
+    runs = replayed["concrete"]
+    assert [r["schedule"] for r in runs] == record["stream"]["schedules"]
+    steps = record["trace"]["steps"]
+    phases = [
+        record["stream"]["setup"],
+        *(step["edge"]["wire"] for step in steps),
+        record["stream"]["finish"],
+    ]
+    assert bytes(phases[2]["output"]) == b"\x8a\x01?"
+    assert bytes(phases[4]["output"]) == b"\x81\x02ab"
+    for run in runs:
+        assert run["outcome"] == "matched", run["diagnostic"]
+        events = run["events"]
+        assert [e["occurrence"] for e in events] == list(range(1, len(events) + 1))
+        for index, phase in enumerate(phases):
+            requests = [e for e in events if e["phase"] == index]
+            for op, key, limit in [
+                ("NetReceive.read", "input", "read"),
+                ("NetSend.write", "output", "write"),
+            ]:
+                transfers = [e for e in requests if e["operation"] == op]
+                assert sum(e["transferred"] for e in transfers) == len(phase[key])
+                assert all(
+                    0 < e["transferred"] <= min(e["requested"], run["schedule"][limit])
+                    for e in transfers
+                )
+    assert len(runs[0]["events"]) < len(runs[1]["events"]) < len(runs[2]["events"])
+    print("Replayed upgrade, pong, fragmented echo and close with partial transfers")
     protocol = pkg.graph("protocol")
     assert protocol["evidence"] == record
     assert len(protocol["nodes"]) == 9 and len(protocol["edges"]) == 14
@@ -130,6 +166,25 @@ def fragments(work):
     source.write_text(text)
     print("WebSocket model preserved the first opcode, replay rejected stale source")
 
+    steps[1]["edge"]["wire"]["output"][0] ^= 1
+    pkg.trace.write_text(json.dumps(record))
+    assert "step 2: observation mismatch" in pkg.replay(2).stderr
+    server = work / "src/bin/server.alu"
+    original = server.read_text()
+    server.write_text(original.replace("message.opcode()", "Opcode.Binary"))
+    pkg.explore("established", 0)
+    mismatch = pkg.replay_json(1)
+    assert mismatch["outcome"] == "established"
+    for run in mismatch["concrete"]:
+        assert run["outcome"] == "mismatch"
+        assert (
+            "step 4" in run["diagnostic"]
+            and "expected 0x81, got 0x82" in run["diagnostic"]
+        )
+        assert "sendAll.alu" in run["events"][-1]["site"]
+    server.write_text(original)
+    print("Rejected edited pong and located incorrect echo in the Alunan handler")
+
     binary = work / "client"
     pkg.run("build", "--bin", "client", "--locked", "-o", binary)
     old = binary.stat()
@@ -137,6 +192,11 @@ def fragments(work):
     assert "stale model trace" in pkg.replay(status=2).stderr
     bad = pkg.explore("violated", 1)
     assert "deliver Binary" in bad["trace"]["steps"][-1]["edge"]["event"]["effect"]
+    divergent = pkg.replay_json(1)
+    assert divergent["outcome"] == "violated"
+    assert all(
+        "expected 0x82, got 0x81" in r["diagnostic"] for r in divergent["concrete"]
+    )
     for cmd in [
         ["check"],
         ["run", "--bin", "client"],
@@ -150,6 +210,49 @@ def fragments(work):
     wrong = pkg.explore("error", 2)
     assert "wrong property" in wrong["diagnostic"] and not wrong["completed"]
     print("Rejected a different property from the same model")
+
+
+def stream_limits(work):
+    shutil.copytree(APP / "src", work / "src")
+    shutil.copy(APP / "alunan.toml", work)
+    pkg = Package(work, APP / "model", APP / "fragments.toml")
+    pkg.manifest.write_text(
+        pkg.header
+        + "\n"
+        + pkg.declaration.replace("server.alu::connection", "server.alu::main")
+    )
+    assert (
+        "TCP replay requires fn(&TcpStream)"
+        in pkg.run("verify", "lock", status=2).stderr
+    )
+    server = work / "src/bin/server.alu"
+    original = server.read_text()
+    pkg.manifest.write_text(pkg.header + "\n" + pkg.declaration)
+    header, connection = original.split("fn connection", 1)
+    server.write_text(
+        header.replace("std::io::ReadError", "std::io::{Stdout, ReadError}")
+        + "fn connection"
+        + connection.replace("needs ", "needs Stdout, ")
+    )
+    assert "TCP replay allows only" in pkg.run("verify", "lock", status=2).stderr
+    server.write_text(
+        original.replace(
+            "    match acceptUpgrade",
+            """    let mut i = 0;
+    while i < 4097 { discard NetReceive.wait(stream); i += 1; }
+    match acceptUpgrade""",
+        )
+    )
+    pkg.select("interleaved")
+    pkg.explore("established", 0)
+    limited = pkg.replay_json(2)
+    assert limited["outcome"] == "established"
+    for run in limited["concrete"]:
+        assert run["outcome"] == "unknown"
+        assert len(run["events"]) == run["request_limit"] == 4096
+    print(
+        "Rejected a launch root and kept the model result at the stream request limit"
+    )
 
 
 def retry(work):
@@ -202,5 +305,7 @@ def retry(work):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         fragments(Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
+        stream_limits(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         retry(Path(directory))

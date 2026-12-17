@@ -185,6 +185,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0139. Report refinement](adr/0139-report-refinement.md) | Accepted for the checked IR prototype | Prove request order, reply identity and return values for one report. |
 | [0140. Required Lean proofs](adr/0140-required-lean-proofs.md) | Accepted for dependency-free Lean projects on macOS | Check approved package claims before installing or running a binary. |
 | [0141. Finite Veil checks](adr/0141-finite-models.md) | Accepted for deterministic finite action tables on macOS | Check fragment handling and replay a lost reply through two charges. |
+| [0142. TCP trace replay](adr/0142-stream-replay.md) | Accepted for one connection on macOS | Compare the checked server with a model under three transfer limits. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

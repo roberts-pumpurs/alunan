@@ -1,5 +1,6 @@
 mod dump;
 mod interpret;
+pub(crate) use interpret::replay;
 mod lower;
 mod resolve;
 

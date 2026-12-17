@@ -364,6 +364,11 @@ impl Project {
             audit: digest(
                 match job {
                     Job::Lean { .. } => AUDIT,
+                    Job::Veil { .. } if job.tcp() => concat!(
+                        include_str!("finite.rs"),
+                        include_str!("../adr_0036_compiler_architecture/interpret.rs"),
+                        include_str!("../adr_0036_compiler_architecture/interpret/replay.rs")
+                    ),
                     Job::Veil { .. } => include_str!("finite.rs"),
                 }
                 .as_bytes(),

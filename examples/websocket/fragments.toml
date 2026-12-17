@@ -1,7 +1,8 @@
 [verify.fragments]
 kind = "veil"
 project = "model"
-root = "server::frames.alu::receive"
+root = "server::server.alu::connection"
+replay = "tcp"
 model = "FragmentCases"
 check = "interleaved"
 spec = "Fragments.sameType"

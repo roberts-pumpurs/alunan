@@ -37,7 +37,8 @@ names the model registration and safety predicate independently.
 [verify.fragments]
 kind = "veil"
 project = "model"
-root = "server::frames.alu::receive"
+root = "server::server.alu::connection"
+replay = "tcp"
 model = "FragmentCases"
 check = "interleaved"
 spec = "Fragments.sameType"
@@ -138,7 +139,8 @@ source site, occurrence and successor before checking the final result.
 The duplicate trace charges at steps 4 and 11 and loses the reply at
 step 5. Moving an acknowledgement before its request fails at step 1.
 Replaying a violation still returns one. Invalid or stale input returns
-two. Replay runs no application I/O.
+two. With [TCP replay](0142-stream-replay.md), the interpreter then
+runs the checked root against the model's simulated stream.
 
 The [views](../../src/adr_0110_verification/finite/view.rs) render
 Mermaid or versioned JSON. Protocol includes every reachable edge.

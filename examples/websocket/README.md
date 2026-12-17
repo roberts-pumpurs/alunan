@@ -51,6 +51,10 @@ test](verify.py) for the corresponding exchange. The [model
 declaration](fragments.toml) runs separately from the version proof.
 [ADR 0141](../../docs/adr/0141-finite-models.md) shows how to replay
 the four steps and render the full nine-state graph.
+[ADR 0142](../../docs/adr/0142-stream-replay.md) explains how replay
+calls [connection](src/bin/server.alu) with a simulated stream.
+The one-byte schedule checks the upgrade, pong, text echo and close
+in 325 requests.
 
 The upgrade calls [SHA-1](../../src/library/sha1.alu) and
 [Base64](../../src/library/base64.alu) in core. The client asks the

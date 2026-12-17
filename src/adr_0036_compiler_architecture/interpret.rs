@@ -1,3 +1,4 @@
+pub(crate) mod replay;
 use super::Program;
 use crate::adr_0029_scoped_io::append::{self, Append, Directory, File, denied};
 use crate::adr_0047_abort::Aborted;
@@ -475,13 +476,14 @@ impl Reporter<'_> {
 }
 
 #[derive(Default)]
-struct Work {
+struct Work<'a> {
+    tcp: Option<replay::Tcp<'a>>,
     steps: usize,
     depth: usize,
     exhausted: bool,
 }
 
-impl Work {
+impl Work<'_> {
     fn charge(&mut self, n: usize) -> Result<(), Aborted> {
         if n > self.steps || self.depth == 0 {
             self.exhausted = true;
@@ -638,20 +640,20 @@ impl Program {
         allocators: &mut [&mut dyn Allocator],
         io: &mut Io<'_>,
     ) -> Result<Value<'a>, Aborted> {
-        self.interpret::<false>(index, scope, stack, allocators, io, &mut Work::default())
+        self.interpret::<false, false>(index, scope, stack, allocators, io, &mut Work::default())
     }
 
-    fn interpret<'scope, 'a: 'scope, const BOUNDED: bool>(
+    fn interpret<'scope, 'a: 'scope, const BOUNDED: bool, const REPLAY: bool>(
         &'a self,
         index: usize,
         mut scope: Scope<'scope>,
         stack: &mut Vec<Value<'a>>,
         allocators: &mut [&mut dyn Allocator],
         io: &mut Io<'_>,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Value<'a>, Aborted> {
         let mut body = &self.bodies[index];
-        if BOUNDED {
+        if BOUNDED || REPLAY {
             work.charge(body.locals.len())?;
             work.depth -= 1;
         }
@@ -677,7 +679,7 @@ impl Program {
         let mut block = body.entry;
         let result = 'run: loop {
             let code = &body.blocks[block];
-            if BOUNDED {
+            if BOUNDED || REPLAY {
                 work.charge(1 + code.instructions.len())?;
             }
             for instr in &code.instructions {
@@ -710,6 +712,15 @@ impl Program {
                 let get = |id: LocalId| &stack[scope.slot(id)];
                 let value = match &instr.op {
                     Op::Comptime(..) => unreachable!("comptime calls folded before execution"),
+                    Op::Rust(..)
+                    | Op::FixedArena(_)
+                    | Op::OpenFile { .. }
+                    | Op::Read(_)
+                    | Op::Write(..)
+                        if REPLAY =>
+                    {
+                        return Err(Aborted);
+                    }
                     Op::Rust(..) => unreachable!("Rust imports require native execution"),
                     Op::Abort => return Err(Aborted),
                     Op::Bytes(bytes) => Value::Bytes(bytes),
@@ -848,7 +859,7 @@ impl Program {
                     }
                     Op::MatchesPath(rule, path) => {
                         let (rule, path) = (get(*rule).bytes(stack), get(*path).bytes(stack));
-                        if BOUNDED {
+                        if BOUNDED || REPLAY {
                             work.charge(rule.len() + path.len())?;
                         }
                         Value::Scalar(usize::from(append::matches(rule, path)))
@@ -1076,12 +1087,17 @@ impl Program {
                         };
                         get(*source).subview(scope.slot(*source), start, end)
                     }
-                    Op::Array(init, size) => Value::Array(match init {
-                        crate::moves::ArrayInit::Fill(byte) => {
-                            vec![*byte; *size].into_boxed_slice()
+                    Op::Array(init, size) => {
+                        if REPLAY {
+                            work.charge(*size)?;
                         }
-                        crate::moves::ArrayInit::Copy(src) => get(*src).bytes(stack).into(),
-                    }),
+                        Value::Array(match init {
+                            crate::moves::ArrayInit::Fill(byte) => {
+                                vec![*byte; *size].into_boxed_slice()
+                            }
+                            crate::moves::ArrayInit::Copy(src) => get(*src).bytes(stack).into(),
+                        })
+                    }
                     Op::Store(array, index, value) => {
                         let i = get(*index).scalar();
                         let byte = get(*value).scalar() as u8;
@@ -1198,7 +1214,7 @@ impl Program {
                                 body = &self.bodies[*next];
                                 scope.body = body;
                                 scope.bindings.clear();
-                                if BOUNDED {
+                                if BOUNDED || REPLAY {
                                     work.charge(body.locals.len())?;
                                 }
                                 stack.resize_with(scope.base + body.locals.len(), || {
@@ -1211,8 +1227,18 @@ impl Program {
                                 match scope.method(*provider, *slot) {
                                     Ok(method) => method,
                                     Err(index) => {
-                                        let result =
-                                            self.services[index].request(args, &scope, stack);
+                                        let result = if REPLAY {
+                                            Ok(work.tcp.as_mut().unwrap().request(
+                                                index,
+                                                *slot,
+                                                args,
+                                                &scope,
+                                                stack,
+                                                &body.sites[instr.site],
+                                            )?)
+                                        } else {
+                                            self.services[index].request(args, &scope, stack)
+                                        };
                                         stack[scope.slot(instr.dest)] = Value::plain(result);
                                         continue;
                                     }
@@ -1231,7 +1257,7 @@ impl Program {
                             providers: &call.providers,
                             body: &self.bodies[call.function],
                         };
-                        self.interpret::<BOUNDED>(
+                        self.interpret::<BOUNDED, REPLAY>(
                             call.function,
                             child,
                             stack,
@@ -1549,7 +1575,7 @@ impl Program {
                 },
             };
         };
-        if BOUNDED {
+        if BOUNDED || REPLAY {
             work.depth += 1;
         }
         stack.truncate(scope.base);
@@ -1562,7 +1588,7 @@ impl Program {
         &'a self,
         function: usize,
         mut stack: Vec<Value<'a>>,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Option<usize> {
         work.depth = 32;
         work.exhausted = false;
@@ -1578,7 +1604,8 @@ impl Program {
             output: &mut io::sink(),
             diagnostics: &mut io::sink(),
         };
-        let result = self.interpret::<true>(function, scope, &mut stack, &mut [], &mut io, work);
+        let result =
+            self.interpret::<true, false>(function, scope, &mut stack, &mut [], &mut io, work);
         match result {
             Ok(Value::Scalar(n)) => Some(n),
             _ => None,

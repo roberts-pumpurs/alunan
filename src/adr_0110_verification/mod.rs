@@ -14,6 +14,12 @@ use std::collections::{BTreeMap as Map, BTreeSet as Set};
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Replay {
+    Tcp,
+}
+
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Job {
     Lean {
@@ -29,6 +35,8 @@ pub enum Job {
         spec: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         root: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replay: Option<Replay>,
     },
 }
 
@@ -48,6 +56,24 @@ fn qualified(item: &str) -> Result<(), String> {
 }
 
 impl Job {
+    fn entry(&self, unit: &Checked, item: &str) -> Result<usize, String> {
+        let index = adr_0102_lean::locate(&unit.program, &unit.sources, item)?;
+        if self.tcp() {
+            unit.program.validate_tcp(index)?;
+        }
+        Ok(index)
+    }
+
+    fn tcp(&self) -> bool {
+        matches!(
+            self,
+            Self::Veil {
+                replay: Some(Replay::Tcp),
+                ..
+            }
+        )
+    }
+
     fn project(&self) -> &Path {
         match self {
             Self::Lean { project, .. } | Self::Veil { project, .. } => project,
@@ -85,6 +111,9 @@ impl Job {
             if root == "lib" && lib && bins.contains_key(root) {
                 return Err("ambiguous verification root lib".into());
             }
+        }
+        if self.tcp() && self.root().is_none() {
+            return Err("TCP replay requires a root".into());
         }
         qualified(self.spec())?;
         match self {
@@ -451,11 +480,7 @@ fn checked_subject<'a>(
 
 // Coverage intent has no simulation theorem. Bind it conservatively to the
 // checked crate and all its original sources, including the source map.
-fn coverage(checked: Option<(&Checked, &str)>) -> Result<String, String> {
-    let Some((unit, item)) = checked else {
-        return Ok(String::new());
-    };
-    adr_0102_lean::locate(&unit.program, &unit.sources, item)?;
+fn coverage(unit: &Checked) -> String {
     let mut program = unit.program.dump(&unit.sources.text);
     for (path, text, _) in unit.sources.diagnostic_sources() {
         program.push_str(&key(&[
@@ -463,7 +488,7 @@ fn coverage(checked: Option<(&Checked, &str)>) -> Result<String, String> {
             text.as_bytes(),
         ]));
     }
-    Ok(program)
+    program
 }
 
 enum Report<'a> {
@@ -484,7 +509,7 @@ impl Plan<'_> {
         if self.command == Command::Lock {
             for &(package, name, job) in &self.jobs {
                 if let Some((unit, item)) = checked_subject(job, package, units)? {
-                    adr_0102_lean::locate(&unit.program, &unit.sources, item)?;
+                    job.entry(unit, item)?;
                 }
                 let pin = &locks[&relative(&graph.root, package)][name];
                 println!(
@@ -546,7 +571,10 @@ impl Plan<'_> {
                 Job::Veil {
                     model, check, spec, ..
                 } => {
-                    let program = coverage(checked)?;
+                    let checked = checked
+                        .map(|(unit, item)| job.entry(unit, item).map(|id| (unit, id)))
+                        .transpose()?;
+                    let program = checked.map(|(unit, _)| coverage(unit)).unwrap_or_default();
                     let pin = locked()?;
                     let mut report = finite::Report::new(owner, name, pin, model, check, &program);
                     let replay = self.replay.as_ref();
@@ -561,6 +589,9 @@ impl Plan<'_> {
                         Ok(graph) => {
                             if let Err(message) = report.check(&graph, replay) {
                                 report.failed(message);
+                            } else if report.completed() && replay.is_some() && job.tcp() {
+                                let (unit, entry) = checked.ok_or("missing TCP replay root")?;
+                                report.replay_tcp(unit, entry)?;
                             } else if report.completed()
                                 && let Command::Graph(_, level) = self.command
                             {
