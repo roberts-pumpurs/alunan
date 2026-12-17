@@ -80,7 +80,23 @@ static ssize_t trace_recv(int fd, void *buf, size_t n, int flags) {
 #define recv trace_recv
 
 static _Thread_local int interrupted, previous_sends;
+static _Thread_local int pressure;
+static int test_accept(int fd, struct sockaddr *addr, socklen_t *len) {
+  const char *mode = getenv("TRACE_WORKERS");
+  if (!pressure && mode && !strcmp(mode, "pressure")) {
+    pressure = 1;
+    errno = ENFILE;
+    return -1;
+  }
+  return accept(fd, addr, len);
+}
+#define accept test_accept
+
 static int test_clock(clockid_t id, struct timespec *t) {
+  if (pressure == 1 && id == CLOCK_MONOTONIC) {
+    *t = (struct timespec){0};
+    return 0;
+  }
   const char *mode = getenv("TRACE_WORKERS");
   if (mode && (!strcmp(mode, "upgrade") || !strcmp(mode, "write") ||
                !strcmp(mode, "fragment")) && id == CLOCK_MONOTONIC) {
@@ -97,6 +113,11 @@ static int test_clock(clockid_t id, struct timespec *t) {
 // expired read must close, before the next poll on this worker.
 static int test_poll(struct pollfd *fds, nfds_t n, int timeout) {
   const char *mode = getenv("TRACE_WORKERS");
+  if (pressure == 1) {
+    // Nothing else is live. A readable listener here would spin.
+    report(!n && timeout == 100 ? 'P' : 'X');
+    pressure = 2;
+  }
   if (task && (elapsed_ms == 9979 || elapsed_ms == 29979)) {
     report(timeout == 21 ? 'T' : 'X');
     elapsed_ms = elapsed_ms == 29979 ? 30000 : 10000;

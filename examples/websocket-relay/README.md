@@ -52,6 +52,10 @@ This example uses one worker to exercise [concurrent socket scopes](../../docs/a
 An upstream wait suspends that client's task. Other clients can proceed.
 The [echo server](../websocket/README.md) uses all available CPUs.
 
+The relay [budgets two descriptors](../../docs/adr/0168-tcp-admission.md)
+per downstream peer. With four free descriptors it accepts two peers.
+Both can send a request upstream while a third waits for admission.
+
 The relay allows [thirty seconds](../../docs/adr/0157-websocket-message-deadlines.md)
 to read the complete upstream reply. Pings do not extend that wait.
 On expiry it drops the upstream socket and sends close code 1011

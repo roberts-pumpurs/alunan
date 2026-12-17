@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 static int roots[3], count, listener_fd = -1;
@@ -52,14 +53,25 @@ static int release_fd(int fd) {
     int i = 0;
     while (i < count && roots[i] != fd)
       i++;
-    if (i == count)
-      abort();
-    tag = '1' + i;
+    if (i == count) {
+      // Only a temporary duplicate of the listener may close here.
+      struct sockaddr_storage actual, bound;
+      socklen_t a = sizeof actual, b = sizeof bound;
+      if (getsockname(fd, (struct sockaddr *)&actual, &a) ||
+          getsockname(listener_fd, (struct sockaddr *)&bound, &b) ||
+          a != b || memcmp(&actual, &bound, a))
+        abort();
+      if (!getenv("FAIL_PROBE_CLOSE"))
+        return close(fd);
+      tag = 'P';
+    } else {
+      tag = '1' + i;
+    }
   }
   if (write(STDOUT_FILENO, &tag, 1) != 1 || close(fd))
     abort();
   const char *fault = getenv("FAIL_RELEASE");
-  if (fault && *fault == tag) {
+  if (tag == 'P' || (fault && *fault == tag)) {
     errno = EINTR;
     return -1;
   }

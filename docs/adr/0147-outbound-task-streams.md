@@ -68,6 +68,8 @@ task or thread. The scheduler selects storage, while the stream loan
 identifies the socket. Returning from a visitor consumes its
 descriptor once, including when [close fails](0126-tcp-scope-results.md).
 
+[TCP admission](0168-tcp-admission.md) uses the peak outbound depth to
+leave room for upstream sockets before accepting a downstream peer.
 A task waits on one descriptor at a time. The dispatcher polls the
 descriptor that blocked the operation. Connect waits up to five
 seconds and checks the pending socket error after readiness. Reads

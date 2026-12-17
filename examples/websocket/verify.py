@@ -848,6 +848,65 @@ async def first_peer(port, upgraded):
     raise TimeoutError("test server startup")
 
 
+async def descriptor_pressure():
+    # Leave an inherited descriptor above the first free number.
+    launcher = """
+import os, resource, sys
+resource.setrlimit(resource.RLIMIT_NOFILE, (13, 13))
+os.dup2(0, 7)
+os.execv(sys.argv[1], sys.argv[1:])
+"""
+    port = unused_port()
+    env = dict(BASE, ALUNAN_THREADS="all", ALUNAN_LISTEN=endpoint(port))
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", launcher, BIN / "server", env=env, stdin=asyncio.subprocess.DEVNULL)
+    peers = []
+    try:
+        peers.append(await first_peer(port, True))
+        # Account for the loader's descriptors on translated Linux.
+        limit = 8
+        if sys.platform == "linux":
+            used = len(list(Path(f"/proc/{proc.pid}/fd").iterdir()))
+            limit = 1 + 13 - used
+        assert 2 <= limit <= 8, limit
+        for _ in range(limit - 1):
+            peers.append(await first_peer(port, True))
+        queued, pending = await asyncio.open_connection(HOST, port)
+        peers.append((queued, pending))
+        pending.write(upgrade())
+        try:
+            early = await asyncio.wait_for(queued.read(1), .25)
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError(f"expected a pending upgrade, got {early!r}")
+        reader, writer = peers[0]
+        writer.write(frame(129, b"live"))
+        assert await reader.readexactly(6) == b"\x81\x04live"
+        reader, writer = peers[1]
+        writer.write(frame(136, b"\x03\xe8"))
+        assert await reader.read() == b"\x88\x02\x03\xe8"
+        writer.close()
+        await writer.wait_closed()
+        peers.pop(1)
+        reply = await asyncio.wait_for(queued.readuntil(b"\r\n\r\n"), 2)
+        assert reply.startswith(b"HTTP/1.1 101"), reply
+        assert len(descriptors(proc.pid)) == limit + 1
+        proc.terminate()
+        for reader, _ in peers:
+            assert await reader.read() == b"\x88\x02\x03\xe9"
+        assert await proc.wait() == 0
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+        for _, writer in peers:
+            writer.close()
+        await asyncio.gather(*(writer.wait_closed() for _, writer in peers),
+                             return_exceptions=sys.exception() is not None)
+    print(f"{limit} peers at the descriptor limit, queued upgrade admitted on release", flush=True)
+
+
 async def worker_storage(binary, mode):
     port = unused_port()
     workers = worker_count()
@@ -856,6 +915,16 @@ async def worker_storage(binary, mode):
                                                 stdout=asyncio.subprocess.PIPE)
     peers = []
     try:
+        if mode == "pressure":
+            reader, writer = await first_peer(port, True)
+            peers.append((reader, writer))
+            proc.terminate()
+            assert await reader.read() == b"\x88\x02\x03\xe9"
+            assert await proc.wait() == 0
+            trace = await proc.stdout.read()
+            assert b"P" in trace and trace.replace(b"P", b"") == b"MU", trace
+            print("listener paused on ENFILE and resumed the queued upgrade", flush=True)
+            return
         if mode in ("runnable", "deadline"):
             reader, writer = await first_peer(port, mode == "runnable")
             peers.append((reader, writer))
@@ -937,7 +1006,7 @@ async def worker_storage(binary, mode):
 
 
 async def shutdown_faults(binary):
-    for mode in ("runnable", "deadline", "upgrade", "write", "fragment", "guard"):
+    for mode in ("pressure", "runnable", "deadline", "upgrade", "write", "fragment", "guard"):
         await asyncio.wait_for(worker_storage(binary, mode), 5)
     await asyncio.wait_for(worker_storage(binary, "echo"), 15)
     for request, expected, status in [
@@ -1028,6 +1097,7 @@ async def main():
         await client_protocol_errors(failing_close)
     await blocked_diagnostic()
     await client_shutdown()
+    await asyncio.wait_for(descriptor_pressure(), 10)
     port = unused_port()
     address = endpoint(port)
     env = dict(BASE, ALUNAN_THREADS="all", ALUNAN_LISTEN=address)

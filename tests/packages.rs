@@ -1638,6 +1638,8 @@ fn native_launch_unwinds_only_acquired_inputs_in_reverse_order() {
     check(&mut launch, 2, b"321");
     launch.env("ALUNAN_LISTEN", "127.0.0.1:8080");
     check(&mut launch, 23, b"entered\nL321");
+    check(launch.env("FAIL_PROBE_CLOSE", "1"), 2, b"PL321");
+    launch.env_remove("FAIL_PROBE_CLOSE");
     for rejected in ["::1:8080", "[::1%1]:8080", "[::ffff:7f00:1]:8080"] {
         check(launch.env("ALUNAN_LISTEN", rejected), 2, b"321");
     }

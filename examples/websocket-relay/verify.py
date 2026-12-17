@@ -9,7 +9,7 @@ import os
 import socket
 import subprocess
 import sys
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 from websockets.asyncio.client import connect
@@ -36,12 +36,20 @@ def free_port(family, host):
 
 
 @asynccontextmanager
-async def listening(program, host, **grants):
+async def listening(program, host, file_limit=None, **grants):
     family = socket.AF_INET6 if host == "::1" else socket.AF_INET
     port = free_port(family, host)
     endpoint = f"[{host}]:{port}" if family == socket.AF_INET6 else f"{host}:{port}"
     env = dict(BASE, ALUNAN_LISTEN=endpoint, **grants)
-    proc = await asyncio.create_subprocess_exec(program, env=env)
+    command = [program]
+    if file_limit:
+        command = [sys.executable, "-c", """
+import os, resource, sys
+limit = int(sys.argv[1])
+resource.setrlimit(resource.RLIMIT_NOFILE, (limit, limit))
+os.execv(sys.argv[2], sys.argv[2:])
+""", str(file_limit), program]
+    proc = await asyncio.create_subprocess_exec(*command, env=env)
     try:
         for _ in range(100):
             try:
@@ -63,6 +71,53 @@ async def listening(program, host, **grants):
     with socket.socket(family) as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind((host, port))
+
+
+async def outbound_capacity(program):
+    arrivals = asyncio.Queue()
+    release = asyncio.Event()
+
+    async def upstream(peer):
+        data = await peer.recv()
+        arrivals.put_nowait(data)
+        await release.wait()
+        await peer.send(data)
+        await peer.wait_closed()
+
+    async with serve(upstream, HOST, 0, compression=None) as server:
+        address = f"{HOST}:{server.sockets[0].getsockname()[1]}"
+        async with listening(program, HOST, file_limit=14, ALUNAN_CONNECT=address) as (proc, endpoint):
+            uri = f"ws://{endpoint}/"
+            async with AsyncExitStack() as stack:
+                peers = [await stack.enter_async_context(connect(uri, proxy=None))]
+                # The Linux translator inherits extra descriptors across exec.
+                limit = 5
+                if sys.platform == "linux":
+                    used = len(list(Path(f"/proc/{proc.pid}/fd").iterdir()))
+                    limit = (14 - used + 1) // 2
+                assert 2 <= limit <= 5, limit
+                for _ in range(limit - 1):
+                    peers.append(await stack.enter_async_context(connect(uri, proxy=None)))
+                queued = asyncio.ensure_future(connect(uri, proxy=None))
+                try:
+                    await asyncio.wait({queued}, timeout=.25)
+                    assert not queued.done(), "admission took an upstream descriptor"
+                    for i, peer in enumerate(peers):
+                        await peer.send(str(i))
+                        assert await arrivals.get() == str(i)
+                    assert await asyncio.to_thread(sockets, proc.pid) == 2 * limit + 1
+                    release.set()
+                    for i, peer in enumerate(peers):
+                        assert await peer.recv() == str(i)
+                    await peers[-1].close()
+                    admitted = await queued
+                    await admitted.close()
+                    assert admitted.close_code == 1000
+                finally:
+                    release.set()
+                    queued.cancel()
+                    await asyncio.gather(queued, return_exceptions=True)
+    print(f"{limit} downstream peers kept capacity for all upstream connections", flush=True)
 
 
 async def partial_write(program):
@@ -286,6 +341,7 @@ async def main():
     program = (
         sys.argv[1] if len(sys.argv) > 1 else "target/aarch64-apple-darwin/relay/relay"
     )
+    await asyncio.wait_for(outbound_capacity(program), 10)
     if len(sys.argv) > 3:
         await asyncio.wait_for(partial_write(sys.argv[3]), 10)
     await asyncio.wait_for(exercise(program), 65)

@@ -54,6 +54,7 @@ for cpu in aarch64 x86_64; do
             export ALUNAN_LISTEN=127.0.0.1:8080
             ready=$(printf "entered\nL321")
             check_launch 23 "$ready"
+            FAIL_PROBE_CLOSE=1 check_launch 2 PL321
             ALUNAN_LISTEN="[::ffff:7f00:1]:8080" check_launch 2 321
             export ALUNAN_LISTEN="[::]:8080"
             check_launch 23 "$ready"

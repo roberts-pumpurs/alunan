@@ -211,6 +211,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0165. Nested enum fields](adr/0165-nested-enum-fields.md) | Accepted for the prototype | Recover an enum's declaration from the type of a wrapped field. |
 | [0166. Unsigned products](adr/0166-unsigned-products.md) | Accepted for the prototype | Prove every product fits the operand type on the selected target. |
 | [0167. WebSocket upgrades](adr/0167-websocket-upgrades.md) | Accepted for the prototype | Check Host and request targets in core and distinguish offers from the selected protocol. |
+| [0168. TCP admission](adr/0168-tcp-admission.md) | Accepted for the native TCP provider | Count usable descriptors and allow for outbound calls before accepting a peer. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

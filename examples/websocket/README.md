@@ -315,7 +315,11 @@ worker releases it. On 18 CPUs it checks nine normal closes before
 signalling the other nine. It also forces guard page setup to fail
 and checks that the worker releases the mapping before exit.
 
-Each worker can serve 32 streams. The test fills all 576 slots on
+Each worker can serve up to 32 streams. The server also counts
+[available descriptors](../../docs/adr/0168-tcp-admission.md) at launch.
+With room for eight peers, a ninth can wait while the others exchange
+messages. The test closes one stream and checks that the ninth peer
+finishes its upgrade. A separate run fills all 576 slots on
 18 CPUs and checks that client 577 waits until one stream closes.
 Allow at least 600 open files per process for this run. Check the
 limit with `ulimit -n` before starting the test.

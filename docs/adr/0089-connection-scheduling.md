@@ -28,6 +28,8 @@ stack with a guard page, 16 KiB for input and the compiler's array
 bound rounded up to a page. Map the stack and arrays at admission.
 Unmap them after the callback returns to the dispatcher. The memory
 cost scales with active peers. A full worker stops accepting.
+[The shared descriptor count](0168-tcp-admission.md) can also pause
+admission while a worker has free slots.
 [Outbound calls](0083-scoped-streams.md#nested-outbound-calls) use a
 separate set of slots. A [callback on the server scheduler](0147-outbound-task-streams.md)
 can connect to the granted upstream. A blocked connect, write or read
