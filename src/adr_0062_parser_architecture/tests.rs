@@ -173,3 +173,155 @@ fn else_if_requires_a_final_else_only_for_a_value() {
         assert!(error.message.contains("expected `else`"), "{error:?}");
     }
 }
+
+#[test]
+fn if_let_reports_the_bad_input_guard_or_binding_at_its_source() {
+    for (condition, site, reason) in [
+        ("let Ok(i) = lookup()", "lookup()", "name the result"),
+        ("let Ok(i) = r", "r", "&name"),
+        ("let Ok(i) = move r", "move r", "match move"),
+        ("let Ok(i) = &mut r", "&mut r", "match &mut"),
+        ("let Ok(i) = &p", "&p", "shared Result"),
+        ("let Some(i) = &r", "Some(i)", "expected Ok"),
+        ("let Ok(p) = &r", "Ok(p)", "shadows"),
+        ("let Ok(i) = &r && i", "i", "expected Bool"),
+        ("let Ok(i) = &r || p", "||", "skip the pattern"),
+        ("let Ok(i) = &r && p || p", "||", "skip the pattern"),
+        ("p && let Ok(i) = &r", "let", "nested test"),
+        ("!let Ok(i) = &r", "let", "nested test"),
+        ("let Ok(i) = &r && let Err(_) = &r", "let", "nested test"),
+        (
+            "let Ok(i) = &r && false && Probe.ready()",
+            "Probe.ready()",
+            "requires Probe",
+        ),
+    ] {
+        let source = format!(
+            "effect Probe {{ fn ready() -> Bool; }}
+            fn f(r: Result<usize, Overflow>, p: Bool) -> Int {{
+                if {condition} {{ 1 }} else {{ 2 }}
+            }}"
+        );
+        let err = compile(&source).err().expect(condition);
+        assert!(err.message.contains(reason), "{condition}: {err:?}");
+        assert_eq!(&source[err.span.clone()], site, "{err:?}");
+        assert_eq!(err.span.start, source.rfind(site).unwrap(), "{condition}");
+    }
+}
+
+#[test]
+fn if_let_names_and_bounds_belong_only_to_the_successful_path() {
+    for tail in [
+        "else if i == 0 { return 2; } 3",
+        "else { discard i; } 3",
+        "discard i; 3",
+    ] {
+        let source = format!(
+            "fn f(r: Result<usize, Overflow>) -> Int {{
+            if let Ok(i) = &r && i > 0 {{ return 1; }} {tail}
+        }}"
+        );
+        let err = compile(&source).err().expect(tail);
+        assert_eq!(&source[err.span], "i");
+        assert!(err.message.contains("unknown variable"));
+    }
+    let source = "fn read(data: Bytes, r: Result<usize, Overflow>) -> u8 {
+        if let Ok(i) = &r && i < data.len() && data[i] == 1u8 { data[i] }
+        else if let Ok(i) = &r && i < data.len() { data[i] }
+        else { 0u8 }
+    }";
+    compile(source).unwrap();
+    let bad = source.replace("&& i < data.len() {", "{");
+    let err = compile(&bad).err().unwrap();
+    assert_eq!(err.span.start, bad.rfind("data[i]").unwrap());
+    assert!(err.message.contains("cannot prove the byte index"));
+}
+
+#[test]
+fn if_let_keeps_guard_moves_and_invalidates_bounds_after_a_write() {
+    let source = "fn f(r: Result<usize, Overflow>) -> Int {
+        if let Ok(i) = &r && i == 0 { discard move r; return 1; }
+        else if let Err(_) = &r { discard move r; return 2; }
+        discard move r;
+        0
+    }";
+    compile(source).unwrap();
+    let bad = source.replace(
+        "i == 0 { discard move r;",
+        "-> Bool { discard move r; false } {",
+    );
+    let err = compile(&bad).err().unwrap();
+    assert_eq!(&bad[err.span.clone()], "Err(_)");
+    assert_eq!(&bad[err.labels()[0].0.clone()], "move r");
+    assert!(err.message.contains("moved result"));
+
+    let stale = "fn read(r: Result<usize, Overflow>, data: Bytes) -> u8 {
+        let mut i = 0;
+        if let Ok(n) = &r && i < data.len() && -> Bool { i = n; true } {
+            data[i]
+        } else { 0u8 }
+    }";
+    let err = compile(stale).err().unwrap();
+    assert_eq!(&stale[err.span], "data[i]");
+    assert!(err.message.contains("cannot prove the byte index"));
+}
+
+#[test]
+fn if_let_ends_a_buffer_loan_on_guard_failure_or_last_use() {
+    let source = include_str!("../../tests/programs/borrow-result-stale.alu");
+    let (start, rest) = source.split_once("let view = match").unwrap();
+    let (_, end) = rest.split_once("match move result").unwrap();
+    let clear = "match &mut result { Ok(inner) => inner.clear(), Err(_) => (), };";
+    let read = "discard Stdout.line(data.bytes());";
+    let program = |body: &str, owner: &str| format!("{start}{body} match move {owner}{end}");
+    let test = "if let Ok(data) = &result && data.len() > 0";
+    let valid = format!("{test} {{ {read} {clear} }} else {{ {clear} }}");
+    compile(&program(&valid, "result")).unwrap();
+    let view = format!("let view = {test} {{ data.bytes() }} else {{ b\"\" }};");
+    for (body, owner, site, later) in [
+        (
+            format!("{test} {{ {clear} {read} }}"),
+            "result",
+            "&mut result",
+            "data.bytes()",
+        ),
+        (
+            format!("{view} {clear} discard Stdout.line(view);"),
+            "result",
+            "&mut result",
+            "Stdout.line(view)",
+        ),
+        (
+            format!("{view} let moved = move result; discard Stdout.line(view);"),
+            "moved",
+            "move result",
+            "Stdout.line(view)",
+        ),
+    ] {
+        let source = program(&body, owner);
+        let err = compile(&source).err().expect(&body);
+        assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
+        assert_eq!(&source[err.span.clone()], site);
+        assert_eq!(&source[err.labels()[0].0.clone()], later);
+    }
+}
+
+#[test]
+fn if_let_reading_a_scalar_field_still_needs_the_borrowed_record() {
+    let source = "struct Entry { count: usize }
+        fn read() -> usize {
+            let mut result: Result<Entry, Overflow> = Ok(Entry { count: 7 });
+            if let Ok(entry) = &result {
+                let saved = entry.count;
+                match &mut result { Ok(other) => { other.count = 8; }, Err(_) => (), };
+                return saved;
+            }
+            0
+        }";
+    compile(source).unwrap();
+    let bad = source.replace("return saved", "return entry.count");
+    let err = compile(&bad).err().unwrap();
+    assert_eq!(&bad[err.span.clone()], "&mut result");
+    assert_eq!(err.labels()[0].0.start, bad.rfind("entry.count").unwrap());
+    assert!(err.message.contains("conflicting borrow"), "{err:?}");
+}

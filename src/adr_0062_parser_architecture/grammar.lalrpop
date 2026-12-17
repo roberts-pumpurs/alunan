@@ -1,4 +1,4 @@
-use super::{binary, Constant, Parameter, Arm, Pattern, RangeEnd, Bound, Declaration, Expr, FieldInit, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, StateParam, Statement, Stmt, StructField, Token, TypeName};
+use super::{binary, Constant, Parameter, Branch, Arm, Pattern, RangeEnd, Bound, Declaration, Expr, FieldInit, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, StateParam, Statement, Stmt, StructField, Token, TypeName};
 use crate::data::{Binary, Ty};
 use crate::adr_0021_typed_remainders::Selection;
 use super::names::{Names, Space};
@@ -269,10 +269,29 @@ Item: Option<Stmt> = {
     <l:@L> <kind:Control> <r:@R> => Some(Stmt { kind, span: l..r }),
     <issue:!> ";" => { issues.push(issue.error); None },
 };
+IfBranch: Branch = {
+    "if" <test:Expr> <body:Block> => Branch::Bool(test, body),
+    "if" "let" <l:@L> <variant:Name> "(" <pattern:Pattern> ")" <r:@R> "="
+        <input:Postfix> <guard:("&&" <Conjunction>)?> <alternative:(<@L> "||" <@R> <Expr>)?> <body:Block> <end:@R> =>? {
+        if let Some((start, stop, _)) = alternative {
+            return Err(Issue::User { error: (start..stop, "|| could skip the pattern binding, use && (a || b) after the pattern") });
+        }
+        let name = match input.kind {
+            Kind::Shared(name) => name,
+            Kind::Move(_) => return Err(Issue::User { error: (input.span, "use match move to consume the result") }),
+            Kind::Borrow(_) => return Err(Issue::User { error: (input.span, "use match &mut for exclusive access") }),
+            Kind::Name(_) => return Err(Issue::User { error: (input.span, "if let expects a shared result, use &name") }),
+            _ => return Err(Issue::User { error: (input.span, "name the result first, then use &name in if let") }),
+        };
+        if let Some(p) = positions { p.arm(&pattern, input.span.end..end); }
+        let arm = Box::new(Arm { variant: Some(variant), pattern, body, span: l..r });
+        Ok(Branch::Let { name, input: input.span, guard, arm })
+    },
+};
 ElseBody<Rest>: Vec<Stmt> = {
     Block,
-    <l:@L> "if" <test:Expr> <yes:Block> <no:Rest> <r:@R> =>
-        vec![Stmt { kind: Statement::If(test, yes, no), span: l..r }],
+    <l:@L> <yes:IfBranch> <no:Rest> <r:@R> =>
+        vec![Stmt { kind: Statement::If(yes, no), span: l..r }],
 };
 RequiredElse: Vec<Stmt> = "else" <ElseBody<RequiredFallback>>;
 RequiredFallback: Option<Vec<Stmt>> = <body:RequiredElse> => Some(body);
@@ -280,8 +299,8 @@ RequiredFallback: Option<Vec<Stmt>> = <body:RequiredElse> => Some(body);
 OptionalElse: Option<Vec<Stmt>> = ("else" <ElseBody<OptionalElse>>)?;
 
 InitialValue: Expr = {
-    <l:@L> "if" <test:Expr> <yes:Block> <no:RequiredElse> <r:@R> =>
-        Expr { kind: Kind::If(Box::new(test), yes, no), span: l..r },
+    <l:@L> <yes:IfBranch> <no:RequiredElse> <r:@R> =>
+        Expr { kind: Kind::If(Box::new(yes), no), span: l..r },
     Expr,
 };
 Initializer: Expr = {
@@ -338,7 +357,7 @@ Simple: Statement = {
     <discard:"discard"?> <e:Expr> => Statement::Eval(e, discard.is_some()),
 };
 Control: Statement = {
-    "if" <test:Expr> <yes:Block> <no:OptionalElse> => Statement::If(test, yes, no),
+    <yes:IfBranch> <no:OptionalElse> => Statement::If(yes, no),
     "loop" <body:Block> => Statement::Loop(body),
     "while" <Expr> <Block> => Statement::While(<>),
 };

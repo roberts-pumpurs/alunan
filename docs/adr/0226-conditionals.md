@@ -213,8 +213,8 @@ of introducing another separator or a guard keyword.
 
 ## Stage one prototype
 
-The prototype accepts `else if` in statements, initializers and function
-tails. It still rejects `if let`. Search for `ElseBody` in the
+Stage one added `else if` in statements, initializers and function
+tails. Search for `ElseBody` in the
 [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop).
 After `else`, the parser puts the next `if` in a one-statement block.
 Its span starts at that `if`. `RequiredElse` keeps an initializer from
@@ -234,6 +234,69 @@ The [bounds test](../../src/adr_0062_parser_architecture/tests.rs)
 reads `data[i]` in an `else if` after `i >= data.len()` failed.
 Adding `&& skip` to the first test loses that proof. When `skip` is
 false, an out-of-range index can reach the read.
+
+## Stage two prototype
+
+An `if` or `else if` can start with one `Ok` or `Err` pattern on a
+shared, named `Result`. The pattern can have the same payload as in
+`match &name`. Follow it with zero or more `&&` tests. Parenthesize
+a Boolean alternative as in `&& (a || b)`. Bind a call result to a
+name before testing it. Use `match` for ownership transfer, exclusive access
+or an exhaustive check. This subset excludes `Option`, a second `let`,
+`while let` and guards on match arms.
+
+Search for `IfBranch` in the [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop)
+and `then_branch` in [lowering](../../src/adr_0036_compiler_architecture/lower/matching.rs).
+The tag test precedes the payload read. A mismatch and a false guard
+jump to the same fallback. The [loan checker](../../src/adr_0060_loan_analysis.rs)
+keeps a shared buffer binding live through its last read, even when
+the first call to `bytes()` comes after the guard. The fallback can
+borrow the result exclusively. A view that leaves the selected body
+still prevents a move until its last use.
+
+Run these checks on macOS with Apple silicon.
+
+```sh
+cargo test if_let
+cargo test else_if
+cargo test let_else
+cargo run -- dump-ir tests/programs/if-let.alu
+cargo run -- dump-c tests/programs/if-let.alu
+```
+
+With `b"xy"`, [`byte`](../../tests/programs/if-let.alu) returned `b'y'` for
+`Ok(1)` and zero for both `Ok(2)` and `Err(Overflow)` in both engines.
+The generated C for `byte` and its [nested match](../../tests/incremental.rs)
+each had one tag test, one payload read and one bounds test.
+After the incremental test removed the bound, both warm and clean
+checks rejected `data[i]`.
+The [cleanup cases](../../tests/support/if_let.rs) compared both spellings
+on success, mismatch, a false guard and a guard that exited through
+`?`. Both engines released the inner buffer before the outer buffer,
+once each. When allocation failed, they released only the buffers
+they had acquired.
+
+The library still uses `match &work`. To test the proposed replacement,
+rebuild the compiler in a temporary copy because it embeds the library.
+
+```sh
+cargo test --test packages i2c_keeps
+variant=$(mktemp -d)
+git archive HEAD | tar -xf - -C "$variant"
+(
+    cd "$variant"
+    sed -i '' '/let lost = match &work {/,/if lost {/c\
+    if let Err(TransferError.ArbitrationLost(_, _)) = \&work {
+' src/library/i2c.alu
+    cargo test --test packages i2c_keeps
+)
+```
+
+Both versions passed the [controller test](../../tests/library/i2c.alu)
+in the interpreter and the native executable. Arbitration loss retired
+the controller after one command byte and zero stops. Success, rejection,
+a short reply, an unknown device, stop failure and a short reply followed
+by stop failure kept their original outcomes.
 
 ## Staged acceptance
 

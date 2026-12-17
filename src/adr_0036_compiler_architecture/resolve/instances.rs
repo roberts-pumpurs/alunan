@@ -6,7 +6,7 @@ use crate::{
     adr_0035_library_policies::Record,
     aliases::policies::Predicate,
     data::Span,
-    syntax::{Expr, Kind, Statement},
+    syntax::{Branch, Expr, Kind, Statement},
 };
 use std::collections::HashMap;
 
@@ -33,12 +33,22 @@ struct Site<'a> {
     args: &'a [Expr],
 }
 
+fn branch<'a>(branch: &'a Branch, sites: &mut Sites<'a>) {
+    match branch {
+        Branch::Bool(test, _)
+        | Branch::Let {
+            guard: Some(test), ..
+        } => expression(test, sites),
+        Branch::Let { guard: None, .. } => {}
+    }
+    calls(branch.body(), sites);
+}
+
 fn calls<'a>(tree: &'a [Stmt], sites: &mut Sites<'a>) {
     for stmt in tree {
         match &stmt.kind {
-            Statement::If(test, yes, no) => {
-                expression(test, sites);
-                calls(yes, sites);
+            Statement::If(yes, no) => {
+                branch(yes, sites);
                 if let Some(no) = no {
                     calls(no, sites);
                 }
@@ -74,9 +84,8 @@ fn calls<'a>(tree: &'a [Stmt], sites: &mut Sites<'a>) {
 
 fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
     match &expr.kind {
-        Kind::If(test, yes, no) => {
-            expression(test, sites);
-            calls(yes, sites);
+        Kind::If(yes, no) => {
+            branch(yes, sites);
             calls(no, sites);
         }
         Kind::SliceLiteral(parts) => {

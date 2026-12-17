@@ -6103,3 +6103,30 @@ fn record_arenas_erase_parameter_order_and_recheck_field_provenance() {
         "allocator identity mismatch",
     );
 }
+
+#[test]
+fn if_let_rechecks_the_guard_and_the_scope_after_an_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/if-let.alu");
+    let direct = source.replace(
+        "if let Ok(i) = &index && i < data.len() { data[i] } else { 0u8 }",
+        "match &index { Ok(i) => { if i < data.len() { data[i] } else { 0u8 } }, Err(_) => 0u8 }",
+    );
+    fs::write(&file, direct).unwrap();
+    let expected = invoke(home, &file, "run", &["x", "x"]);
+    assert_eq!(expected.stdout, b"A\nB\nhit\n");
+    for (from, to, reason) in [
+        (" && i < data.len()", "", "cannot prove the byte index"),
+        ("else { 0u8 }", "else { data[i] }", "unknown variable `i`"),
+    ] {
+        fs::write(&file, source).unwrap();
+        assert_eq!(invoke(home, &file, "run", &["x", "x"]), expected);
+        let diagnostic = rejected_edits(home, &file, &source.replace(from, to));
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+    fs::write(&file, source.replace("i == 3", "i == 4")).unwrap();
+    let edited = invoke(home, &file, "run", &["x", "x"]);
+    assert_eq!(edited.stdout, b"A\nB\nC\nD\nmiss\n");
+}

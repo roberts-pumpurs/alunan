@@ -14,7 +14,7 @@ use crate::{adr_0016_typed_blocks::Attempt, defer::Timing};
 mod matching;
 use crate::comptime::Input;
 use crate::lint::{ByteStore, Fact, Operand};
-use crate::syntax::{Expr, Kind, Statement, Stmt};
+use crate::syntax::{Branch, Expr, Kind, Statement, Stmt};
 use crate::{
     data::*,
     diagnostic::{Error, Result},
@@ -506,20 +506,22 @@ impl Builder<'_> {
 
     fn conditional(
         &mut self,
-        condition: &Expr,
-        yes: &[Stmt],
+        yes: &Branch,
         no: &[Stmt],
         expected: Option<Ty>,
         span: &Span,
     ) -> Result<LocalId> {
-        let then_block = self.new_block(span);
         let else_block = self.new_block(span);
         let join = self.new_block(span);
-        self.branch(condition, then_block, else_block)?;
         let mut dest = None;
-        for (start, branch) in [(then_block, yes), (else_block, no)] {
-            self.current = start;
-            let (returned, value) = self.statements(branch, BlockKind::Value(expected))?;
+        let kind = BlockKind::Value(expected);
+        for (test, branch) in [(Some(yes), yes.body()), (None, no)] {
+            let (returned, value) = if let Some(test) = test {
+                self.then_branch(test, else_block, kind)?
+            } else {
+                self.current = else_block;
+                self.statements(branch, kind)?
+            };
             if returned {
                 continue;
             }
@@ -910,7 +912,7 @@ impl Builder<'_> {
                     }
                     self.current = after;
                 }
-                Statement::If(cond, yes, Some(no))
+                Statement::If(yes, Some(no))
                     if position + 1 == stmts.len()
                         && matches!(kind, BlockKind::Value(_) | BlockKind::Attempt(_)) =>
                 {
@@ -919,11 +921,11 @@ impl Builder<'_> {
                         BlockKind::Attempt(ty) => Some(ty),
                         _ => unreachable!(),
                     };
-                    let value = self.conditional(cond, yes, no, expected, &s.span)?;
+                    let value = self.conditional(yes, no, expected, &s.span)?;
                     returned = self.ty(value) == Ty::Never;
                     tail = (!returned).then_some(value);
                 }
-                Statement::If(_, _, None)
+                Statement::If(_, None)
                     if position + 1 == stmts.len() && matches!(kind, BlockKind::ReturnArm) =>
                 {
                     return Err(Error::new(
@@ -931,54 +933,52 @@ impl Builder<'_> {
                         "expected `else` after the value branch",
                     ));
                 }
-                Statement::If(cond, body, _) | Statement::While(cond, body) => {
-                    let is_loop = matches!(s.kind, Statement::While(..));
-                    let head = if is_loop {
-                        let head = self.new_block(&cond.span);
-                        self.exit(Exit::Jump(head), &cond.span);
-                        self.current = head;
-                        Some(head)
-                    } else {
-                        None
-                    };
+                Statement::While(cond, body) => {
+                    let head = self.new_block(&cond.span);
+                    self.exit(Exit::Jump(head), &cond.span);
+                    self.current = head;
                     let yes = self.new_block(&cond.span);
                     let no = self.new_block(&cond.span);
                     self.branch(cond, yes, no)?;
                     self.current = yes;
-                    let outer = self.loop_exit;
-                    if is_loop {
-                        self.loop_exit = Some((no, self.releases.len()));
+                    let outer = self.loop_exit.replace((no, self.releases.len()));
+                    let returns = self.statements(body, BlockKind::Statement)?.0;
+                    self.loop_exit = outer;
+                    if !returns {
+                        crate::termination::progress(
+                            body,
+                            &self.names,
+                            &mut self.body,
+                            head,
+                            self.current,
+                            cond,
+                        )?;
+                        self.exit(Exit::Jump(head), &s.span);
                     }
+                    self.current = no;
+                }
+                Statement::If(branch, other) => {
+                    let no = self.new_block(&s.span);
                     let branch_kind = if position + 1 == stmts.len()
                         && matches!(kind, BlockKind::Function | BlockKind::ReturnArm)
                         && self.function.result != Ty::Unit
-                        && matches!(&s.kind, Statement::If(_, _, Some(_)))
+                        && other.is_some()
                     {
                         BlockKind::ReturnArm
                     } else {
                         BlockKind::Statement
                     };
-                    let yes_returns = self.statements(body, branch_kind)?.0;
-                    self.loop_exit = outer;
-                    let join = match &s.kind {
-                        Statement::If(_, _, Some(_)) => self.new_block(&s.span),
-                        _ => no,
+                    let yes_returns = self.then_branch(branch, no, branch_kind)?.0;
+                    let join = if other.is_some() {
+                        self.new_block(&s.span)
+                    } else {
+                        no
                     };
                     if !yes_returns {
-                        if let Some(head) = head {
-                            crate::termination::progress(
-                                body,
-                                &self.names,
-                                &mut self.body,
-                                head,
-                                self.current,
-                                cond,
-                            )?;
-                        }
-                        self.exit(Exit::Jump(head.unwrap_or(join)), &s.span);
+                        self.exit(Exit::Jump(join), &s.span);
                     }
                     self.current = no;
-                    if let Statement::If(_, _, Some(other)) = &s.kind {
+                    if let Some(other) = other {
                         let no_returns = self.statements(other, branch_kind)?.0;
                         if !no_returns {
                             self.exit(Exit::Jump(join), &s.span);
@@ -1179,8 +1179,8 @@ impl Builder<'_> {
                     Op::Array(crate::moves::ArrayInit::Fill(*byte), *size),
                 )
             }
-            Kind::If(condition, yes, no) => {
-                return self.conditional(condition, yes, no, expected, span);
+            Kind::If(yes, no) => {
+                return self.conditional(yes, no, expected, span);
             }
             Kind::GrantScope {
                 directory,
@@ -1503,7 +1503,7 @@ impl Builder<'_> {
                         self.ty(id),
                         Ty::Buffer(_) | Ty::ByteArray | Ty::OwnedFile(_) | Ty::RustOwner(_)
                     ) {
-                        self.emit(Ty::Unit, Op::CheckLive(id), site);
+                        self.emit(Ty::Unit, Op::CheckLive(self.body.storage(id)), site);
                     } else if self.ty(id) == Ty::Usize {
                         // A local attempt can resume after ? exits the handle
                         // before its normal continuation. Invalidate at entry.

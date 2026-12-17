@@ -273,6 +273,31 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             ));
         }
     };
+    result_cases(success, errors, arms, aliases, Some(span))
+}
+
+pub fn result_pattern(
+    shape: ResultShape,
+    errors: Errors,
+    arm: &Arm,
+    aliases: &Aliases,
+) -> Result<Test> {
+    Ok(result_cases(
+        Some(shape),
+        errors,
+        std::slice::from_ref(arm),
+        aliases,
+        None,
+    )?[0])
+}
+
+fn result_cases(
+    success: Option<ResultShape>,
+    errors: Errors,
+    arms: &[Arm],
+    aliases: &Aliases,
+    exhaustive: Option<&Span>,
+) -> Result<Vec<Test>> {
     let mut remaining = match success {
         Some(s) if s.ty() == Ty::Bool => vec![Case::Ok(Some(true)), Case::Ok(Some(false))],
         Some(ResultShape::Union(set)) => set
@@ -388,7 +413,9 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         }
         cases.push(Test::Result(case, success));
     }
-    if let Some(missing) = remaining.first() {
+    if let Some(span) = exhaustive
+        && let Some(missing) = remaining.first()
+    {
         return Err(Error::new(
             span.clone(),
             if !errors.owns()
