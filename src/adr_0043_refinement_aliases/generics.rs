@@ -47,6 +47,12 @@ impl Pattern {
             return Err(Error::new(t.span.clone(), "expected a plain value type"));
         }
         if let Some(i) = parameters.iter().position(|p| p == &t.name) {
+            if reserved_type(&t.name) {
+                return Err(Error::new(
+                    t.span.clone(),
+                    format!("cannot redefine {}", t.name),
+                ));
+            }
             if !t.args.is_empty() {
                 return Err(Error::new(
                     t.span.clone(),
@@ -189,14 +195,21 @@ impl Template {
                 ));
             }
         }
-        Ok(Self {
+        let template = Self {
             name: name.to_owned(),
             span,
             copy,
             parameters,
             fields,
             instances: RefCell::default(),
-        })
+        };
+        if copy {
+            let args = (0..template.parameters.len())
+                .map(Ty::Parameter)
+                .collect::<Vec<_>>();
+            template.instantiate(aliases, &args)?;
+        }
+        Ok(template)
     }
 
     pub fn arguments(&self, ty: Ty) -> Option<Vec<Ty>> {

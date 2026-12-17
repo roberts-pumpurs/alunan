@@ -210,3 +210,19 @@ fn main() -> Int {
         "move-only type Row",
     );
 }
+
+#[test]
+fn unused_records_check_fixed_fields_and_parameter_roles() {
+    reject(
+        "struct Row { n: usize } struct Boxed<T> implements Copy { row: Row, item: T } fn main() -> Int { 0 }",
+        "move-only type Row",
+    );
+    reject(
+        "struct Boxed<'a, T> { item: T } fn main() -> Int { 0 }",
+        "cannot share a record with stored lifetimes",
+    );
+    reject(
+        "struct Slot<usize> { x: usize } fn main() -> Int { 0 }",
+        "cannot redefine usize",
+    );
+}

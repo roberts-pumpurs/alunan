@@ -681,6 +681,7 @@ pub enum Pending {
     Policy(String, String, TypeName, crate::data::Span),
     Branded(String, TypeName),
     Struct {
+        has_lifetimes: bool,
         parameters: Vec<String>,
         fields: Vec<StructField>,
         copy: bool,
@@ -933,6 +934,7 @@ pub fn resolve(
                     (Alias::Value(ty), t.span)
                 }
                 Pending::Struct {
+                    has_lifetimes,
                     parameters,
                     fields,
                     copy,
@@ -959,6 +961,12 @@ pub fn resolve(
                             aliases.generic_records.contains_key(name)
                         })
                     }) {
+                        if has_lifetimes {
+                            return Err(Error::new(
+                                span,
+                                "ordinary type parameters cannot share a record with stored lifetimes",
+                            ));
+                        }
                         let template = generics::Template::declare(
                             aliases, name, parameters, fields, copy, span,
                         )?;

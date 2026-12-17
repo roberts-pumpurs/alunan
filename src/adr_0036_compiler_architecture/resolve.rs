@@ -751,6 +751,7 @@ pub fn resolve(
                     aliases.push((
                         name.clone(),
                         Pending::Struct {
+                            has_lifetimes: false,
                             parameters: vec![],
                             copy: false,
                             fields: vec![],
@@ -772,7 +773,7 @@ pub fn resolve(
                 span,
             } => traits.push((name, parameter, methods, span)),
             Declaration::Struct {
-                lifetimes: _,
+                lifetimes,
                 name,
                 parameters,
                 marker,
@@ -788,6 +789,7 @@ pub fn resolve(
                 aliases.push((
                     name,
                     Pending::Struct {
+                        has_lifetimes: !lifetimes.is_empty(),
                         parameters,
                         fields,
                         copy: marker.is_some(),
