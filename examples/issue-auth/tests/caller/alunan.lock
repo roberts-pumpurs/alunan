@@ -1,0 +1,16 @@
+version = 1
+
+[[package]]
+name = "caller"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+issue_auth = "../.."
+
+[[package]]
+name = "issue_auth"
+version = "0.1.0"
+source = "../.."
+
+[package.dependencies]
