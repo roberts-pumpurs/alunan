@@ -75,6 +75,7 @@ fn publication_service(symbol: &str) -> bool {
         .strip_prefix(PREFIX)
         .is_some_and(|s| s == "FsOpenWrite" || PUBLICATION.iter().any(|&(service, _)| service == s))
 }
+const WALK_TREE: &str = "zzAluHostwalkTree";
 pub const WALK_ENTRIES: &str = "zzAluHostWalkEntries";
 pub const READ_DIR: &str = "zzAluHostReadDir";
 pub const READ_SHARED: &str = "zzAluHostReadShared";
@@ -484,11 +485,12 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                     svc.name.as_str(),
                     "zzAluHostFsInspect" | "zzAluHostFsOpenRead"
                 ) && visibility.toolchain(&svc.operations[0].span)
-                    && !(sig.name == WALK_ENTRIES && visibility.toolchain(&sig.span))
+                    && !(matches!(sig.name.as_str(), WALK_ENTRIES | WALK_TREE)
+                        && visibility.toolchain(&sig.span))
                 {
                     return Err(crate::diagnostic::Error::new(
                         body.sites[inst.site].clone(),
-                        "directory traversal requires walkEntries or walkDir",
+                        "directory traversal requires walkEntries, walkDir or walkTree",
                     ));
                 }
                 if svc.name == "zzAluHostFsList"
@@ -605,7 +607,7 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                     return Err(fail("a worker cannot publish a file"));
                 }
                 if serving
-                    && matches!(callee.name.as_str(), READ_DIR | WALK_ENTRIES)
+                    && matches!(callee.name.as_str(), READ_DIR | WALK_ENTRIES | WALK_TREE)
                     && visibility.toolchain(&callee.span)
                 {
                     return Err(fail(
@@ -850,6 +852,12 @@ pub fn emit(
                 "\n#define {record}Result RecordResult{id}\ntypedef R{id} {record};\n"
             ));
         }
+    }
+    if bindings
+        .values()
+        .any(|entry| *entry == "FsInspect_beginTree")
+    {
+        c.push_str("\n#define ALU_WALK_TREE\n");
     }
     if names.contains("Stdout") || names.contains("Stderr") {
         c.push_str("\n#define ALU_OUTPUT\n");

@@ -65,6 +65,9 @@ cp "$REPLACEMENT" "$2"
     )
     direct = stdout + ', Suspend { discard Stdout.write(b"hi"); }'
     reject(direct, direct.replace(".write(", ".writeWhenReady("), b"unexpected native import poll")
+    tree = Path("tests/library/tree.alu").read_text()
+    reject(tree.replace("walkTree", "walkDir"), tree, b"unexpected native import")
+    reject(tree, Path("tests/library/tree-read.alu").read_text(), b"unexpected native import")
     copy = Path("tests/library/copy-errors.alu").read_text()
     copy = copy.replace("FsClose,", "FsSync, FsClose,").replace(
         "FsClose<Logs>", "FsSync<Logs>, FsClose<Logs>"

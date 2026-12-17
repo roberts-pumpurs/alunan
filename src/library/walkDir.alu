@@ -25,3 +25,18 @@ pub fn walkDir<E: NoRaise>(storage: &mut [u8], visit: fn(Bytes, EntryKind) -> Bo
     }
     Ok(true)
 }
+
+// nextTree returns a tag and a path with no terminator. It closes the cursor on EOF or error.
+pub fn walkTree<E: NoRaise>(storage: &mut [u8], visit: fn(Bytes, EntryKind) -> Bool needs E)
+    -> Result<Bool, ListError> needs FsList, FsInspect, FsOpenRead, Stall, E {
+    let cursor = FsInspect.beginTree()?;
+    loop {
+        let n = FsInspect.nextTree(cursor, &mut storage)?;
+        if n == 0 { return Ok(true); }
+        let kind = entryKind(storage[0]);
+        if !visit(&storage[1..n], kind) {
+            discard FsInspect.endTree(cursor)?;
+            return Ok(false);
+        }
+    }
+}

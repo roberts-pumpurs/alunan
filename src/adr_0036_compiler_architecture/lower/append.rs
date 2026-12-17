@@ -124,6 +124,12 @@ impl Builder<'_> {
                 .constants
                 .get(record, "pattern", site)?
                 .expect("PathPolicy declaration");
+            if !policy.read_only && pattern.as_ref() == b"**" {
+                return Err(Error::new(
+                    site.clone(),
+                    "recursive paths require a ReadDir",
+                ));
+            }
             Some((id, pattern))
         } else {
             None

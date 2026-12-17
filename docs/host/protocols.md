@@ -12,7 +12,9 @@ visible through handlers. A wrapper cannot silently weaken a guarantee.
 The [native listing](../adr/0174-directory-listing.md) implements
 readDir for one managed directory and closes the cursor before the
 first visit. [walkDir](../adr/0189-directory-walk.md) adds one level
-of child directories. Deeper walks and continuations remain proposals.
+of child directories. [walkTree](../adr/0320-recursive-directory-walk.md)
+visits a full subtree with one caller buffer and one cursor per active
+directory. Reading a listed name requires a separate directory grant.
 The [native replacement](../adr/0175-file-publication.md) implements
 replaceFile for a single component in a managed local directory.
 

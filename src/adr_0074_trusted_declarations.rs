@@ -38,6 +38,7 @@ const BOARD: &[&str] = &[
     include_str!("adr_0039_native_backend/runtime.c"),
 ];
 const INPUTS: &[&str] = &[
+    include_str!("library/walkDir.alu"),
     include_str!("adr_0071_host_environments/services.alu"),
     include_str!("adr_0071_host_environments/shared.alu"),
     include_str!("adr_0071_host_environments/shared.c"),

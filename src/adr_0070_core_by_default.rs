@@ -37,7 +37,10 @@ pub const SOURCES: &[Source] = &[
     library!("std::fs", "readInto", "readInto"),
     library!("std::fs", "readFile", "readFile"),
     library!("std::fs", "visitDir", "visitDir"),
-    library!("std::fs::walk", "walkDir", "walkDir"; "EntryKind"),
+    Source {
+        provider: true,
+        ..library!("std::fs::walk", "walkDir", "walkDir", "walkTree"; "EntryKind")
+    },
     library!("std::time", "elapsed", "elapsed"),
     library!("std::time", "elapsedSince", "elapsedSince"),
     Source {

@@ -69,6 +69,11 @@ impl<'a> Builder<'a> {
             }
             return self.lend_fields(expr, ty);
         }
+        if let Ty::AppendDir(scope) = ty
+            && scope.read_only
+        {
+            return self.directory_argument(expr, ty);
+        }
         let scalar = matches!(
             ResultShape::from_value(ty),
             Some(ResultShape::Scalar(_) | ResultShape::Enum(_))
@@ -76,7 +81,7 @@ impl<'a> Builder<'a> {
         if !scalar && !matches!(ty, Ty::Bytes | Ty::Arguments) {
             return Err(Error::new(
                 span.clone(),
-                "bind expects a scalar, Bytes, command arguments or a shared record",
+                "bind expects a scalar, Bytes, command arguments, a ReadDir or a shared record",
             ));
         }
         let name = match &expr.kind {

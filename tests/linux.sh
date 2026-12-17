@@ -31,6 +31,10 @@ for cpu in aarch64 x86_64; do
     "$alu" dump-c --target "$target" tests/library/walk.alu > "$dir/walk.c"
     compile -include "$PWD/tests/library/walk-errors.c" "$dir/walk.c" -o "$dir/walk-errors"
     cp tests/library/walk.py "$dir/"
+    "$alu" build --target "$target" tests/library/tree.alu -o "$dir/tree"
+    "$alu" build --target "$target" tests/library/tree-read.alu -o "$dir/tree-read"
+    compile tests/library/tree-provider.c -o "$dir/tree-provider"
+    cp tests/library/tree.py "$dir/"
     "$alu" build --target "$target" tests/library/visit-dir.alu -o "$dir/visit"
     "$alu" build --target "$target" tests/library/descriptor.alu -o "$dir/descriptor"
     "$alu" dump-c --target "$target" tests/library/descriptor.alu > "$dir/descriptor.c"
@@ -76,6 +80,8 @@ for cpu in aarch64 x86_64; do
             python3 publication.py ./publish ./publication-errors
             python3 list.py ./list ./list-errors ./visit
             python3 walk.py ./walk ./walk-errors
+            python3 tree.py ./tree ./tree-read
+            (cd /tmp && mkdir -p tree/a/b && touch tree/a/b/leaf && /checks/tree-provider)
             python3 child.py ./child ./observed ./probe
             ./signed
             ./i2c

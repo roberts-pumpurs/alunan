@@ -177,7 +177,7 @@ pub(crate) fn compile_observed(
         .iter()
         .any(|(streams, steps)| !streams.is_empty() || !steps.is_empty())
     {
-        let reads = crate::termination::StreamReads::new(&bodies, &defs.services, &call_order);
+        let reads = crate::termination::StreamReads::new(&bodies, &defs, &call_order);
         for (caller, (streams, steps)) in loops.into_iter().enumerate() {
             for (head, span) in streams {
                 reads.stream_loop(&bodies[caller], head, &span)?;

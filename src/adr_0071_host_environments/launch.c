@@ -67,7 +67,7 @@ static int prepare_host(void) {
 #endif
 #if defined(ALU_NETWORK) || defined(ALU_CHILD) || defined(ALU_SINGLE_WORKER) || \
     defined(ALU_SPLIT_WORKERS) || defined(ALU_PARTITION_WORKERS) || \
-    defined(ALU_CUT_WORKERS) || defined(ALU_SHARED)
+    defined(ALU_CUT_WORKERS) || defined(ALU_SHARED) || defined(ALU_WALK_TREE)
   // A blocking stream transfer must return to the cancellation check.
   struct sigaction action = {.sa_handler = request_stop};
   if (sigemptyset(&action.sa_mask) || sigaction(SIGINT, &action, NULL) ||
