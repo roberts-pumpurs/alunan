@@ -1,5 +1,5 @@
 use alloc::*;
-use core::bytes::find;
+use core::bytes::{fieldEnd, find};
 use crate::output::{Output, writeMatch};
 use crate::matches;
 use std::fs::*;
@@ -94,44 +94,63 @@ fn scan<A>(prefix: Bytes, path: Bytes, pattern: Bytes, output: Output, alloc: &m
     defer Buffer.free(move pending, alloc);
 
     let mut found = false;
-    let mut number = 1;
+    let mut number = 0;
     loop {
         let n = Input.read(&mut chunk)?;
-        if n == 0 {
-            if pending.len() > 0 && report(prefix, path, number, pending.bytes(), pattern, output)? {
-                found = true;
-            }
-            return Ok(found);
-        }
-
-        let mut start = 0;
-        let mut end = 0;
-        while end < n {
-            if chunk[end] == b'\n' {
-                let part = &chunk[start..end];
-                let line = if pending.len() == 0 {
-                    part
-                } else {
-                    appendGrowing(&mut pending, part, alloc)?;
-                    pending.bytes()
-                };
-                if report(prefix, path, number, line, pattern, output)? { found = true; }
-                pending.clear();
+        let mut parts = pieces(&chunk[0..n]);
+        for part from parts.next() {
+            let line = assemble(part, &mut pending, alloc)?;
+            if line.ready {
                 number = checkedAdd(number, 1)?;
-                start = end + 1;
+                if matches(line.text, pattern) {
+                    writeMatch(output, prefix, path, number, line.text)?;
+                    found = true;
+                }
+                pending.clear();
             }
-            end += 1;
         }
-        if start < n {
-            appendGrowing(&mut pending, &chunk[start..n], alloc)?;
-        }
+        if n == 0 { return Ok(found); }
     }
 }
 
-fn report(prefix: Bytes, path: Bytes, number: usize, line: Bytes, pattern: Bytes, output: Output)
-    -> Result<Bool, WriteFailure | Full> needs Stdout, Stall {
-    if !matches(line, pattern) { return Ok(false); }
+pub struct Pieces { data: Bytes, start: usize }
 
-    writeMatch(output, prefix, path, number, line)?;
-    Ok(true)
+// Pieces include the LF when present. An empty read yields one empty piece at EOF.
+pub fn pieces(data: Bytes) -> Pieces from data {
+    Pieces { data, start: 0 }
+}
+
+impl Pieces {
+    pub fn next(&mut self) -> Option<Bytes> from self {
+        let data = self.data;
+        let start = self.start;
+        if data.len() == 0 && start == 0 {
+            self.start = 1;
+            return Some(b"");
+        }
+        if start >= data.len() { return None; }
+        let end = fieldEnd(data, start, b'\n');
+        let next = if end < data.len() { end + 1 } else { end };
+        self.start = next;
+        Some(&data[start..next])
+    }
+}
+
+pub struct Line { pub text: Bytes, pub ready: Bool }
+
+// Borrow complete lines from the chunk. Clear pending after consuming a ready line.
+pub fn assemble<A>(part: Bytes, pending: &mut Buffer<A>, alloc: &mut Allocator<A>)
+    -> Result<Line, OutOfMemory> from { part, pending } needs Alloc<A>, Free<A> {
+    let n = part.len();
+    if n == 0 {
+        return Ok(Line { text: pending.bytes(), ready: pending.len() > 0 });
+    }
+    if part[n - 1] != b'\n' {
+        appendGrowing(pending, part, alloc)?;
+        return Ok(Line { text: b"", ready: false });
+    }
+    let text = &part[0..n - 1];
+    if pending.len() == 0 { return Ok(Line { text, ready: true }); }
+    appendGrowing(pending, text, alloc)?;
+    Ok(Line { text: pending.bytes(), ready: true })
 }
