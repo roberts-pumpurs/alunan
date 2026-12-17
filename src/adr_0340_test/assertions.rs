@@ -1,7 +1,7 @@
 use crate::{
     adr_0058_tooling_defaults::Checked,
     adr_0067_modules::declaration_name,
-    data::{Exit, Ty},
+    data::{Op, Ty},
     diagnostic::Error,
 };
 
@@ -38,6 +38,7 @@ pub(super) fn collect(unit: &Checked) -> Result<Vec<Assertion>, String> {
         }
         if !sig.params.is_empty()
             || !sig.callbacks.is_empty()
+            || !sig.captures.is_empty()
             || sig.policy.is_some()
             || !sig.needs.is_empty()
             || sig.result != Ty::Bool
@@ -45,6 +46,19 @@ pub(super) fn collect(unit: &Checked) -> Result<Vec<Assertion>, String> {
             return Err(Error::new(
                 sig.span.clone(),
                 format!("expected fn {name}() -> Bool without effects"),
+            )
+            .render_files(&unit.sources));
+        }
+        if !program.aliases.visibility.rust.calls.is_empty()
+            && crate::host::reachable(program, function).into_iter().any(|id| {
+                program.bodies[id].blocks.values().any(|block| {
+                    block.instructions.iter().any(|i| matches!(i.op, Op::Rust(..)))
+                })
+            })
+        {
+            return Err(Error::new(
+                sig.span.clone(),
+                "interpreted tests cannot call Rust",
             )
             .render_files(&unit.sources));
         }
@@ -58,30 +72,8 @@ pub(super) fn collect(unit: &Checked) -> Result<Vec<Assertion>, String> {
 
 impl Assertion {
     pub(super) fn evaluate(&self, unit: &Checked) -> Result<(), String> {
-        let program = &unit.program;
-        let message = match program.evaluate_comptime(self.function, &[]) {
-            Ok(0) => "assertion failed",
-            Ok(_) => return Ok(()),
-            Err(reason) => reason,
-        };
-        let body = &program.bodies[self.function];
-        let returns: Vec<_> = body
-            .blocks
-            .values()
-            .filter(|block| matches!(block.exit, Exit::Return(Some(_))))
-            .map(|block| body.sites[block.site].clone())
-            .collect();
-        let error = if let [site] = returns.as_slice() {
-            Error::new(site.clone(), message)
-        } else {
-            // The interpreter returns a value without identifying the exit taken.
-            let header = program.signatures[self.function].span.clone();
-            let mut error = Error::new(header, message);
-            for site in returns {
-                error = error.related(site, "possible return");
-            }
-            error
-        };
-        Err(error.render_files(&unit.sources))
+        unit.program
+            .evaluate_assertion(self.function)
+            .map_err(|error| error.render_files(&unit.sources))
     }
 }

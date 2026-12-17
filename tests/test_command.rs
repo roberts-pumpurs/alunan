@@ -85,6 +85,7 @@ fn workspace_and_package_selection_only_run_root_assertions() {
         "client/src/lib.alu",
         "pub fn testLibrary() -> Bool { false }",
     );
+    write(dir, "client/src/main.alu", "fn main() -> Unit {}");
     write(
         dir,
         "client/tests/range.alu",
@@ -99,11 +100,28 @@ fn workspace_and_package_selection_only_run_root_assertions() {
     );
     let (selected, _) = run(alunan(dir).args(["test", "-p", "client", "--locked"]), 0);
     assert_eq!(selected, "ok client::range::testLast\n");
+    let (member, _) = run(alunan(&dir.join("client/src")).args(["test", "--locked"]), 0);
+    assert_eq!(member, selected);
     let (filtered, _) = run(
         alunan(dir).args(["test", "--workspace", "--filter", "client::range"]),
         0,
     );
     assert_eq!(filtered, selected);
+}
+
+#[test]
+fn missing_suites_and_redirected_test_sources_are_errors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    package(dir);
+    fs::rename(dir.join("tests"), dir.join("other")).unwrap();
+    blocked(dir, &[], "no tests found");
+    std::os::unix::fs::symlink("other", dir.join("tests")).unwrap();
+    blocked(dir, &[], "symlink");
+    fs::remove_file(dir.join("tests")).unwrap();
+    fs::create_dir(dir.join("tests")).unwrap();
+    std::os::unix::fs::symlink("../other/range.alu", dir.join("tests/range.alu")).unwrap();
+    blocked(dir, &[], "symlink");
 }
 
 #[test]
@@ -117,6 +135,10 @@ fn filtered_out_suites_must_compile_and_declare_valid_assertions_before_any_run(
         ("fn testWrong(cb: fn() -> Bool) -> Bool { cb() }", signature),
         ("fn testWrong() -> Int { 1 }", signature),
         ("fn testWrong() -> Bool needs Stall { true }", signature),
+        (
+            "fn testWrong() -> Bool { if false { abort(); } true }",
+            "requires Abort",
+        ),
         ("fn testOther() -> Bool { @ }", "unsupported character"),
         (
             "fn unused() -> Bool { missing() } fn testOther() -> Bool { true }",
@@ -139,7 +161,7 @@ fn filtered_out_suites_must_compile_and_declare_valid_assertions_before_any_run(
 }
 
 #[test]
-fn interpreter_errors_fail_individual_assertions_and_leave_the_next_one_runnable() {
+fn ordinary_array_and_loop_tests_report_only_the_return_taken() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     package(dir);
@@ -147,23 +169,24 @@ fn interpreter_errors_fail_individual_assertions_and_leave_the_next_one_runnable
         dir,
         "tests/range.alu",
         "fn testArray() -> Bool { let mut buf = [0u8; 1]; buf[0] == 0u8 }
-         fn testBudget() -> Bool {
+         fn testBranch() -> Bool {
              let mut i = 0;
              while i < 8192 { i += 1; }
-             i == 8192
+             if i == 8192 { return i == 0; }
+             true
          }
          fn testNext() -> Bool { true }",
     );
     let (out, err) = run(alunan(dir).arg("test"), 1);
     assert_eq!(
         out,
-        "FAILED bounds::range::testArray\nFAILED bounds::range::testBudget\nok bounds::range::testNext\n"
+        "ok bounds::range::testArray\nFAILED bounds::range::testBranch\nok bounds::range::testNext\n"
     );
     assert!(
-        err.contains("unsupported") && err.contains("range.alu:1:"),
+        err.contains("range.alu:5:") && err.contains("return i == 0"),
         "{err}"
     );
-    assert!(err.contains("budget exhausted"), "{err}");
+    assert!(!err.contains("possible return"), "{err}");
 }
 
 #[test]
