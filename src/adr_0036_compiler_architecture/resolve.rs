@@ -89,6 +89,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
 #[derive(Clone, Copy)]
 pub(super) enum Scope<'a> {
     Source,
+    Specialization(&'a [Ty], Ty),
     Handler(&'a [crate::adr_0031_grant_identity::Parameter]),
     Effect(&'a crate::syntax::Generic),
     Method(crate::adr_0035_library_policies::Record),
@@ -231,6 +232,7 @@ pub(super) fn scoped_signature(
             return Err(Error::new(span, "duplicate parameter"));
         }
         let mut parameter = match t.name.as_str() {
+            _ if let Scope::Specialization(inputs, _) = scope => inputs[params.len()],
             "(self)"
                 if let Scope::EnumMethod(id) = scope
                     && params.is_empty()
@@ -431,12 +433,14 @@ pub(super) fn scoped_signature(
     }
     let needs = resolve_needs(defs, raw_needs, policy.as_ref(), &brands, &file_parameters)?;
     let slices = crate::adr_0056_slice_results::resolve(&defs.aliases, &result, &params)?;
-    let result_predicate = if is_variable(&result) {
+    let result_predicate = if matches!(scope, Scope::Specialization(..)) || is_variable(&result) {
         None
     } else {
         defs.predicate(&result, policy.as_ref())?
     };
-    let (result, result_bound) = if is_variable(&result) {
+    let (result, result_bound) = if let Scope::Specialization(_, ty) = scope {
+        (ty, None)
+    } else if is_variable(&result) {
         (Ty::Variable, None)
     } else if result_predicate.is_some() {
         (Ty::Bytes, None)
@@ -886,6 +890,7 @@ pub fn resolve(
             .capabilities
             .declare(name, parameter, contract, ty)?;
     }
+    let (mut generic, mut functions) = crate::aliases::generics::partition(&aliases, functions);
     crate::aliases::resolve(&mut out.defs.aliases, aliases, &functions)?;
     out.defs.aliases.resolve_payloads(payloads)?;
     out.defs.constants =
@@ -904,6 +909,7 @@ pub fn resolve(
     let sets = sets.resolve(&out.defs)?;
     let headers = functions
         .iter_mut()
+        .chain(&mut generic)
         .map(|f| &mut f.header)
         .chain(services.iter_mut().flat_map(|(_, _, _, _, ops)| ops))
         .chain(
@@ -972,7 +978,7 @@ pub fn resolve(
             need.register(&mut out.defs, &[], &templates)?;
         }
     }
-    for f in &functions {
+    for f in functions.iter().chain(&generic) {
         for need in &f.header.needs {
             need.register(&mut out.defs, &f.header.generics, &templates)?;
         }
@@ -1004,6 +1010,11 @@ pub fn resolve(
     // These signatures depend on types and effects but never on each other's
     // bodies. Do not validate aliases or lower calls against a partial table.
     let mut errors = Vec::new();
+    for f in generic {
+        let name = f.header.name.clone();
+        let template = crate::aliases::generics::GenericFunction::resolve(&out.defs.aliases, f)?;
+        out.defs.generic_functions.insert(name, template);
+    }
     for f in functions {
         // The socket library binds T from the visitor at each call site.
         if matches!(

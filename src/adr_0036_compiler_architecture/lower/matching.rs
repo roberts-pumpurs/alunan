@@ -46,12 +46,7 @@ impl Builder<'_> {
         }
         let pattern = &binding.arms[0];
         let value = if let Some(ty) = &binding.ty {
-            let expected = crate::adr_0029_scoped_io::append::value_type(
-                self.defs,
-                ty,
-                &self.brands,
-                &self.file_parameters,
-            )?;
+            let expected = self.annotation(ty)?;
             let value = self.expr_with_type(input, Some(expected))?;
             if self.ty(value) != expected {
                 return Err(self.mismatch(&ty.span, expected, self.ty(value)));

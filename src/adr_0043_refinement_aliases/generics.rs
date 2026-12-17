@@ -5,6 +5,7 @@ use crate::{
     adr_0035_library_policies::{Declaration, Field, Record},
     data::{Span, Ty},
     diagnostic::{Error, Result},
+    syntax::{Function, Header, Parameter, Stmt},
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -14,7 +15,7 @@ pub enum Pattern {
     Applied(String, Vec<Pattern>),
 }
 
-pub fn value(ty: Ty, span: &Span) -> Result<Ty> {
+fn value(ty: Ty, span: &Span) -> Result<Ty> {
     match ty {
         Ty::Bool
         | Ty::U8
@@ -58,9 +59,14 @@ impl Pattern {
                 return Err(Error::new(
                     t.span.clone(),
                     format!(
-                        "{} expects {} type arguments",
+                        "{} expects {} type argument{}",
                         t.name,
-                        template.parameters.len()
+                        template.parameters.len(),
+                        if template.parameters.len() == 1 {
+                            ""
+                        } else {
+                            "s"
+                        }
                     ),
                 ));
             }
@@ -70,6 +76,15 @@ impl Pattern {
                 .map(|arg| Self::resolve(aliases, parameters, arg))
                 .collect::<Result<_>>()?;
             return Ok(Self::Applied(t.name.clone(), args));
+        }
+        if matches!(
+            t.name.as_str(),
+            "Buffer" | "String" | "Allocator" | "AppendFile" | "ReadFile"
+        ) {
+            return Err(Error::new(
+                t.span.clone(),
+                "ordinary type arguments cannot own storage or files",
+            ));
         }
         Ok(Self::Fixed(value(aliases.ty(t)?, &t.span)?))
     }
@@ -226,4 +241,119 @@ impl Template {
         self.instances.borrow_mut().push((types.to_vec(), record));
         Ok(record)
     }
+}
+
+// Only follow applications of ordinary records. In Buffer<A>, AppendFile<P>
+// and similar types the argument belongs to a different namespace.
+pub fn uses_parameter(t: &TypeName, parameters: &[String], record: &impl Fn(&str) -> bool) -> bool {
+    parameters.contains(&t.name)
+        || record(&t.name)
+            && t.args
+                .iter()
+                .any(|arg| uses_parameter(arg, parameters, record))
+}
+
+pub struct GenericFunction {
+    pub header: Header,
+    pub parameters: Vec<String>,
+    pub inputs: Vec<Pattern>,
+    pub output: Pattern,
+    pub body: Vec<Stmt>,
+}
+
+impl GenericFunction {
+    pub fn resolve(aliases: &Aliases, f: Function) -> Result<Self> {
+        let Function {
+            mut header, body, ..
+        } = f;
+        if header.name == "main" || header.generics.iter().any(|g| g.bound.is_some()) {
+            return Err(Error::new(
+                header.span,
+                "ordinary type parameters require an unbounded helper function",
+            ));
+        }
+        let parameters: Vec<_> = std::mem::take(&mut header.generics)
+            .into_iter()
+            .map(|g| g.name)
+            .collect();
+        let mut names = std::collections::BTreeSet::new();
+        let inputs = Error::collect(header.params.iter().map(|param| {
+            let Parameter::Value { name, ty, mutable } = param else {
+                return Err(Error::new(
+                    header.span.clone(),
+                    "ordinary generic helpers require value parameters",
+                ));
+            };
+            if !names.insert(name) {
+                return Err(Error::new(header.span.clone(), "duplicate parameter"));
+            }
+            if *mutable {
+                return Err(Error::new(
+                    ty.span.clone(),
+                    "ordinary generic parameters cannot own mutable storage",
+                ));
+            }
+            Pattern::resolve(aliases, &parameters, ty)
+        }))?;
+        for (i, name) in parameters.iter().enumerate() {
+            if parameters[..i].contains(name) || !inputs.iter().any(|p| p.uses(i)) {
+                return Err(Error::new(
+                    header.span,
+                    format!(
+                        "expected a distinct type parameter `{name}` inferred from a value argument"
+                    ),
+                ));
+            }
+        }
+        let output = Pattern::resolve(aliases, &parameters, &header.result)?;
+        Ok(Self {
+            header,
+            parameters,
+            inputs,
+            output,
+            body,
+        })
+    }
+}
+
+// Predicates refer to function indices before signatures are resolved.
+// Remove templates before assigning those indices.
+pub fn partition(
+    declarations: &[(String, super::Pending)],
+    functions: Vec<Function>,
+) -> (Vec<Function>, Vec<Function>) {
+    let mut records = std::collections::BTreeSet::new();
+    loop {
+        let before = records.len();
+        for (name, decl) in declarations {
+            if let super::Pending::Struct {
+                parameters, fields, ..
+            } = decl
+                && fields
+                    .iter()
+                    .any(|f| uses_parameter(&f.ty, parameters, &|n| records.contains(n)))
+            {
+                records.insert(name.as_str());
+            }
+        }
+        if before == records.len() {
+            break;
+        }
+    }
+    functions.into_iter().partition(|f| {
+        let parameters = f
+            .header
+            .generics
+            .iter()
+            .filter(|g| g.bound.is_none())
+            .map(|g| g.name.clone())
+            .collect::<Vec<_>>();
+        let ordinary = |t: &TypeName| uses_parameter(t, &parameters, &|n| records.contains(n));
+        !parameters.is_empty()
+            && (ordinary(&f.header.result)
+                || f.header
+                    .params
+                    .iter()
+                    .any(|param| matches!(param, Parameter::Value { ty, .. } if ordinary(ty))))
+    })
 }

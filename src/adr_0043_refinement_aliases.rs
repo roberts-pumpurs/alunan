@@ -955,13 +955,9 @@ pub fn resolve(
                         Ok(())
                     }))?;
                     if fields.iter().any(|field| {
-                        parameters.contains(&field.ty.name)
-                            || aliases.generic_records.contains_key(&field.ty.name)
-                                && field
-                                    .ty
-                                    .args
-                                    .iter()
-                                    .any(|arg| parameters.contains(&arg.name))
+                        generics::uses_parameter(&field.ty, &parameters, &|name| {
+                            aliases.generic_records.contains_key(name)
+                        })
                     }) {
                         let template = generics::Template::declare(
                             aliases, name, parameters, fields, copy, span,

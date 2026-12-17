@@ -4,6 +4,8 @@ mod buffers;
 mod bytes;
 mod callbacks;
 mod errors;
+mod generics;
+pub(super) use generics::Specialization;
 mod raises;
 mod records;
 mod rust;
@@ -64,7 +66,10 @@ impl Signature {
     }
 }
 
-type LibraryBody = (Signature, Vec<Stmt>);
+pub(super) enum PendingBody {
+    Library(Vec<Stmt>),
+    Generic(Specialization),
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FieldAllocator {
@@ -80,7 +85,7 @@ struct Builder<'a> {
     match_gaps: Vec<(Span, i128)>,
     required: Vec<(Effect, Span)>,
     directory_callbacks: Vec<(usize, Vec<Ty>)>,
-    library: Vec<LibraryBody>,
+    pending: Vec<(Signature, PendingBody)>,
     instance: &'a super::resolve::instances::Instance,
     defs: &'a Definitions,
     active: Vec<(Effect, usize)>,
@@ -106,7 +111,7 @@ pub struct Lowered {
     pub match_gaps: Vec<(Span, i128)>,
     pub required: Vec<(Effect, Span)>,
     pub directory_callbacks: Vec<(usize, Vec<Ty>)>,
-    pub library: Vec<LibraryBody>,
+    pub(super) pending: Vec<(Signature, PendingBody)>,
     pub body: Body,
     pub cursor_loops: Vec<(usize, crate::termination::CursorLoop)>,
     pub stream_loops: Vec<(BlockId, Span)>,
@@ -137,7 +142,7 @@ pub fn lower(
         match_gaps: vec![],
         required: vec![],
         directory_callbacks: vec![],
-        library: vec![],
+        pending: vec![],
         instance,
         defs,
         active: Vec::new(),
@@ -236,7 +241,7 @@ pub fn lower(
         match_gaps: b.match_gaps,
         required: b.required,
         directory_callbacks: b.directory_callbacks,
-        library: b.library,
+        pending: b.pending,
         body: b.body,
         cursor_loops: b.cursor_loops,
         stream_loops: b.stream_loops,
@@ -739,12 +744,7 @@ impl Builder<'_> {
                     } else if matches!(ty.name.as_str(), "Buffer" | "String") {
                         self.initialize_buffer(ty, init)?
                     } else {
-                        let expected = crate::adr_0029_scoped_io::append::value_type(
-                            self.defs,
-                            ty,
-                            &self.brands,
-                            &self.file_parameters,
-                        )?;
+                        let expected = self.annotation(ty)?;
                         if *mutable {
                             check_mutable_binding(expected, &s.span)?;
                         }
@@ -1323,12 +1323,7 @@ impl Builder<'_> {
                 result,
                 body,
             } => {
-                let ty = crate::adr_0029_scoped_io::append::value_type(
-                    self.defs,
-                    result,
-                    &self.brands,
-                    &self.file_parameters,
-                )?;
+                let ty = self.annotation(result)?;
                 crate::adr_0046_never::value(ty, &result.span)?;
                 let dest = self.local(ty);
                 let join = self.new_block(span);
@@ -2946,6 +2941,12 @@ impl Builder<'_> {
             };
             let ty = Ty::Result(success, errors);
             return Ok((ty, Op::Ok(value)));
+        }
+        if let Some(template) = self.defs.generic_functions.get(name) {
+            return self.generic_call(template, args, span, expected);
+        }
+        if self.instance.generic.is_some() {
+            self.defs.aliases.visibility.check(name, span)?;
         }
         let Some(function) = self.target(name, span) else {
             if name == "finish" {
