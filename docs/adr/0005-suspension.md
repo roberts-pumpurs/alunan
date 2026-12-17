@@ -52,6 +52,7 @@ the signature, as in the [callback example](0001-typed-effects.md).
    that promises it cannot suspend. Show the call path to the read.
 2. Pass a suspending callback through a helper. Check that the editor marks
    the helper call and the compiler enforces the same rule with no editor.
+   See [the Vim integration](0284-suspension-sites.md#use-it).
 3. Use a blocking reader with a signature that rules out suspension.
    Accept the call even when the pipe is empty.
 

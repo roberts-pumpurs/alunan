@@ -16,6 +16,7 @@ use std::{
 };
 
 const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
+       alunan check --suspension-sites FILE
        alunan lint inspect
        alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace|evidence] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
 
@@ -31,6 +32,7 @@ struct Options {
     machine: bool,
     target: Option<String>,
     trace: bool,
+    suspension_sites: bool,
     locked: bool,
     host: bool,
     json: bool,
@@ -64,6 +66,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
             }
             "--workspace" => opts.workspace = true,
             "--trace" if cmd == "build" || cmd == "check" => opts.trace = true,
+            "--suspension-sites" if cmd == "check" => opts.suspension_sites = true,
             "--locked" => opts.locked = true,
             "--json" if cmd == "verify" => opts.json = true,
             "--host" if cmd == "explain" => opts.host = true,
@@ -125,6 +128,7 @@ fn check(
     let modules = visibility.modular;
     let cache = crate::adr_0038_cache_lifetime::Cache::for_source(&root.file);
     let mut lints = Vec::new();
+    let mut sites = Vec::new();
     let program = compiler::compile_observed(
         declarations,
         visibility,
@@ -133,6 +137,7 @@ fn check(
         Some(compiler::Diagnostics {
             sources: &sources,
             show_hints: cmd == "check",
+            suspension_sites: opts.suspension_sites.then_some(&mut sites),
             lints: lint.then_some(&mut lints),
         }),
         |_, _| {},
@@ -157,6 +162,9 @@ fn check(
             root.file.display(),
             compiler::ENTRY_ERROR
         ));
+    }
+    if opts.suspension_sites {
+        output(&crate::adr_0284_suspension_sites::report(&sources, sites))?;
     }
     Ok(Checked {
         lints,
@@ -447,6 +455,9 @@ pub fn command() -> Result<u8, String> {
     }
     let cmd = if lint { "check" } else { cmd };
     let opts = options(cmd, args)?;
+    if opts.suspension_sites && (lint || opts.file.is_none()) {
+        return Err(USAGE.into());
+    }
     if cmd == "verify"
         && (opts.file.is_some()
             || opts.bin.is_some()

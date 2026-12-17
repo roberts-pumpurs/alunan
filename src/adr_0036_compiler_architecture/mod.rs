@@ -52,6 +52,7 @@ pub(crate) fn lower_source(source: &str) -> Result<Graphs> {
 pub(crate) struct Diagnostics<'a> {
     pub sources: &'a crate::explicit::sources::Sources,
     pub show_hints: bool,
+    pub suspension_sites: Option<&'a mut Vec<Span>>,
     pub lints: Option<&'a mut Vec<crate::lint::Fact>>,
 }
 

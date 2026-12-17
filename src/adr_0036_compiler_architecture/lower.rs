@@ -74,6 +74,7 @@ enum FieldAllocator {
 
 struct Builder<'a> {
     lints: Option<&'a mut Vec<Fact>>,
+    suspension_sites: Option<&'a mut Vec<Span>>,
     lint_statement: usize,
     lint_line: Option<(Span, LineOutput)>,
     match_gaps: Vec<(Span, i128)>,
@@ -118,6 +119,7 @@ pub fn lower(
     tree: &[Stmt],
     instance: &super::resolve::instances::Instance,
     lints: Option<&mut Vec<Fact>>,
+    suspension_sites: Option<&mut Vec<Span>>,
 ) -> Result<Lowered> {
     let function = &signatures[index];
     let mut blocks = Arena::new();
@@ -129,6 +131,7 @@ pub fn lower(
     });
     let mut b = Builder {
         lints,
+        suspension_sites,
         lint_statement: function.span.start,
         lint_line: None,
         match_gaps: vec![],
@@ -2582,7 +2585,19 @@ impl Builder<'_> {
         let op = &service.operations[slot];
         let name = format!("{}.{}", service.name, op.name);
         let provider = self.require(&[Effect::User(id)], span, &name)?[0];
-        if op.needs.contains(&Effect::Suspend) {
+        let suspends = op.needs.contains(&Effect::Suspend);
+        if let Some(sites) = &mut self.suspension_sites {
+            let handler = match provider {
+                Provider::Parameter(_) => None,
+                Provider::Local(i) => Some(&self.body.installations[i].methods[slot]),
+            };
+            if suspends
+                || handler.is_some_and(|call| self.body.bound_suspends(self.signatures, call))
+            {
+                sites.push(span.clone());
+            }
+        }
+        if suspends {
             // Provider operations have no body edge in the call graph.
             if !self.function.needs.contains(&Effect::Suspend) {
                 return Err(Error::new(span.clone(), format!("{name} requires Suspend"))
@@ -2951,6 +2966,11 @@ impl Builder<'_> {
             effects.to_mut().retain(|e| e.raised().is_none());
         }
         let providers = self.require(&effects, span, name)?;
+        if let Some(sites) = &mut self.suspension_sites
+            && effects.contains(&Effect::Suspend)
+        {
+            sites.push(span.clone());
+        }
         if *route == Route::Catch {
             self.check_providers(&providers, span)?;
         }
@@ -3040,6 +3060,11 @@ impl Builder<'_> {
                 &values,
                 route == Route::Catch,
             )?);
+        }
+        if let Some(sites) = &mut self.suspension_sites
+            && self.body.providers_suspend(self.signatures, &providers)
+        {
+            sites.push(span.clone());
         }
         self.loans.truncate(start);
         let bound = callee
