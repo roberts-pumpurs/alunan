@@ -8,7 +8,7 @@ Can the relay listen on IPv6 and open an IPv4 connection when its
 HTTP request names the host `upstream`?
 
 ```sh
-rg -n 'serve|withConnection|requestUpgrade' examples/websocket-relay/src/main.alu
+rg -n 'serve|withConnection|upgradeRequest' examples/websocket-relay/src/main.alu
 rg -n 'ALUNAN_LISTEN|ALUNAN_CONNECT' src/adr_0071_host_environments/{launch.c,bindings.rs}
 rg -n 'endpoint\(|listen_at|IPV6_V6ONLY|connect_remote' src/adr_0071_host_environments/network.c
 ```

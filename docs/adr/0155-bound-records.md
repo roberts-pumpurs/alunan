@@ -20,12 +20,12 @@ used to split that message into an opcode and a byte view because
 sender could pair the text opcode with unrelated bytes.
 
 ```alunan
-let result = handle withConnection(bind(request, message)) with Upstream(&stream);
+let result = handle withConnection(bind(request, &upgrade, message)) with Upstream(&stream);
 ```
 
 Follow `request` to see the last use of the payload.
-`withConnection` supplies the upstream socket. The bound argument
-supplies the entire message. The receive buffer stays borrowed until
+`withConnection` supplies the upstream socket. The bound arguments
+supply the request and message. The receive buffer stays borrowed until
 the call returns, including time spent waiting for the socket.
 
 ## Decision
@@ -71,6 +71,23 @@ Call `frame.sendServer(stream)` for an unmasked reply or
 Entropy. Callers still choose the correct method for the connection.
 The frame certifies its contents. It carries no socket or session state.
 
+## WebSocket upgrade requests
+
+Can a malformed path open a socket before the client rejects it?
+Search for `upgradeRequest`, `bind(connected` and `request.send` in
+[the client sources](../../examples/websocket/src/bin). Follow
+`exchange` to see which network effects the caller needs. The callback
+signature by itself leaves that choice to the caller.
+
+Both clients construct an [UpgradeRequest](../../examples/websocket/src/handshake.alu)
+before reading stdin, resolving a name or connecting. The constructor
+checks the Host and path bytes and the 8192-byte limit on each HTTP
+line. Its `from { host, path }` clause keeps both byte views borrowed.
+Private fields prevent a caller from changing a validated request.
+The sender needs entropy and network effects. The constructor needs
+neither. The [relay](../../examples/websocket-relay/src/main.alu)
+binds its fixed request and the incoming message to the same call.
+
 ## Evidence
 
 Run `cargo test --locked --test packages scoped_callbacks_borrow_records`
@@ -79,7 +96,11 @@ and `cargo test --locked --test packages websocket_senders`. The
 calls a reader twice and reuses the storage after return. The
 [frame fixture](../../tests/library/websocket-frames.alu) checks invalid
 text, control lengths and close payloads. The negative cases try to
-forge a continuation, overwrite a close and invalidate a live payload.
+forge a continuation or request, overwrite a close and invalidate a live
+payload, Host or path.
 
 Run `sh examples/websocket/verify-all.sh` for exchanges through the
 relay, including twelve concurrent 1 MiB replies on each address pair.
+The client tests leave a listener open and check that invalid arguments
+leave its queue empty. A separate case leaves stdin open. Both commands
+must reject a relative path before waiting for a binary message.

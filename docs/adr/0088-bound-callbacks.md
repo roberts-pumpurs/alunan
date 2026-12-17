@@ -13,8 +13,9 @@ rg -n 'visit|TcpStream' src/adr_0071_host_environments/connect.alu
 ```
 
 The [client](../../examples/websocket/src/bin/client.alu) binds the
-host, path and [message](0155-bound-records.md). The network library
-supplies the fourth argument, a stream. The function header
+[upgrade request](0155-bound-records.md#websocket-upgrade-requests)
+and [message](0155-bound-records.md). The network library
+supplies the third argument, a stream. The function header
 lists the inputs in that order. A reader must follow the callback
 argument to find the binding site. The first prototype passed the
 command's argument vector through the network provider. That forced

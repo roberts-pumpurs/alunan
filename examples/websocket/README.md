@@ -180,6 +180,14 @@ that borrows the input buffer for the duration of the socket call. The first
 two arguments supply the HTTP Host field and request path. The launch
 grant selects the actual network destination. Use Ctrl-C to stop the server.
 
+Both clients construct an [UpgradeRequest](../../docs/adr/0155-bound-records.md#websocket-upgrade-requests)
+before reading stdin, looking up a name or connecting. The Host argument
+must be nonempty, exclude commas and slashes and fit in 8184 bytes.
+The path must start with `/`, exclude `#` and fit in 8177 bytes. Both
+arguments require visible ASCII. These limits leave room for the rest
+of each 8192-byte HTTP line. An invalid argument produces a diagnostic
+on stderr and status 2.
+
 The client reserves stdout for reply bytes. It reports network errors
 on [stderr](../../docs/adr/0125-standard-error.md) after the TCP scope
 returns. Status 1 covers input and WebSocket failures. Status 2 covers

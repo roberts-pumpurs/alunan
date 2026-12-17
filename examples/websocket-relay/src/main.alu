@@ -2,9 +2,9 @@ use std::net::{TcpStream, NetAccept, NetConnect, NetReceive, NetSend, NetClose};
 use std::net::{serve, withConnection, ReceiveFailure, ConnectError};
 use std::io::ReadError;
 use std::random::Entropy;
-use websocket::{FrameSendError, DeliveryError};
+use websocket::{FrameSendError, DeliveryError, UpgradeRequest};
 use websocket::{Peer, Message, Role, Frame, Outcome, CloseCode};
-use websocket::{acceptUpgrade, requestUpgrade, receive};
+use websocket::{acceptUpgrade, upgradeRequest, receive};
 
 // Control frames belong to the leg that received them.
 handler Upstream(downstream: &TcpStream) implements Peer {
@@ -34,9 +34,9 @@ impl Reply {
     }
 }
 
-fn request(message: &Message, upstream: &TcpStream) -> Reply
+fn request(upgrade: &UpgradeRequest, message: &Message, upstream: &TcpStream) -> Reply
     needs Peer, NetReceive, NetSend, Entropy, Stall, Suspend {
-    match requestUpgrade(upstream, b"upstream", b"/relay") {
+    match upgrade.send(upstream) {
         Ok(_) => {}, Err(_) => { return Reply.Failed; },
     };
     let frame = message.frame();
@@ -61,7 +61,11 @@ handler Downstream implements Peer {
     }
     fn deliver(stream: &TcpStream, message: &Message) -> Result<Unit, DeliveryError>
         needs NetConnect, NetClose, NetReceive, NetSend, Entropy, Stall, Suspend {
-        let result = handle withConnection(bind(request, message)) with Upstream(&stream);
+        let upgrade = match upgradeRequest(b"upstream", b"/relay") {
+            Ok(valid) => move valid,
+            Err(_) => { return Reply.Failed.finish(stream); },
+        };
+        let result = handle withConnection(bind(request, &upgrade, message)) with Upstream(&stream);
         let reply = match move result {
             Ok(status) => status,
             Err(FinishError.Work(cause)) => match move cause {

@@ -272,22 +272,34 @@ pub fn acceptUpgrade(stream: &TcpStream)
     Ok(())
 }
 
-pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes)
-    -> Result<Unit, HeaderError | RandomError | SendFailure | ReceiveFailure> needs Entropy, NetReceive, NetSend, Stall, Suspend {
-    if !validHost(host) || !validTarget(path) { return Err(HeaderError.Invalid); }
-    let mut salt = [0u8; 16];
-    let mut key = [0u8; 24];
-    let mut proof = [0u8; 28];
-    Entropy.fill(&mut salt)?;
-    if !encode(&salt[0..16], &mut key) || !digest(&key[0..24], &mut proof) { return Err(HeaderError.Invalid); }
-    let deadline = writeDeadline(stream, 10000u32)?;
-    sendAllBefore(stream, &deadline, b"GET ")?;
-    sendAllBefore(stream, &deadline, path)?;
-    sendAllBefore(stream, &deadline, b" HTTP/1.1\r\nHost: ")?;
-    sendAllBefore(stream, &deadline, host)?;
-    sendAllBefore(stream, &deadline, b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")?;
-    sendAllBefore(stream, &deadline, &key[0..24])?;
-    sendAllBefore(stream, &deadline, b"\r\n\r\n")?;
-    headers(stream, Role.Client, &mut proof)?;
-    Ok(())
+pub struct UpgradeRequest { host: Bytes, path: Bytes }
+pub enum RequestError { Host, Path }
+
+pub fn upgradeRequest(host: Bytes, path: Bytes) -> Result<UpgradeRequest, RequestError> from { host, path } {
+    // Include the field prefix or request method, HTTP version and CRLF.
+    if host.len() > 8192 - b"Host: \r\n".len() || !validHost(host) { return Err(RequestError.Host); }
+    let pathLimit = 8192 - b"GET ".len() - b" HTTP/1.1\r\n".len();
+    if path.len() > pathLimit || !validTarget(path) { return Err(RequestError.Path); }
+    Ok(UpgradeRequest { host: host, path: path })
+}
+
+impl UpgradeRequest {
+    pub fn send(&self, stream: &TcpStream)
+        -> Result<Unit, HeaderError | RandomError | SendFailure | ReceiveFailure> needs Entropy, NetReceive, NetSend, Stall, Suspend {
+        let mut salt = [0u8; 16];
+        let mut key = [0u8; 24];
+        let mut proof = [0u8; 28];
+        Entropy.fill(&mut salt)?;
+        if !encode(&salt[0..16], &mut key) || !digest(&key[0..24], &mut proof) { return Err(HeaderError.Invalid); }
+        let deadline = writeDeadline(stream, 10000u32)?;
+        sendAllBefore(stream, &deadline, b"GET ")?;
+        sendAllBefore(stream, &deadline, self.path)?;
+        sendAllBefore(stream, &deadline, b" HTTP/1.1\r\nHost: ")?;
+        sendAllBefore(stream, &deadline, self.host)?;
+        sendAllBefore(stream, &deadline, b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")?;
+        sendAllBefore(stream, &deadline, &key[0..24])?;
+        sendAllBefore(stream, &deadline, b"\r\n\r\n")?;
+        headers(stream, Role.Client, &mut proof)?;
+        Ok(())
+    }
 }

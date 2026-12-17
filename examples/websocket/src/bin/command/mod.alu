@@ -3,8 +3,8 @@ use std::net::{TcpStream, ConnectError, SocketCloseError};
 use std::net::{NetReceive, NetSend, ReceiveFailure, SendFailure};
 use std::io::{Stdin, Stdout, Stderr, ReadError, WriteError, writeAll};
 use std::random::Entropy;
-use websocket::{FrameSendError, DeliveryError};
-use websocket::{Peer, Message, Role, Frame, Outcome, SessionError, requestUpgrade, receive, textMessage, binaryMessage};
+use websocket::{FrameSendError, DeliveryError, UpgradeRequest, RequestError};
+use websocket::{Peer, Message, Role, Frame, Outcome, SessionError, upgradeRequest, receive, textMessage, binaryMessage};
 
 handler Client implements Peer {
     fn send(stream: &TcpStream, frame: &Frame) -> Result<Unit, FrameSendError> needs NetSend, Entropy, Stall, Suspend {
@@ -41,9 +41,9 @@ impl Exchange {
     }
 }
 
-pub fn connected(host: Bytes, path: Bytes, message: &Message, stream: &TcpStream) -> Exchange
+pub fn connected(request: &UpgradeRequest, message: &Message, stream: &TcpStream) -> Exchange
     needs Entropy, NetSend, NetReceive, Stdout, Stall, Suspend {
-    match requestUpgrade(stream, host, path) {
+    match request.send(stream) {
         Ok(_) => {},
         Err(ReceiveFailure.Read(_, cause)) => match move cause {
             ReadError.TimedOut => { return Exchange.UpgradeTimedOut; },
@@ -131,18 +131,21 @@ pub fn report(result: Result<Exchange, FinishError<Exchange, ConnectError, Socke
 }
 
 pub fn runClient<E: NoRaise>(
-    argv: &[Bytes], usage: Bytes, exchange: fn(Bytes, Bytes, &Message) -> Int needs E
+    argv: &[Bytes], usage: Bytes, exchange: fn(&UpgradeRequest, &Message) -> Int needs E
 ) -> Int needs Stdin, Stderr, Stall, E {
     if argv.len() < 4 || argv.len() > 5 {
         return fail(usage, 2);
     }
-    let host = argv[1];
-    let path = argv[2];
+    let request = match upgradeRequest(argv[1], argv[2]) {
+        Ok(request) => move request,
+        Err(RequestError.Host) => { return fail(b"Invalid WebSocket Host argument", 2); },
+        Err(RequestError.Path) => { return fail(b"Invalid WebSocket request path", 2); },
+    };
     let message = argv[3];
     if argv.len() == 5 {
         if !equal(argv[4], b"--binary") { return fail(b"Expected --binary after the message", 2); }
         let binary = binaryMessage(message);
-        return exchange(host, path, &binary);
+        return exchange(&request, &binary);
     }
     if equal(message, b"--binary-stdin") {
         use std::io::{readToEnd, InputFailure};
@@ -153,10 +156,10 @@ pub fn runClient<E: NoRaise>(
             Err(_) => { return fail(b"Could not read standard input", 1); },
         };
         let binary = binaryMessage(&buf[0..count]);
-        return exchange(host, path, &binary);
+        return exchange(&request, &binary);
     }
     match textMessage(message) {
-        Ok(text) => exchange(host, path, &text),
+        Ok(text) => exchange(&request, &text),
         Err(e) => invalidText(e.offset()),
     }
 }

@@ -2413,6 +2413,10 @@ fn websocket_senders_require_a_validated_frame_with_a_live_payload() {
 
     for (body, reason) in [
         (
+            r#"let forged = UpgradeRequest { host: b"", path: b"bad" };"#,
+            "private",
+        ),
+        (
             r#"let forged = Frame { opcode: Opcode.Continuation, data: b"" };"#,
             "private",
         ),
@@ -2437,6 +2441,27 @@ fn websocket_senders_require_a_validated_frame_with_a_live_payload() {
         );
         for cmd in ["check", "build", "run"] {
             err(path, &[cmd, "--locked"], reason);
+        }
+    }
+
+    for field in ["host", "path"] {
+        let source = r#"
+            use websocket::{upgradeRequest, UpgradeRequest};
+            fn inspect(request: &UpgradeRequest) -> Unit {}
+            fn main() -> Unit {
+                let mut host = [b'h'; 1];
+                let mut path = [b'/'; 1];
+                let request = match upgradeRequest(&host[0..1], &path[0..1]) {
+                    Ok(valid) => move valid,
+                    Err(_) => { return (); },
+                };
+                FIELD[0] = b'#';
+                inspect(&request);
+            }
+        "#;
+        write(path, "src/main.alu", &source.replace("FIELD", field));
+        for cmd in ["check", "build", "run"] {
+            err(path, &[cmd, "--locked"], "invalidate borrowed bytes");
         }
     }
 }

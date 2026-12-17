@@ -9,7 +9,7 @@ returns both loopback addresses, can the client connect to IPv4 first
 and send the same message again over IPv6?
 
 ```sh
-rg -n 'withResolvedConnection|withConnection|connected|requestUpgrade' examples/websocket/src/bin
+rg -n 'withResolvedConnection|withConnection|connected|upgradeRequest' examples/websocket/src/bin
 rg -n 'Resolve.lookup|NetConnect.open' src/adr_0071_host_environments/bindings.rs
 rg -n 'resolver_grants|matches_grant|with_resolved_connection|with_connection|visit\(' src/adr_0071_host_environments/network.c
 ```

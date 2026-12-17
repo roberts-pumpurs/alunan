@@ -42,10 +42,10 @@ def unused_port():
 
 
 async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b"", executable=BIN / "client",
-                 fail_send=False, stdout=asyncio.subprocess.PIPE, host_header=None, resolve=None,
+                 fail_send=False, stdout=asyncio.subprocess.PIPE, host_header=None, resolve=None, path="/echo",
                  expire_upgrade=False, expire_reply=False, expire_close=False, expire_send=None):
     address = endpoint(port)
-    args = [executable, host_header or address, "/echo", message]
+    args = [executable, address if host_header is None else host_header, path, message]
     if binary:
         args.append("--binary")
     env = dict(BASE, ALUNAN_CONNECT=address)
@@ -75,7 +75,7 @@ async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b
             await proc.wait()
 
 
-async def reject_invalid_text():
+async def reject_invalid_arguments():
     # Keep the accept queue untouched so even a connect followed by EOF is visible.
     with socket.socket(FAMILY) as listener:
         listener.bind((HOST, 0))
@@ -83,6 +83,36 @@ async def reject_invalid_text():
         port = listener.getsockname()[1]
         for program in ["client", "named"]:
             resolve = f"localhost:{port}" if program == "named" else None
+            for host, path, diagnostic in [
+                ("", "/", b"Invalid WebSocket Host argument\n"),
+                ("bad host", "/", b"Invalid WebSocket Host argument\n"),
+                ("a" * 8185, "/", b"Invalid WebSocket Host argument\n"),
+                ("host", "relative", b"Invalid WebSocket request path\n"),
+                ("host", "/echo#fragment", b"Invalid WebSocket request path\n"),
+                ("host", "/" * 8178, b"Invalid WebSocket request path\n"),
+            ]:
+                assert await client(port, "test", status=2, diagnostic=diagnostic,
+                                    executable=BIN / program, resolve=resolve, host_header=host,
+                                    path=path) == b""
+                assert not select.select([listener], [], [], 0)[0], (program, diagnostic)
+            # Keep stdin open. An invalid path must fail before reading any payload.
+            env = dict(BASE, ALUNAN_CONNECT=endpoint(port))
+            if resolve:
+                env["ALUNAN_RESOLVE"] = resolve
+            proc = await asyncio.create_subprocess_exec(
+                BIN / program, "host", "relative", "--binary-stdin", env=env,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE)
+            try:
+                assert await asyncio.wait_for(proc.wait(), 3) == 2
+                assert await proc.stdout.read() == b""
+                assert await proc.stderr.read() == b"Invalid WebSocket request path\n"
+                assert not select.select([listener], [], [], 0)[0], program
+            finally:
+                proc.stdin.close()
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()
             for data, offset in [(b"\xff", 0), ("é".encode() * 50 + b"\xc2", 100)]:
                 diagnostic = f"Invalid UTF-8 at byte {offset}\n".encode()
                 assert await client(port, data, status=1, diagnostic=diagnostic,
@@ -687,6 +717,8 @@ async def exercise(port, proc):
     await rejected_upgrades(port)
     await invalid_headers(port)
     assert await client(port, "hello") == b"hello"
+    # Both HTTP lines occupy exactly 8192 bytes including CRLF.
+    assert await client(port, "limits", host_header="a" * 8184, path="/" * 8177) == b"limits"
     assert await client(port, "named", executable=BIN / "named", resolve=f"localhost:{port}") == b"named"
     async with connect(uri, proxy=None) as peer:
         for message in ["", "café", b"", *[os.urandom(n) for n in (125, 126, 65535, 65536, 1048576)]]:
@@ -910,7 +942,7 @@ async def check_grants():
 
 
 async def main():
-    await reject_invalid_text()
+    await reject_invalid_arguments()
     if len(sys.argv) == 1:
         with tempfile.TemporaryDirectory() as work:
             server = Path(work) / "server"

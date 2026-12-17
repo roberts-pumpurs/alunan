@@ -9,8 +9,9 @@ plain TCP and no authentication. The [two grants](../../docs/adr/0149-numeric-tc
 can select IPv4 and IPv6 independently.
 
 `Downstream.deliver` passes the complete message to
-`withConnection(bind(request, message))`. The [shared record](../../docs/adr/0155-bound-records.md)
-keeps the incoming bytes borrowed until the upstream call returns.
+`withConnection(bind(request, &upgrade, message))`. The
+[shared records](../../docs/adr/0155-bound-records.md) keep the
+upgrade fields and incoming bytes borrowed until the upstream call returns.
 `request` sends the original opcode and payload with a fresh mask.
 `Upstream.deliver` sends the reply without a mask on the downstream socket.
 
