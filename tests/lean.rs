@@ -327,9 +327,18 @@ fn reader_export_requires_a_concrete_receiver_and_installed_input() {
     for (item, message) in [
         ("nextIsZero", "does not support type &M"),
         ("nextIsZero<Reader>", "unbound Lean operation Input.read"),
-        ("scan", "does not support type Int"),
+        ("scan", "unbound Lean operation Input.read"),
     ] {
         let error = export(file, item).unwrap_err();
         assert!(error.contains(message), "{error}");
     }
+}
+
+#[test]
+fn signed_comparisons_cannot_use_unsigned_machine_operations() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("signed.alu");
+    fs::write(&file, "fn negative(x: Int) -> Bool { x < 0 }").unwrap();
+    let error = export(&file, "negative").unwrap_err();
+    assert!(error.contains("Int binary operations"), "{error}");
 }

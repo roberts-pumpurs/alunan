@@ -2,12 +2,15 @@
 namespace Alunan.V3
 
 inductive Family where
-  | read | write | writeFailure | overflow | bounds | memory | stream
+  | read | write | writeFailure | overflow | bounds | memory | stream | readBoundsMemory
   | declared (name : List Nat) (variants : List (List Nat))
   deriving BEq, DecidableEq
 
 def Family.includes (target source : Family) : Bool :=
-  source == target || (target == .stream && (source == .read || source == .write || source == .memory))
+  source == target || match target with
+    | .stream => source == .read || source == .write || source == .memory
+    | .readBoundsMemory => source == .read || source == .bounds || source == .memory
+    | _ => false
 
 inductive ReadError where
   | Failed | LineTooLong | WouldBlock | Denied | Encoding | BindingError
@@ -38,7 +41,7 @@ def Fault.family : Fault → Family
   | .variant name variants _ => .declared name variants
 
 inductive Ty where
-  | bool | u8 | u32 | u64 | usize | bytes | array | unit | allocator | buffer
+  | bool | int | u8 | u32 | u64 | usize | bytes | array | unit | allocator | buffer
   | writeError | optionalByte | cell | boolCell
   | result (ok : Ty) (err : Family)
   | capture (localType : Ty)
@@ -51,7 +54,7 @@ def Ty.limit (bits : Nat) : Ty → Nat
   | .u32 => 2^32
   | .u64 => 2^64
   | .usize => 2^bits
-  | .optionalByte | .cell | .boolCell | .writeError | .bytes | .array | .allocator | .buffer | .result .. | .capture .. => 0
+  | .int | .optionalByte | .cell | .boolCell | .writeError | .bytes | .array | .allocator | .buffer | .result .. | .capture .. => 0
 
 private def Ty.cellField : Ty → Option Ty
   | .cell => some .usize
@@ -79,6 +82,7 @@ inductive Value where
   | optionalByte (byte : Option Nat)
   | cell (value : Nat)
   | cellRef (owner : Nat)
+  | signed (n : Int)
   | scalar (ty : Ty) (n : Nat)
   | bytes (data : List Nat)
   | view (owner first past : Nat)
@@ -92,6 +96,9 @@ def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
   | .buffer .. | .view .. | .waitingWrite | .cellRef _ => false
   | .cell n => expected.cellField.any (fun t => n < t.limit bits)
   | .optionalByte b => expected == .optionalByte && b.all (· < 256)
+  | .signed n =>
+    let sign : Int := 2^(bits - 1)
+    expected == .int && -sign ≤ n && n < sign
   | .scalar t n => expected == t && n < t.limit bits
   | .bytes xs => (expected == .bytes || expected == .array) && xs.length < 2^bits && xs.all (· < 256)
   | .ok v => match expected with
@@ -134,6 +141,7 @@ inductive Pattern where
   | ok
   | boolean (value : Bool)
   | error
+  | bounds
   | read (cause : ReadError)
   | write (cause : WriteError)
 
@@ -141,11 +149,13 @@ def Pattern.accepts (test : Pattern) (payload : Ty) (family : Family) : Bool :=
   match test with
   | .ok | .error => true
   | .boolean _ => payload == .bool
-  | .read _ => family == .read
-  | .write _ => family == .write
+  | .bounds => family.includes .bounds
+  | .read _ => family.includes .read
+  | .write _ => family.includes .write
 
 inductive Op where
   | constant (n : Nat)
+  | signed (n : Int)
   | bytes (xs : List Nat)
   | borrow (src : Nat)
   | loadField (src : Nat)
@@ -154,6 +164,7 @@ inductive Op where
   | noByte
   | isSome (src : Nat)
   | copy (src : Nat)
+  | copyResult (src : Nat)
   | take (src : Nat)
   | neg (src : Nat)
   | len (src : Nat)
@@ -258,6 +269,7 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
   let readable := fun n => has n .bytes || has n .array
   return match i.op with
     | .constant n => n < t.limit p.bits
+    | .signed n => (Value.signed n).valid p.bits t
     | .bytes xs => t == .bytes && (Value.bytes xs).valid p.bits t
     | .stdin x => t == .result .usize .read && has x .array
     | .stdout x => t == .result .unit .write && has x .bytes
@@ -284,6 +296,9 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
     | .someByte x => t == .optionalByte && has x .u8
     | .noByte => t == .optionalByte
     | .isSome x => t == .bool && has x .optionalByte
+    | .copyResult x => match d.locals[x]?, t with
+      | some (.result _ a), .result _ b => b.includes a
+      | _, _ => false
     | .copy x | .take x => !t.isCell && t != .array && t != .buffer && t != .allocator && has x t
     | .neg x => t == .bool && has x .bool
     | .len x => t == .usize && readable x
@@ -514,6 +529,7 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .buffer b ← f.read x | none
     return .bytes b.bytes
   | .constant n => some (.scalar ty n)
+  | .signed n => some (.signed n)
   | .bytes xs => some (.bytes xs)
   | .fill b n => some (.bytes (List.replicate n b))
   | .copyArray x n => do
@@ -542,6 +558,10 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .optionalByte b ← f.read x | none
     return boolean b.isSome
   | .copy x | .take x => f.read x
+  | .copyResult x => do
+    let v ← f.read x
+    guard (v.valid p.bits ty)
+    return v
   | .neg x => do
     let .scalar .bool n ← f.read x | none
     return boolean (n == 0)
@@ -567,6 +587,7 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     match (← f.read x), test with
     | .ok _, .ok | .error _, .error => return boolean true
     | .ok (.scalar .bool n), .boolean b => return boolean ((n == 1) == b)
+    | .error .bounds, .bounds => return boolean true
     | .error (.read e), .read cause => return boolean (decide (e = cause))
     | .error (.write e), .write cause => return boolean (decide (e = cause))
     | .ok _, _ | .error _, _ => return boolean false

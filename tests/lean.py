@@ -604,6 +604,71 @@ def ready_writes(work):
         must_fail(checks, work)
 
 
+def trace_binary(work, source, name):
+    # The release callback gets only a pointer. Capture the initialized length
+    # at both call sites before the runtime clears or replaces the block.
+    code = execute(ALUNAN, "dump-c", source)
+    release = "a->release(a->context, b->data)"
+    assert code.count(release) == 2
+    code = code.replace(release, f"(released_len = b->len, {release})")
+    c = work / f"{name}.c"
+    c.write_text("#define main run_program\n#include <stddef.h>\nstatic size_t released_len;\n"
+                 + code + "\n" + (LIB / f"{name}.c").read_text())
+    binary = work / name
+    execute("cc", "-std=c11", "-I", LIB, c, "-o", binary)
+    return binary
+
+
+def scan(work):
+    fixture = ROOT / "tests/programs/fallible-cursor.alu"
+    source, _ = fixture.read_text().split("fn main<A>(")
+    driver = work / "scan.alu"
+    checks = (LIB / "ScanChecks.lean").read_text()
+    # Mode, refused allocation request (zero for none), broken pipe.
+    cases = {"cancellation": "0 0 0", "exhaustion": "1 0 0", "bodyFailure": "2 0 0",
+             "outerRefused": "0 1 0", "innerRefused": "2 2 0", "brokenPipe": "1 0 1"}
+
+    def compare(code, names):
+        driver.write_text(code + (LIB / "scan.alu.in").read_text())
+        compile_graph(export("installed", "--machine", driver), "MachineRoot", work)
+        compile_graph(checks.split("theorem cancelled")[0] + "end ScanChecks\n", "ScanSpec", work)
+        probe = work / "Trace.lean"
+        probe.write_text("import ScanSpec\nopen ScanChecks\n" + "".join(
+            f'#eval IO.println ("trace {name}" ++ trace {name})\n' for name in names))
+        observed = execute("lean", probe, cwd=work).splitlines()
+        binary = trace_binary(work, driver, "scan")
+        args = [f"{name} {cases[name]}" for name in names]
+        native = [execute(binary, *case.split()).strip() for case in args]
+        assert observed == native, (observed, native)
+        output = execute("cargo", "test", "--locked", "--bin", "alunan",
+                         "adr_0102_lean::stream::scan_trace", "--", "--ignored", "--nocapture",
+                         env={**os.environ, "ALUNAN_TEST_SCAN": str(driver),
+                              "ALUNAN_TEST_CASES": "\n".join(args)})
+        interpreted = [line for line in output.splitlines() if line.startswith("trace ")]
+        assert observed == interpreted, (observed, interpreted)
+        return observed
+
+    original = dict(zip(cases, compare(source, cases), strict=True))
+    audit(work, "ScanChecks", "ScanChecks.cancelled", "ScanChecks.exhausted", "ScanChecks.failed",
+          "ScanChecks.ignoredAllocation", "ScanChecks.failedAllocation", "ScanChecks.failedOutput",
+          "Subject.MachineView.agrees")
+
+    free = "Buffer.free(move outer, alloc);"
+    early = source.replace("defer " + free, "").replace("return 7;", free + " return 7;")
+    early = early.replace("match move result {", free + " match move result {")
+    write = f"write {list(b'cancelled')}"
+    release = "free 1 [111, 111]"
+    for mutant, name, before, after in [
+        (early, "cancellation", f"{write} {release}", f"{release} {write}"),
+        (source.replace('b"body"', 'b"BODY"'), "bodyFailure", f"write {list(b'body')}",
+         f"write {list(b'BODY')}"),
+    ]:
+        changed, = compare(mutant, [name])
+        assert before in original[name] and changed == original[name].replace(before, after), changed
+        must_fail("import ScanSpec\nopen ScanChecks\n"
+                  f"example : checks {name} = true := by decide +kernel\n", work)
+
+
 def stream_traces(work, source, cases):
     compile_graph(export("run", "--machine", source), "MachineRoot", work)
     compile_graph((LIB / "StreamSpec.lean").read_text(), "StreamSpec", work)
@@ -612,17 +677,7 @@ def stream_traces(work, source, cases):
         f'#eval IO.println ("trace {case}" ++ trace ({case}))\n' for case in cases))
     observed = execute("lean", probe, cwd=work).splitlines()
 
-    # The release callback gets only a pointer. Capture the initialized length
-    # at both call sites before the runtime clears or replaces the block.
-    code = execute(ALUNAN, "dump-c", source)
-    release = "a->release(a->context, b->data)"
-    assert code.count(release) == 2
-    code = code.replace(release, f"(released_len = b->len, {release})")
-    c = work / "stream.c"
-    c.write_text("#define main stream_main\n#include <stddef.h>\nstatic size_t released_len;\n"
-                 + code + "\n" + (LIB / "stream.c").read_text())
-    binary = work / "stream"
-    execute("cc", "-std=c11", c, "-o", binary)
+    binary = trace_binary(work, source, "stream")
     native = [execute(binary, case).strip() for case in cases]
     assert observed == native, (observed, native)
 
@@ -821,7 +876,7 @@ def main(work):
     os.environ["LEAN_PATH"] = str(work)
     if "version 4.36.0," not in execute("lean", "--version"):
         raise RuntimeError("select leanprover/lean4:v4.36.0")
-    for module in ("Alunan", "Audit", "ReportSpec", "Occurrence"):
+    for module in ("Alunan", "Audit", "HostTrace", "ReportSpec", "Occurrence"):
         execute("lean", "-o", work / f"{module}.olean", f"{module}.lean", cwd=LIB)
     print("Model only. The transfer theorem requires a separate refinement proof.")
     audit(work, "MatchModel", "MatchModel.correct")
@@ -845,6 +900,12 @@ def main(work):
               ("16u8", "0u8", ".scalar .u8 16", ".scalar .u8 0")], work)
     exercise("fn tens(x: u64) -> u64 { x / 10 % 10 }", "tens",
              [("18446744073709551615u64", "1u64", ".scalar .u64 18446744073709551615", ".scalar .u64 1")], work)
+    for bits, target in [(64, []), (32, ["--target", "wasm32-wasip2"])]:
+        low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+        signed = work / "signed.alu"
+        signed.write_text(f"fn edge(low: Bool) -> Int {{ if low {{ return {low}; }} {high} }}")
+        prove(export("edge", signed, *target), [
+            (".scalar .bool 1", f".signed ({low})"), (".scalar .bool 0", f".signed {high}")], work)
     increment = "fn next(x: usize) -> usize { wrappingAdd(x, 1) }"
     exercise(increment, "next",
              [("4294967295", "4294967296", ".scalar .usize 4294967295",
@@ -883,6 +944,7 @@ def main(work):
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
     cursor(work)
     reader(work)
+    scan(work)
     storage(work)
     reads(work)
     split_lines(work)
@@ -891,10 +953,10 @@ def main(work):
     ready_writes(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 103 cases. "
+    print("Lean, interpreter and native code agree on 109 cases. "
           "Lean and native tasks agree on three single-writer and five paired writeAllWhenReady "
           "runs and detect busy retry, wrong suffixes and writes after cancellation. "
-          "The wasm32 width check passed. Lean rejected 26 mutations, stopped four invalid accesses "
+          "The wasm32 width check passed. Lean rejected 28 mutations, stopped four invalid accesses "
           "and blocked two oversized read replies.")
 
 

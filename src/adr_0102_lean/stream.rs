@@ -107,3 +107,32 @@ fn interpreter_trace() {
     trace("cancelled", b"a", 1, 0);
     trace("brokenPipe", b"a", 1, 0);
 }
+
+#[test]
+#[ignore = "tests/lean.py compares the trace with Lean and C"]
+fn scan_trace() {
+    let source = std::fs::read_to_string(std::env::var_os("ALUNAN_TEST_SCAN").unwrap()).unwrap();
+    let program = compile(&source).unwrap();
+    for case in std::env::var("ALUNAN_TEST_CASES").unwrap().lines() {
+        let mut fields = case.split_whitespace();
+        let name = fields.next().unwrap();
+        let mode: usize = fields.next().unwrap().parse().unwrap();
+        let fail = fields.next().unwrap().parse().unwrap();
+        let broken_pipe = fields.next().unwrap() == "1";
+        let mut blocks = Blocks {
+            requests: 0,
+            fail,
+            live: Default::default(),
+        };
+        print!("\ntrace {name}");
+        let result = program.command(
+            &[b"scan".as_slice(), b"x", b"y"][..=mode],
+            &mut io::empty(),
+            &mut Lines { broken_pipe },
+            &mut io::sink(),
+            &mut blocks,
+        );
+        println!(" {}", result.unwrap());
+        assert!(blocks.live.is_empty());
+    }
+}
