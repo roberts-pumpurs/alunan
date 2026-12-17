@@ -8,7 +8,10 @@ cargo build --locked
 (
     cd examples/search &&
     ../../target/debug/alunan check --locked &&
-    ../../target/debug/alunan build --locked -o ../../target/search
+    ../../target/debug/alunan test --locked &&
+    ../../target/debug/alunan fmt --check &&
+    ../../target/debug/alunan build --locked --bin search -o ../../target/search &&
+    ../../target/debug/alunan build --locked --bin recursive -o ../../target/recursive
 )
 ALUNAN_DIR_READ_SearchRoot="managed:$PWD/docs/adr" \
     target/search openChecked 0033-checked-paths.md 0035-library-policies.md
@@ -28,7 +31,7 @@ rmdir "$empty"
 
 The result is `<stdin>:2:openChecked` followed by a newline.
 
-## Command
+## Explicit files and stdin
 
 ```text
 search [--json | --color] [--] PATTERN [FILE ...]
@@ -75,8 +78,7 @@ leave a partial record. Diagnostics go to stderr.
 | 1 | The search succeeded without a match. |
 | 2 | The arguments, grant, allocation or I/O failed. Earlier output can remain on stdout. |
 
-The command runs serially. It has no recursive traversal, globs, regex or
-Unicode case folding. See [ADR 0330](../../docs/adr/0330-literal-search.md)
+See [ADR 0330](../../docs/adr/0330-literal-search.md)
 for file access and [ADR 0370](../../docs/adr/0370-search-output.md)
 for output formats.
 
@@ -84,6 +86,33 @@ The [library](src/lib.alu) exports `search::matches(line, pattern)`.
 It returns false for an empty pattern. The command checks for LF in the
 pattern before it reads any input. The [matcher tests](tests/matcher.alu)
 need no directory or stream grants.
+
+## Recursive search
+
+`recursive [--json | --color] [--] PATTERN` searches every regular file under one directory.
+Set all four grants to the same managed absolute path. Keep output files
+outside the tree.
+
+```sh
+root="managed:$PWD/docs"
+ALUNAN_DIR_LIST="$root" ALUNAN_DIR_INSPECT="$root" \
+    ALUNAN_DIR_DESCEND="$root" ALUNAN_DIR_READ_SearchRoot="$root" \
+    target/recursive openChecked
+```
+
+The command includes hidden and ignored files. It skips links and other
+nonregular entries. It sorts names before opening files and prints
+`./` before each relative path. It compares raw bytes one component at
+a time, so `./a/f` precedes `./a.txt`. A separate read grant lets the
+launcher choose a different directory for file contents. The runtime
+checks that the three traversal grants agree.
+
+Both commands use the same literal pattern, line rules and exit codes.
+The output modes include the same `./` prefix in the displayed path or
+encoded path bytes. Both commands run serially. Globs, regular expressions
+and Unicode case folding remain separate work. See
+[ADR 0331](../../docs/adr/0331-recursive-search.md) for the storage costs
+and path limits.
 
 ## Compare with ripgrep
 
@@ -130,3 +159,17 @@ The color check compares plain and colored output byte for byte with
 their expected records. The last check covers option parsing, missing
 grants, a missing file after a hit, output before EOF and readers that
 pause or close the pipe.
+
+## Verify recursive search
+
+```sh
+python3 -B examples/search/verify_order.py target/recursive
+python3 -B examples/search/verify_stream.py target/recursive
+python3 -B examples/search/verify_recursive.py target/recursive
+```
+
+The [snapshot check](verify_recursive.py) runs the
+[literal search baseline](../../docs/general-purpose.md#literal-search-baseline)
+on the full archive. It compares stdout in program order and checks both
+exit codes. On that snapshot, `openChecked` produces 3,877 bytes and exits
+0. The absent pattern produces no output and exits 1.

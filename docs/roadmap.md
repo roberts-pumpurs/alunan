@@ -62,18 +62,23 @@ already works.
 [Explicit files and stdin](adr/0330-literal-search.md) pass the
 [comparison with ripgrep](../examples/search/README.md#compare-with-ripgrep).
 The verifier supplies the basenames and grants each directory separately.
-It checked 1,652 files and found 41 matching lines. The
-[recursive release check](general-purpose.md#literal-search-baseline)
-requires the program to walk all 1,673 files from one root, including
-the 21 dot-prefixed basenames. That check remains open.
+It checked 1,652 files and found 41 matching lines.
+[Recursive search](adr/0331-recursive-search.md) visited all 1,673 files
+under one root. It matched ripgrep on all 3,877 bytes in path order and
+returned 1 with empty output for the absent pattern. Reproduce the
+[snapshot comparison](../examples/search/README.md#verify-recursive-search).
+
+The next [release checks](general-purpose.md#search-release-check) cover
+filters in the recursive command, regex and Unicode selection, then
+ordered parallel results, cancellation and memory use.
 
 | Available component | What its tests establish | Remaining integration |
 | --- | --- | --- |
 | [Fields and formatting](adr/0310-search-bytes.md) | Split raw bytes without copying. A short output buffer stays untouched. | Stream long lines that exceed the formatting buffer. |
-| [Recursive walk](adr/0320-recursive-directory-walk.md) | Visit one path at a time and close outstanding cursors on cancellation. Listing grants no file reads. | Order results by raw path bytes, independently of directory enumeration. |
-| [Package tests](adr/0340-package-tests.md) and [formatting](adr/0350-source-formatting.md) | Discover direct test files for both commands. Check required proofs before running filtered assertions. | Run both commands on the recursive package when its entry point lands. |
+| [Recursive walk](adr/0320-recursive-directory-walk.md) | Visit one path at a time and close outstanding cursors on cancellation. Listing grants no file reads. | Bound queued paths and preserve component order across workers. |
+| [Package tests](adr/0340-package-tests.md) and [formatting](adr/0350-source-formatting.md) | Discover direct test files for both commands. Check required proofs before running filtered assertions. | Both commands pass on the combined search package. |
 | [Rust byte patterns](adr/0360-rust-byte-patterns.md) | Distinguish invalid syntax, offset zero and a miss. Release the compiled pattern after the search. | Connect the Rust owner to a streaming caller. Keep the literal command free of Rust dependencies. |
-| [Search output](adr/0370-search-output.md) | JSON Lines preserves arbitrary bytes. Both JSON and color stream a 2 MiB line through a slow pipe. | Share the renderer with recursive search. |
+| [Search output](adr/0370-search-output.md) | JSON Lines preserves arbitrary bytes. Both JSON and color stream a 2 MiB line through a slow pipe. | Both commands use one renderer. Check output order with parallel workers. |
 | [Path filters](adr/0371-search-filters.md) | The standalone caller agrees with ripgrep on nine globs and nested ignore files. | Read scoped rules during traversal. Skip excluded entries before opening files. |
 
 ## Implementation order

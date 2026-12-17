@@ -1,0 +1,51 @@
+mod paths;
+use alloc::*;
+use core::bytes::fieldEnd;
+use crate::paths::orderedPaths;
+use search::{Cancellation, fail, options, searchFile, validPattern};
+use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend};
+use std::fs::*;
+use std::io::*;
+use std::thread::Threads;
+
+struct SearchRoot implements PathPolicy { const pattern: Bytes = b"**" }
+
+handler StopOnSignal implements Cancellation {
+    fn stopping() -> Bool needs Threads { Threads.stopping() }
+}
+
+fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>) -> Int
+    needs Threads, FsList, FsInspect, Descend, Stdout, Stderr, Alloc<A>, Free<A>, Stall,
+    FsOpenRead<SearchRoot>, FsRead<SearchRoot>, FsClose<SearchRoot> {
+    let args = match options(argv) {
+        Ok(value) => move value,
+        Err(_) => { return fail(b"search: specify only one output option"); },
+    };
+    let i = args.index;
+    if i >= argv.len() || i + 1 != argv.len() {
+        return fail(b"usage: recursive [--json | --color] [--] PATTERN");
+    }
+    let pattern = argv[i];
+    if !validPattern(pattern) {
+        return fail(b"recursive: expected a nonempty pattern without a newline");
+    }
+
+    let mut paths: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move paths, alloc);
+    if !orderedPaths(&mut paths, alloc) { return fail(b"recursive: cannot list files"); }
+
+    let data = paths.bytes();
+    let mut found = false;
+    let mut start = 0;
+    while start < data.len() {
+        let end = fieldEnd(data, start, 0u8);
+        if end == data.len() { return fail(b"recursive: unterminated path"); }
+        let path = &data[start..end];
+        let code = handle searchFile(root, path, b"./", pattern, args.output, alloc) with StopOnSignal;
+        if code == 2 { return 2; }
+        if code == 0 { found = true; }
+        start = end + 1;
+    }
+    if Threads.stopping() { return 2; }
+    if found { 0 } else { 1 }
+}

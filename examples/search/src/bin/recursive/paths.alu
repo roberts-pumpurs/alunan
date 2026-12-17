@@ -1,0 +1,124 @@
+use alloc::*;
+use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend, EntryKind, walkTree};
+
+effect Collect {
+    fn add(path: Bytes) -> Bool;
+}
+
+handler Paths<A>(paths: &mut Buffer<A>, alloc: &mut Allocator<A>) implements Collect {
+    fn add(path: Bytes) -> Bool needs Alloc<A>, Free<A> {
+        match appendGrowing(paths, path, alloc) {
+            Ok(_) => {},
+            Err(_) => { return false; },
+        };
+        match appendGrowing(paths, b"\x00", alloc) {
+            Ok(_) => true,
+            Err(_) => false,
+        }
+    }
+}
+
+fn visit(path: Bytes, kind: EntryKind) -> Bool needs Collect {
+    if kind == EntryKind.Vanished { return false; }
+    if kind != EntryKind.File { return true; }
+    Collect.add(path)
+}
+
+// On success, each relative path ends with NUL. The caller supplies an empty
+// buffer and frees it even on failure.
+pub fn orderedPaths<A>(paths: &mut Buffer<A>, alloc: &mut Allocator<A>) -> Bool
+    needs FsList, FsInspect, Descend, Alloc<A>, Free<A>, Stall {
+    // One kind byte and up to 4095 bytes of relative path.
+    let mut storage = [0u8; 4096];
+    let walked = handle walkTree(&mut storage, visit) with Paths(&mut paths, &mut alloc);
+    match move walked {
+        Ok(true) => {},
+        Ok(false) => { return false; },
+        Err(_) => { return false; },
+    };
+    match sort(paths, alloc) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+// Merge runs of 1, 2, 4, ... paths. Each pass copies all path bytes once
+// between the caller's buffer and one scratch buffer.
+fn sort<A>(paths: &mut Buffer<A>, alloc: &mut Allocator<A>)
+    -> Result<Unit, OutOfMemory | Overflow> needs Alloc<A>, Free<A> {
+    let mut scratch: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move scratch, alloc);
+    let count = pathCount(paths.bytes());
+    let mut width = 1;
+    while width < count {
+        let data = paths.bytes();
+        let mut start = 0;
+        scratch.clear();
+        while start < data.len() {
+            let middle = runEnd(data, start, width);
+            let end = if middle < data.len() { runEnd(data, middle, width) } else { middle };
+            merge(&data[start..middle], &data[middle..end], &mut scratch, alloc)?;
+            start = end;
+        }
+        Buffer.swap(paths, &mut scratch);
+        width = checkedAdd(width, width)?;
+    }
+    Ok(())
+}
+
+fn pathCount(data: Bytes) -> usize {
+    let mut count = 0;
+    let mut i = 0;
+    while i < data.len() {
+        if data[i] == 0u8 { count += 1; }
+        i += 1;
+    }
+    count
+}
+
+fn runEnd(data: Bytes, start: { i: usize | i < data.len() }, width: { n: usize | n > 0 })
+    -> { end: usize | start < end && end <= data.len() } {
+    let mut i = start;
+    let mut count = 0;
+    while i < data.len() && count < width {
+        if data[i] == 0u8 { count += 1; }
+        i += 1;
+    }
+    i
+}
+
+fn merge<A>(left: Bytes, right: Bytes, out: &mut Buffer<A>, alloc: &mut Allocator<A>)
+    -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A> {
+    let mut i = 0;
+    let mut j = 0;
+    while i < left.len() && j < right.len() {
+        if before(&left[i..left.len()], &right[j..right.len()]) {
+            let end = runEnd(left, i, 1);
+            appendGrowing(out, &left[i..end], alloc)?;
+            i = end;
+        } else {
+            let end = runEnd(right, j, 1);
+            appendGrowing(out, &right[j..end], alloc)?;
+            j = end;
+        }
+    }
+    appendGrowing(out, &left[i..left.len()], alloc)?;
+    appendGrowing(out, &right[j..right.len()], alloc)
+}
+
+// A component ends before any byte in a longer sibling name, so a/f precedes a-.
+fn before(left: Bytes, right: Bytes) -> Bool {
+    let mut i = 0;
+    while i < left.len() && i < right.len() {
+        let a = left[i];
+        let b = right[i];
+        if a != b {
+            if a == 0u8 || b == 0u8 { return a == 0u8; }
+            if a == b'/' || b == b'/' { return a == b'/'; }
+            return a < b;
+        }
+        if a == 0u8 { return false; }
+        i += 1;
+    }
+    false
+}

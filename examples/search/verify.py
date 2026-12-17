@@ -33,6 +33,15 @@ def grant(root):
     return {"ALUNAN_DIR_READ_SearchRoot": f"managed:{root}"}
 
 
+def tree_grants(root):
+    return {
+        **grant(root),
+        "ALUNAN_DIR_LIST": f"managed:{root}",
+        "ALUNAN_DIR_INSPECT": f"managed:{root}",
+        "ALUNAN_DIR_DESCEND": f"managed:{root}",
+    }
+
+
 def reference(root, pattern, *files, data=b"", statuses=(0, 1)):
     result = subprocess.run(
         [*RG, pattern, *(files or ["-"])],
@@ -104,7 +113,7 @@ def cases(root):
         yield root, ("hit", "data"), b""
 
 
-def snapshot_groups(tree):
+def extract_snapshot(tree):
     tree.mkdir()
     archive = subprocess.check_output(
         ["git", "archive", SNAPSHOT],
@@ -114,6 +123,10 @@ def snapshot_groups(tree):
     subprocess.run(
         ["tar", "-xf", "-"], cwd=tree, input=archive, check=True, timeout=TIMEOUT
     )
+
+
+def snapshot_groups(tree):
+    extract_snapshot(tree)
     for directory, _, names in os.walk(tree):
         files = sorted(name for name in names if not name.startswith("."))
         if files:

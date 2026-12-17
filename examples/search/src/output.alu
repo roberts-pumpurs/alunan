@@ -1,19 +1,50 @@
 use crate::json::writeJson;
 use crate::terminal::writeColor;
+use core::bytes::equal;
 use core::fmt::formatInto;
 use std::io::*;
 
 pub enum Output { Plain, Json, Color }
 
-pub fn writeMatch(output: Output, path: Bytes, number: usize, line: Bytes)
+fn outputOption(arg: Bytes) -> Output {
+    if equal(arg, b"--json") { return Output.Json; }
+    if equal(arg, b"--color") { return Output.Color; }
+    Output.Plain
+}
+
+pub struct Options { pub output: Output, pub index: usize }
+pub enum OptionError { Conflict }
+
+pub fn options(argv: &[Bytes]) -> Result<Options, OptionError> {
+    let mut output = Output.Plain;
+    let mut i = 1;
+    while i < argv.len() {
+        let arg = argv[i];
+        if equal(arg, b"--") {
+            i += 1;
+            break;
+        }
+        let mode = outputOption(arg);
+        if mode == Output.Plain { break; }
+        if output != Output.Plain {
+            return Err(OptionError.Conflict);
+        }
+        output = mode;
+        i += 1;
+    }
+    Ok(Options { output, index: i })
+}
+
+pub fn writeMatch(output: Output, prefix: Bytes, path: Bytes, number: usize, line: Bytes)
     -> Result<Unit, WriteFailure | Full> needs Stdout, Stall {
     let mut location = [b':'; 22];
     let n = formatInto(number, &mut location[1..21])?;
     let digits = &location[1..n + 1];
     match output {
-        Output.Json => { writeJson(path, digits, line)?; },
-        Output.Color => { writeColor(path, digits, line)?; },
+        Output.Json => { writeJson(prefix, path, digits, line)?; },
+        Output.Color => { writeColor(prefix, path, digits, line)?; },
         Output.Plain => {
+            writeAll(prefix)?;
             writeAll(path)?;
             writeAll(&location[0..n + 2])?;
             writeAll(line)?;

@@ -11,10 +11,12 @@ rg -n 'outputOption|fn report|writeMatch|writeJson|writeHex|writeColor' examples
 rg -n 'fn writeAll|Output.write|WriteZero' src/library/writeAll.alu
 ```
 
-Follow the argument loop in [main](../../examples/search/src/main.alu).
+Follow the argument loop in [options](../../examples/search/src/output.alu).
 It consumes `--json`, stops at `--` and passes `--color` to the matcher.
 After a hit, `report` calls [writeMatch](../../examples/search/src/output.alu)
-with the output mode, path, one-based line number and line bytes.
+with the output mode, path prefix, path, one-based line number and line bytes.
+The [recursive command](0331-recursive-search.md) supplies `./` as the
+prefix in all three modes. Explicit files and stdin use an empty prefix.
 The extra call keeps the three formats independent of file access and
 line splitting. Follow the selected arm to see which bytes reach stdout.
 

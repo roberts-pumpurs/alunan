@@ -1,8 +1,9 @@
 use std::io::{Stdout, WriteFailure, writeAll};
 
-pub fn writeJson(path: Bytes, digits: Bytes, line: Bytes)
+pub fn writeJson(prefix: Bytes, path: Bytes, digits: Bytes, line: Bytes)
     -> Result<Unit, WriteFailure> needs Stdout, Stall {
     writeAll(b"{\"path_hex\":\"")?;
+    writeHex(prefix)?;
     writeHex(path)?;
     writeAll(b"\",\"line_number\":")?;
     writeAll(digits)?;

@@ -34,6 +34,7 @@ def check(binary, root, args, data=b""):
         input=data,
         capture_output=True,
         timeout=TIMEOUT,
+        check=False,
     )
     case = f"{args!r} stdin={len(data)}"
     if result.returncode != (0 if expected else 1) or result.stderr:

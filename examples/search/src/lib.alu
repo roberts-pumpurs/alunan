@@ -1,3 +1,9 @@
+mod json;
+mod output;
+mod scanner;
+mod terminal;
+pub use crate::output::{options, OptionError, Options, Output};
+pub use crate::scanner::{Cancellation, fail, searchFile, searchStdin, validPattern};
 use core::bytes::equal;
 
 pub fn matches(line: Bytes, pattern: Bytes) -> Bool {

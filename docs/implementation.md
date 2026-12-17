@@ -22,7 +22,7 @@ drivers, components and virtual firmware.
       Follow the [build and verification commands](../examples/search/README.md).
       Match across reads, finish a partial line and return 2 for a failed
       open after a hit.
-- [ ] Search the [entire snapshot](general-purpose.md#literal-search-baseline)
+- [x] Search the [entire snapshot](general-purpose.md#literal-search-baseline)
       under a single root. Require separate listing and reading authority.
       Compare output order as well as matched bytes and status.
 - [x] Run `alunan test --locked` and `alunan test --locked --filter testLiteralMatch`

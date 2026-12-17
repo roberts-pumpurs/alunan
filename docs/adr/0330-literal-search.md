@@ -37,7 +37,7 @@ directory suffices. A separate stdin binary could drop that requirement
 but would give callers two commands for the same search.
 
 Use one `scan` loop for both inputs. Follow `Input.read` to the handler
-installed by `main` or `scanFile` to tell which descriptor supplies a
+installed by `searchStdin` or `scanFile` to tell which descriptor supplies a
 chunk. This extra lookup keeps line numbering and EOF handling in one
 place. The library's [visitLines](../../src/library/visitLines.alu)
 reads only stdin and [readFile](../../src/library/readFile.alu) buffers
