@@ -75,7 +75,7 @@ fn status(path: Bytes, result: Result<Bool, ScanError>) -> Int needs Stderr {
     }
 }
 
-fn failAt(path: Bytes, message: Bytes) -> Int needs Stderr {
+pub fn failAt(path: Bytes, message: Bytes) -> Int needs Stderr {
     discard Stderr.write(b"search: ");
     discard Stderr.write(path);
     discard Stderr.write(b": ");
