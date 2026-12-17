@@ -204,6 +204,17 @@ async def independent_server(failing_close):
                         diagnostic=b"TCP connection refused\n") == b""
 
 
+def fill_headers(fields, ending):
+    # The opening line has its own budget. Keep both padding lines within 8 KiB.
+    first = b"X: " + b"a" * 8187 + b"\r\n"
+    # Withhold the blank line and leave only one byte for it.
+    size = 16383 if ending == b"\r\n" else 16384
+    second = b"Y: " + b"b" * (size - len(fields) - len(first) - 3 - len(ending))
+    result = fields + first + second + ending
+    assert len(result) == size
+    return result
+
+
 async def client_protocol_errors(failing_close):
     async def masked(reader, opcode):
         head, size = await reader.readexactly(2)
@@ -213,7 +224,8 @@ async def client_protocol_errors(failing_close):
         return bytes(b ^ key[i % 4] for i, b in enumerate(data))
 
     @asynccontextmanager
-    async def exchange(diagnostic, output=b"", status=1, message="test", upgrade_value=b"WebSocket", **options):
+    async def exchange(diagnostic, output=b"", status=1, message="test", upgrade_value=b"WebSocket",
+                       ending=None, **options):
         accepted = asyncio.get_running_loop().create_future()
 
         def connected(reader, writer):
@@ -230,13 +242,25 @@ async def client_protocol_errors(failing_close):
                     assert len(base64.b64decode(key, validate=True)) == 16
                     proof = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
                     accept = b"Sec-WebSocket-Accept: " + base64.b64encode(proof) + b"\r\n"
-                    writer.write(b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n"
-                                 + accept + b"Upgrade: " + upgrade_value + b"\r\n")
+                    fields = b"Connection: Upgrade\r\n" + accept + b"Upgrade: " + upgrade_value + b"\r\n"
+                    if ending is not None:
+                        fields = fill_headers(fields, ending)
+                    writer.write(b"HTTP/1.1 101 Switching Protocols\r\n" + fields)
                     yield reader, writer, accept
             finally:
                 writer.close()
                 await writer.wait_closed()
         assert response.result() == output
+
+    # Send the first frame with the terminator. The client must retain it.
+    async with exchange(b"", b"ok", status=0, ending=b"\r\n\r\n") as (reader, writer, _):
+        writer.write(b"\x81\x02ok")
+        assert await masked(reader, 129) == b"test"
+        assert await masked(reader, 136) == b"\x03\xe8"
+        writer.write(b"\x88\x02\x03\xe8")
+    for ending in [b"\r\n", b""]:
+        async with exchange(b"WebSocket upgrade failed\n", ending=ending) as (reader, _, _):
+            assert await reader.read() == b""
 
     for extra in [lambda accept: accept, lambda _: b"Sec-WebSocket-Protocol: chat\r\n",
                   lambda _: b"Sec-WebSocket-Extensions: permessage-deflate\r\n",
@@ -531,6 +555,27 @@ async def rejected_upgrades(port):
             await writer.wait_closed()
 
 
+async def header_limits(port):
+    opening, fields = upgrade()[:-2].split(b"\r\n", 1)
+    for ending in [b"\r\n", b"", b"\r\n\r\n"]:
+        reader, writer = await asyncio.open_connection(HOST, port)
+        try:
+            request = opening + b"\r\n" + fill_headers(fields, ending)
+            valid = ending == b"\r\n\r\n"
+            writer.write(request + (frame(129, b"ok") if valid else b""))
+            # No EOF. Both impossible endings must fail before the 10 s deadline.
+            async with asyncio.timeout(2):
+                reply = await reader.readuntil(b"\r\n\r\n")
+                if valid:
+                    assert reply.startswith(b"HTTP/1.1 101"), reply
+                    assert await reader.readexactly(4) == b"\x81\x02ok"
+                else:
+                    assert reply.startswith(b"HTTP/1.1 400"), reply
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+
 async def upgrade_offers(port):
     reader, writer = await asyncio.open_connection(HOST, port)
     try:
@@ -806,6 +851,7 @@ async def exercise(port, proc):
     await parallel_handshakes(port, proc.pid, workers)
     await capacity(port, proc.pid, workers)
     await rejected_upgrades(port)
+    await header_limits(port)
     await invalid_headers(port)
     await upgrade_offers(port)
     assert await client(port, "escaped", host_header="[::ffff:192.0.2.1]:65535",

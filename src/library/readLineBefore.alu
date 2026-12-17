@@ -1,0 +1,19 @@
+use std::net::{TcpStream, NetReceive, ReadDeadline, ReceiveFailure};
+
+pub enum LineError { TooLong }
+
+// Include LF in the count. Leave all earlier bytes, including CR, intact.
+pub fn readLineBefore(stream: &TcpStream, deadline: &ReadDeadline, data: &mut [u8])
+    -> Result<{ n: usize | n <= data.len() }, ReceiveFailure | LineError> needs NetReceive, Stall, Suspend {
+    let mut at = 0;
+    while at < data.len() {
+        let n = match NetReceive.readUntilBefore(stream, deadline, 10u8, &mut data[at..data.len()]) {
+            Ok(n) => n,
+            Err(e) => { return Err(ReceiveFailure.Read(at, move e)); },
+        };
+        if n == 0 { return Err(ReceiveFailure.UnexpectedEof(at)); }
+        at += n;
+        if data[at - 1] == 10u8 { return Ok(at); }
+    }
+    Err(LineError.TooLong)
+}

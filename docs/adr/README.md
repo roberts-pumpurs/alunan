@@ -152,6 +152,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0149. Bind each native TCP grant to one address family](0149-numeric-tcp-grants.md)
 * [0150. Grant name lookup separately from TCP access](0150-resolved-tcp.md)
 * [0151. Share a read deadline across a TCP exchange](0151-tcp-read-deadlines.md)
+* [0172. Stop a TCP read at the first delimiter](0172-delimited-reads.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
 * [0157. Share a read deadline across WebSocket fragments](0157-websocket-message-deadlines.md)
 * [0168. Leave room for outbound sockets when accepting a connection](0168-tcp-admission.md)

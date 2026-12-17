@@ -97,6 +97,10 @@ class Package:
         return json.loads(result.stdout)
 
 
+def read_operation(phase):
+    return "NetReceive.readUntilBefore" if phase == 0 else "NetReceive.readBefore"
+
+
 def check_interruptions(runs, phases, schedules):
     observed = []
     for run in runs:
@@ -122,7 +126,7 @@ def check_interruptions(runs, phases, schedules):
         after = events[failed["occurrence"] :]
         assert all(e["phase"] == index for e in after)
         writing = cause in ("cancelWrite", "writeZero", "timeoutWrite")
-        operation = "NetSend.writeBefore" if writing else "NetReceive.readBefore"
+        operation = "NetSend.writeBefore" if writing else read_operation(index)
         assert failed["operation"] == (
             "NetReceive.wait" if cause == "cancelWait" else operation
         )
@@ -204,7 +208,7 @@ def fragments(work):
             requests = [e for e in events if e["phase"] == index]
             assert sum(e["operation"] == "NetSend.deadline" for e in requests) == bool(phase["output"])
             for op, key, limit in [
-                ("NetReceive.readBefore", "input", "read"),
+                (read_operation(index), "input", "read"),
                 ("NetSend.writeBefore", "output", "write"),
             ]:
                 transfers = [e for e in requests if e["operation"] == op]
@@ -213,6 +217,15 @@ def fragments(work):
                     0 < e["transferred"] <= min(e["requested"], run["schedule"][limit])
                     for e in transfers
                 )
+                if op == "NetReceive.readUntilBefore":
+                    data = bytes(phase[key])
+                    for event in transfers:
+                        chunk = data[:min(event["requested"], run["schedule"]["read"])]
+                        end = chunk.find(b"\n")
+                        count = len(chunk) if end < 0 else end + 1
+                        assert event["transferred"] == count
+                        data = data[count:]
+                    assert not data
     assert len(runs[0]["events"]) < len(runs[1]["events"]) < len(runs[2]["events"])
     print(
         "Replayed upgrade, pong, fragmented echo and close with partial transfers",
@@ -514,7 +527,7 @@ def stream_limits(work):
         assert "returned before finishing the exchange" in run["diagnostic"]
         assert [(e["operation"], e["transferred"]) for e in run["events"]] == [
             ("NetReceive.deadline", 0),
-            ("NetReceive.readBefore", 0),
+            ("NetReceive.readUntilBefore", 0),
         ]
     print("Expired upgrade deadline stopped replay before the first byte")
     handshake.write_text(headers.replace("writeDeadline(stream, 10000u32)", "writeDeadline(stream, 0u32)"))

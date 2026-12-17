@@ -65,7 +65,9 @@ The server requests read deadlines for the upgrade, the entire
 Installed handlers execute in Alunan. Replay opens no sockets
 and supplies no host grants.
 
-A read stops at the phase boundary. A wait succeeds while input is
+A read stops at the phase boundary. During the upgrade a
+[delimited read](0172-delimited-reads.md) also stops just after LF,
+even if the schedule allows more bytes. A wait succeeds while input is
 available. The program must consume the phase input before writing and
 finish its reply before reading the next phase. Compare each requested
 write and reject the first wrong byte, extra request or early return.
@@ -82,8 +84,8 @@ identifies the model action even when every write points to
 
 | Max read | Max write | Requests including waits and deadlines | Result |
 | ---: | ---: | ---: | --- |
-| 4096 | 4096 | 180 | Matched |
-| 2 | 3 | 227 | Matched |
+| 4096 | 4096 | 39 | Matched |
+| 2 | 3 | 155 | Matched |
 | 1 | 1 | 332 | Matched |
 
 The [tests](../../tests/finite.py) change the handler to echo binary.

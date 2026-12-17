@@ -1,0 +1,51 @@
+use std::net::{TcpStream, NetReceive, NetConnect, NetClose, withConnection};
+use std::net::{readLineBefore, LineError, ReceiveFailure};
+use std::io::ReadError;
+
+fn exchange(stream: &TcpStream) -> Int needs NetReceive, Stall, Suspend {
+    let mut dst = [0u8; 4];
+    let limit = match NetReceive.deadline(stream, 25u32) {
+        Ok(value) => move value, Err(_) => { return 1; },
+    };
+    match NetReceive.readUntilBefore(stream, &limit, b'|', &mut dst[0..0]) {
+        Ok(n) => { if n != 0 { return 2; } }, Err(_) => { return 3; },
+    };
+    match readLineBefore(stream, &limit, &mut dst[0..0]) {
+        Err(LineError.TooLong) => {}, Err(_) => { return 4; }, Ok(_) => { return 5; },
+    };
+    match NetReceive.readUntilBefore(stream, &limit, b'|', &mut dst) {
+        Ok(n) => { if n != 2 || dst[0] != b'a' || dst[1] != b'|' || dst[2] != 0u8 { return 6; } },
+        Err(_) => { return 7; },
+    };
+    // The suffix of the first recv and LF from the second exactly fill dst.
+    match readLineBefore(stream, &limit, &mut dst) {
+        Ok(n) => { if n != 4 || dst[0] != b'b' || dst[1] != b'c' || dst[2] != 13u8 || dst[3] != 10u8 { return 8; } },
+        Err(_) => { return 9; },
+    };
+    match readLineBefore(stream, &limit, &mut dst[0..2]) {
+        Err(LineError.TooLong) => { if dst[0] != b'x' || dst[1] != b'y' { return 10; } },
+        Err(_) => { return 11; }, Ok(_) => { return 12; },
+    };
+    match readLineBefore(stream, &limit, &mut dst) {
+        Ok(n) => { if n != 2 || dst[0] != b'Z' || dst[1] != 10u8 { return 13; } },
+        Err(_) => { return 14; },
+    };
+    match readLineBefore(stream, &limit, &mut dst) {
+        Err(ReceiveFailure.Read(count, cause)) => {
+            if count != 3 || dst[0] != b'o' { return 15; }
+            match move cause { ReadError.TimedOut => {}, _: ReadError => { return 16; }, };
+        },
+        Err(_) => { return 17; }, Ok(_) => { return 18; },
+    };
+    let next = match NetReceive.deadline(stream, 25u32) {
+        Ok(value) => move value, Err(_) => { return 19; },
+    };
+    match readLineBefore(stream, &next, &mut dst) {
+        Err(ReceiveFailure.UnexpectedEof(count)) => { if count == 3 && dst[0] == b'e' { 0 } else { 20 } },
+        Err(_) => 21, Ok(_) => 22,
+    }
+}
+
+fn main() -> Int needs NetReceive, NetConnect, NetClose, Stall, Suspend {
+    match withConnection(exchange) { Ok(status) => status, Err(_) => 23, }
+}

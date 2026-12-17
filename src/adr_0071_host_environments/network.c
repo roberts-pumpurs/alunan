@@ -726,7 +726,8 @@ static Result NetReceive_wait(void *ctx, const TcpStream *stream) {
   }
   return (Result){0};
 }
-static Result receive_bytes(const TcpStream *stream, Array dest, const int64_t *limit) {
+static Result receive_bytes(const TcpStream *stream, Array dest, const int64_t *limit,
+                            const uint8_t *delimiter) {
   if (!dest.len)
     return (Result){0};
   Stream *s = resolve_stream(stream);
@@ -777,13 +778,19 @@ static Result receive_bytes(const TcpStream *stream, Array dest, const int64_t *
   size_t n = s->buffered - s->received;
   if (n > dest.len)
     n = dest.len;
+  const uint8_t *start = s->bytes + s->received;
+  if (delimiter && n) {
+    const uint8_t *at = memchr(start, *delimiter, n);
+    if (at)
+      n = (size_t)(at - start) + 1;
+  }
   if (n)
-    memcpy(dest.data, s->bytes + s->received, n);
+    memcpy(dest.data, start, n);
   s->received += n;
   return (Result){.value = n};
 }
 static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
-  return receive_bytes(stream, dest, NULL);
+  return receive_bytes(stream, dest, NULL, NULL);
 }
 #ifdef ReadDeadlineResult
 static ReadDeadlineResult NetReceive_deadline(void *ctx, const TcpStream *stream,
@@ -800,7 +807,13 @@ static ReadDeadlineResult NetReceive_deadline(void *ctx, const TcpStream *stream
 static Result NetReceive_readBefore(void *ctx, const TcpStream *stream,
                                     const ReadDeadline *deadline, Array dest) {
   int64_t until = (int64_t)deadline->f0;
-  return receive_bytes(stream, dest, &until);
+  return receive_bytes(stream, dest, &until, NULL);
+}
+static Result NetReceive_readUntilBefore(void *ctx, const TcpStream *stream,
+                                         const ReadDeadline *deadline,
+                                         uint8_t delimiter, Array dest) {
+  int64_t until = (int64_t)deadline->f0;
+  return receive_bytes(stream, dest, &until, &delimiter);
 }
 #endif
 static Result send_bytes(const TcpStream *stream, Bytes bytes, const int64_t *limit) {

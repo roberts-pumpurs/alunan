@@ -206,7 +206,7 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                     }
                 }
                 "NetReceive" => match request.method {
-                    Some("read" | "readBefore") => names.extend(["recv"]),
+                    Some("read" | "readBefore" | "readUntilBefore") => names.extend(["recv"]),
                     Some("wait" | "deadline") => {}
                     _ => return Err("unrecognized NetReceive operation".into()),
                 },

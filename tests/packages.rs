@@ -1078,6 +1078,20 @@ fn tcp_visitor_preserves_nominal_types_and_rejects_escaping_results() {
 }
 
 #[test]
+fn delimited_reads_retain_the_suffix_and_report_partial_lines() {
+    let tmp = tempfile::tempdir().unwrap();
+    let status = with_faults(
+        tmp.path(),
+        include_str!("library/read-line.alu"),
+        include_str!("library/read-line.c"),
+    )
+    .env("ALUNAN_CONNECT", "127.0.0.1:1")
+    .status()
+    .unwrap();
+    assert!(status.success(), "{status}");
+}
+
+#[test]
 fn absolute_read_deadlines_survive_buffering_and_interrupted_poll() {
     let tmp = tempfile::tempdir().unwrap();
     let status = with_faults(
@@ -2981,6 +2995,20 @@ fn socket_loans_require_the_provider_and_explicit_suspension() {
         (
             "fn wait(socket: &Loan) -> Unit needs NetReceive forbids Suspend { discard NetReceive.wait(socket); }",
             "requires Suspend",
+        ),
+        (
+            "use std::net::ReadDeadline;
+             fn read(socket: &Loan, limit: &ReadDeadline, data: &mut [u8]) -> Unit needs NetReceive {
+                 discard NetReceive.readUntilBefore(socket, limit, 10u8, &mut data);
+             }",
+            "readUntilBefore requires Suspend",
+        ),
+        (
+            "use std::net::ReadDeadline;
+             fn read(socket: &Loan, limit: &ReadDeadline, data: &mut [u8]) -> Unit needs Suspend {
+                 discard NetReceive.readUntilBefore(socket, limit, 10u8, &mut data);
+             }",
+            "readUntilBefore requires NetReceive",
         ),
         (
             "fn release(socket: &Loan) -> Unit needs NetClose { discard NetClose.close(socket); }",

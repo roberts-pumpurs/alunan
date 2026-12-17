@@ -44,6 +44,7 @@ const NATIVE: &[Binding] = bindings! {
     NetReceive.wait => NetReceive_wait in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetReceive.deadline => NetReceive_deadline in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetReceive.readBefore => NetReceive_readBefore in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
+    NetReceive.readUntilBefore => NetReceive_readUntilBefore in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetSend.deadline => NetSend_deadline in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetSend.writeBefore => NetSend_writeBefore in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetSend.write => NetSend_write in "adr_0071_host_environments/network.c", "scoped TcpStream loan";

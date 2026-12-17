@@ -3,7 +3,7 @@ use std::net::TcpStream;
 use core::bytes::{find, equal, equalAscii, copyBytes};
 use core::encoding::{base64, sha1};
 use core::uri::{validHttpHost, validHttpTarget, validOriginForm};
-use std::net::{NetReceive, NetSend, ReadDeadline, sendAllBefore};
+use std::net::{NetReceive, NetSend, ReadDeadline, readLineBefore, LineError, sendAllBefore};
 use std::random::{Entropy, RandomError};
 use std::net::{SendFailure, ReceiveFailure};
 
@@ -52,19 +52,13 @@ fn validVersion(value: Bytes) -> Bool {
 
 fn line(stream: &TcpStream, deadline: &ReadDeadline, into: &mut [u8])
     -> Result<{ n: usize | n <= into.len() }, HeaderError | ReceiveFailure> needs NetReceive, Stall, Suspend {
-    let mut i = 0;
-    while i < into.len() {
-        match NetReceive.readBefore(stream, deadline, &mut into[i..i + 1]) {
-            Ok(n) => { if n == 0 { return Err(ReceiveFailure.UnexpectedEof(i)); } },
-            Err(e) => { return Err(ReceiveFailure.Read(i, move e)); },
-        };
-        if into[i] == 10u8 {
-            if i == 0 || into[i - 1] != 13u8 { return Err(HeaderError.Invalid); }
-            return Ok(i + 1);
-        }
-        i += 1;
-    }
-    Err(HeaderError.TooLong)
+    let n = match readLineBefore(stream, deadline, &mut into) {
+        Ok(n) => n,
+        Err(LineError.TooLong) => { return Err(HeaderError.TooLong); },
+        Err(e: ReceiveFailure) => { return Err(move e); },
+    };
+    if n < 2 || into[n - 2] != 13u8 { return Err(HeaderError.Invalid); }
+    Ok(n)
 }
 
 enum Options { Connection, Upgrade }
@@ -255,9 +249,10 @@ fn headers(stream: &TcpStream, role: Role, proof: &mut [u8])
         host: false, version: Version.Missing, proofReady: false,
     };
     let mut left = 16384;
-    while left > 0 {
-        let len = line(stream, &deadline, &mut buf)?;
-        if len < 2 || len > left { return Err(HeaderError.Invalid); }
+    while left >= 2 {
+        let capacity = if left < buf.len() { left } else { buf.len() };
+        let len = line(stream, &deadline, &mut buf[0..capacity])?;
+        if len < 2 { return Err(HeaderError.Invalid); }
         if len == 2 { return Ok(fields.finish()?); }
         left -= len;
         fields.record(&buf[0..len - 2], &mut proof)?;

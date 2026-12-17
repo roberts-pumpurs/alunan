@@ -292,7 +292,7 @@ impl Tcp<'_> {
             stop: None,
             site,
         };
-        let expired = if let [_, deadline, _] = args {
+        let expired = if let [_, deadline, _, ..] = args {
             let (slot, field) = field_slot(stack, scope.slot(*deadline), 0);
             let Value::Record(fields) = &stack[slot] else {
                 return Err(Aborted);
@@ -309,7 +309,13 @@ impl Tcp<'_> {
                 let until = stack[scope.slot(*millis)].scalar();
                 return Ok(Value::Record(Box::new([Value::Scalar(until)])));
             }
-            ("read", [_, dest]) | ("readBefore", [_, _, dest]) => {
+            ("read", [_, dest])
+            | ("readBefore", [_, _, dest])
+            | ("readUntilBefore", [_, _, _, dest]) => {
+                let delimiter = match args {
+                    [_, _, byte, _] => Some(stack[scope.slot(*byte)].scalar() as u8),
+                    _ => None,
+                };
                 let dest = writable(stack, scope.slot(*dest));
                 event.requested = dest.len();
                 if dest.is_empty() {
@@ -317,10 +323,10 @@ impl Tcp<'_> {
                 } else if expired {
                     Ok(Err(Failure::Read(io::ErrorKind::TimedOut)))
                 } else {
-                    self.receive(Some(dest), &mut event)
+                    self.receive(Some(dest), delimiter, &mut event)
                 }
             }
-            ("wait", [_]) => self.receive(None, &mut event),
+            ("wait", [_]) => self.receive(None, None, &mut event),
             ("write", [_, data]) | ("writeBefore", [_, _, data]) => {
                 let bytes = stack[scope.slot(*data)].bytes(stack);
                 event.requested = bytes.len();
@@ -350,6 +356,7 @@ impl Tcp<'_> {
     fn receive(
         &mut self,
         dest: Option<&mut [u8]>,
+        delimiter: Option<u8>,
         event: &mut Event,
     ) -> Result<Result<usize, Failure>, Aborted> {
         if self.injected {
@@ -373,7 +380,11 @@ impl Tcp<'_> {
         }
         let Some(dest) = dest else { return Ok(Ok(0)) };
         let n = dest.len().min(self.run.schedule.read).min(end - self.read);
-        dest[..n].copy_from_slice(&input[self.read..self.read + n]);
+        let available = &input[self.read..self.read + n];
+        let n = delimiter
+            .and_then(|byte| available.iter().position(|&b| b == byte))
+            .map_or(n, |i| i + 1);
+        dest[..n].copy_from_slice(&available[..n]);
         self.read += n;
         Ok(Ok(n))
     }

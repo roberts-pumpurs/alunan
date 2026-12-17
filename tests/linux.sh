@@ -32,7 +32,7 @@ for cpu in aarch64 x86_64; do
     compile -include "$PWD/tests/library/file-errors.c" "$dir/inherited-file.c" -c -o "$dir/preopened.o"
     compile tests/library/closed-streams.c "$dir/preopened.o" -o "$dir/preopened"
     cp tests/library/inherited.py tests/library/relay-scopes.py tests/library/nested-streams.py tests/library/worker-launch.sh tests/library/file-errors.sh "$dir/"
-    for fixture in relay-scopes connection-errors resolution tcp-deadlines read-deadline io-errors provider-errors launch-order worker-launch file-errors; do
+    for fixture in relay-scopes connection-errors resolution tcp-deadlines read-deadline read-line io-errors provider-errors launch-order worker-launch file-errors; do
         "$alu" dump-c --target "$target" "tests/library/$fixture.alu" > "$dir/$fixture.c"
         compile -include "$PWD/tests/library/$fixture.c" "$dir/$fixture.c" -o "$dir/$fixture"
     done
@@ -49,6 +49,7 @@ for cpu in aarch64 x86_64; do
             test "$visits" = "$(printf "visit\nvisit\nvisit")"
             ALUNAN_CONNECT=127.0.0.1:1 ./tcp-deadlines
             ALUNAN_CONNECT=127.0.0.1:1 ./read-deadline
+            ALUNAN_CONNECT=127.0.0.1:1 ./read-line
             ./io-errors
             ./provider-errors
             export ALUNAN_DIR_READ_Config=managed:/checks ALUNAN_DIR_APPEND_Logs=managed:/checks

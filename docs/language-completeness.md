@@ -75,6 +75,7 @@ subset leaves the rest of a proposal open.
 | 0068, 0091, 0110, 0169 | [Build outputs](adr/0169-build-inputs.md) cannot replace checked sources, Cargo library roots or required proof inputs. The server build also protects the client's source names. | The compiler does not track arbitrary assets read by Rust or concurrent filesystem changes. |
 | 0071, 0125, 0170 | [Native startup](adr/0170-inherited-streams.md) binds standard streams before opening files or sockets. A closed stdout cannot send the WebSocket reply back to the peer. | The binding reflects the descriptors at native entry. Foreign code can still replace them later. |
 | 0005, 0089, 0171 | [Task output](adr/0171-task-output.md) lets a third peer finish while stdout and stderr are both full on one worker. The WebSocket client resumes a 1 MiB reply after a short write. | On macOS and Linux, open output streams used by a connection callback must have `O_NONBLOCK`. Regular files can still block. |
+| 0151, 0172 | [Delimited reads](adr/0172-delimited-reads.md) preserve buffered bytes after LF. Both WebSocket roles reject a header block that cannot fit its terminator. | The line helper consumes a full destination on overflow. The caller checks CRLF. |
 
 ### What changed after writing the WebSocket pair
 

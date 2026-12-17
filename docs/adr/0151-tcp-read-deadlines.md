@@ -8,7 +8,7 @@ Can a peer keep a WebSocket worker slot by sending one byte of an
 unfinished HTTP request every few seconds?
 
 ```sh
-rg -n 'deadline|readBefore|fn line|fn headers|ReceiveFailure' examples/websocket/src/handshake.alu
+rg -n 'deadline|readLineBefore|fn line|fn headers|ReceiveFailure' examples/websocket/src/handshake.alu
 rg -n 'ReadDeadline|readBefore' src/adr_0071_host_environments/services.alu
 rg -n 'receive_bytes|poll_delay|nearest|can_retry' src/adr_0071_host_environments/network.c
 ```
@@ -102,7 +102,8 @@ gets 21 ms on the first attempt and 8 ms after interruption. Readiness at expiry
 end the wait without another receive.
 
 Run `python3 tests/native-imports.py`. The [link check](../../src/adr_0071_host_environments/linked.rs)
-admits `recv` for `read` and `readBefore`. Creating a deadline or
+admits `recv` for `read`, `readBefore` and [readUntilBefore](0172-delimited-reads.md).
+Creating a deadline or
 waiting for readiness alone cannot add that import.
 
 Run `sh examples/websocket/verify-all.sh`. The [worker fixture](../../examples/websocket/shutdown.c)

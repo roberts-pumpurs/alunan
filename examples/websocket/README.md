@@ -98,8 +98,8 @@ declaration](fragments.toml) runs separately from the version proof.
 the four steps and render the full nine-state graph.
 [ADR 0142](../../docs/adr/0142-stream-replay.md) explains how replay
 calls [connection](src/bin/server.alu) with a simulated stream.
-The one-byte schedule checks the upgrade, pong, text echo and close
-in 332 requests. The [interruption tests](../../docs/adr/0143-stream-interruptions.md)
+With 4,096-byte reads and writes, the upgrade, pong, text echo and
+close take 39 requests. The one-byte schedule takes 332 requests. The [interruption tests](../../docs/adr/0143-stream-interruptions.md)
 repeat the exchange with cancellation, timeouts, EOF and zero writes.
 Run `python3 tests/finite.py` from the repository root after the
 [Veil setup](../../docs/adr/0141-finite-models.md#running-the-checks).
@@ -219,8 +219,10 @@ The [upgrade](src/handshake.alu) and [frame loop](src/frames.alu)
 implement [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html) over
 plain TCP. The server echoes text and binary messages up to 1 MiB,
 reassembles fragments, answers pings and checks masks, lengths, close
-codes and UTF-8. It accepts up to 16 KiB of headers with an 8 KiB line
-limit. Neither endpoint negotiates extensions, subprotocols or TLS.
+codes and UTF-8. Both roles allow up to 8 KiB per line, including the
+opening line. Fields and the final blank line share [16 KiB](../../docs/adr/0172-delimited-reads.md).
+Counts include CRLF. The first frame can arrive in the same read.
+Neither endpoint negotiates extensions, subprotocols or TLS.
 Use this example on a trusted local network. It has no authentication.
 
 The server gives the request headers [ten seconds](../../docs/adr/0151-tcp-read-deadlines.md)

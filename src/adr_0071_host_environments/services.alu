@@ -22,6 +22,8 @@ effect zzAluHostNetReceive {
     fn deadline(stream: &zzAluHostTcpStream, milliseconds: u32) -> Result<zzAluHostReadDeadline, ReadError>;
     fn readBefore(stream: &zzAluHostTcpStream, deadline: &zzAluHostReadDeadline, dest: &mut [u8])
         -> Result<{ n: usize | n <= dest.len() }, ReadError> needs Suspend;
+    fn readUntilBefore(stream: &zzAluHostTcpStream, deadline: &zzAluHostReadDeadline, delimiter: u8, dest: &mut [u8])
+        -> Result<{ n: usize | n <= dest.len() }, ReadError> needs Suspend;
 }
 struct zzAluHostWriteDeadline { until: u64 }
 effect zzAluHostNetSend {

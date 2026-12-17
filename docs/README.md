@@ -218,6 +218,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0169. Build inputs](adr/0169-build-inputs.md) | Accepted for the prototype | Protect source files, Cargo library roots and proofs when installing executables. |
 | [0170. Inherited streams](adr/0170-inherited-streams.md) | Accepted for macOS and Linux | Keep closed standard streams separate from new sockets and files. |
 | [0171. Task output](adr/0171-task-output.md) | Accepted for macOS and Linux | Suspend a connection while stdout or stderr is full. |
+| [0172. Delimited reads](adr/0172-delimited-reads.md) | Accepted for macOS, Linux and TCP replay | Bound each upgrade read and preserve the first frame. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

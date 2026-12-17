@@ -146,6 +146,13 @@ The duration is in milliseconds. Nonempty reads at expiry return
 `ReadError.TimedOut` without consuming buffered bytes. Empty reads
 return zero. The [WebSocket parser](../../examples/websocket/src/handshake.alu)
 uses one deadline for all the lines in a header block.
+
+Use [readLineBefore](../../src/library/readLineBefore.alu) for a bounded
+line including LF. A full slice without LF returns `LineError.TooLong`.
+For a different delimiter, use [NetReceive.readUntilBefore](../adr/0172-delimited-reads.md).
+It can return a short prefix before the delimiter arrives. Both calls
+leave the following bytes in the stream.
+
 The [frame loop](../../examples/websocket/src/frames.alu) installs
 `DeadlineReads(&deadline)` around the decoder so every call to
 `readExactWith` shares the same deadline across fragments.
