@@ -6,8 +6,9 @@ case "$alu" in /*) ;; *) alu="$PWD/$alu" ;; esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Fetch the locked crate once. Rebuild without any generated workspace.
+# Fetch the locked crates once. Rebuild without any generated workspace.
 (cd examples/rust-json && "$alu" check --locked)
+(cd examples/rust-regex && "$alu" check --locked)
 copy_example() {
     mkdir "$work/$1"
     cp -R "examples/$1/alunan.toml" "examples/$1/alunan.lock" \
@@ -16,8 +17,9 @@ copy_example() {
 copy_example rust-json logs
 copy_example rust-json-keys keys
 copy_example rust-hashmap counts
+copy_example rust-regex alerts
 export CARGO_NET_OFFLINE=true
-for example in examples/rust-std "$work/rust-json" "$work/rust-json-keys" "$work/rust-hashmap"; do
+for example in examples/rust-std "$work/rust-json" "$work/rust-json-keys" "$work/rust-hashmap" "$work/rust-regex"; do
     (cd "$example" && "$alu" run --locked)
     for cpu in aarch64 x86_64; do
         case "$cpu" in
@@ -33,6 +35,7 @@ cmp examples/rust-json/alunan.lock "$work/rust-json/alunan.lock"
 
 original="$PWD/examples/rust-hashmap/alunan.lock"
 keys_lock="$PWD/examples/rust-json-keys/alunan.lock"
+regex_lock="$PWD/examples/rust-regex/alunan.lock"
 cd "$work/rust-hashmap"
 # On Linux the host adapters already import both getrandom and poll.
 # The same command still needs a separate grant for the Rust bridge.
@@ -82,6 +85,8 @@ deny_without_grant() (
 )
 deny_without_grant "$work/rust-json-keys"
 cmp "$keys_lock" "$work/rust-json-keys/alunan.lock"
+deny_without_grant "$work/rust-regex"
+cmp "$regex_lock" "$work/rust-regex/alunan.lock"
 deny_without_grant "$work/rust-hashmap"
 
 # A grant for entropy does not admit a standalone poll import.

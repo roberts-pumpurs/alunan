@@ -2081,6 +2081,54 @@ fn rust_entropy_graph_rejects_stale_locks_and_changed_cargo_selections() {
 }
 
 #[test]
+fn rust_regex_requires_std_and_pins_the_matcher_and_its_features() {
+    let tmp = rust_std_command("rust-regex", "alerts");
+    let dir = tmp.path();
+    let lock = fs::read(dir.join("alunan.lock")).unwrap();
+    let app = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let cargo = fs::read_to_string(dir.join("alerts/Cargo.toml")).unwrap();
+    let source = fs::read_to_string(dir.join("alerts/src/lib.rs")).unwrap();
+    let locked = &["check", "--locked"];
+    ok(dir, locked);
+
+    for (setting, reason) in [
+        (
+            "allocator = \"system\"",
+            "Rust alloc requires rust.allocator",
+        ),
+        ("native-std = true", "Rust std requires rust.native-std"),
+    ] {
+        write(dir, "alunan.toml", &app.replace(setting, ""));
+        err(dir, locked, reason);
+    }
+    write(dir, "alunan.toml", &app);
+
+    write(
+        dir,
+        "alerts/Cargo.toml",
+        &cargo.replace(r#"["std"]"#, r#"["std", "perf-backtrack"]"#),
+    );
+    err(dir, locked, "rust.native-entropy graph changed");
+    write(dir, "alerts/Cargo.toml", &cargo);
+    write(dir, "alerts/src/lib.rs", &source.replace("ERROR", "DEBUG"));
+    err(dir, locked, "rust.native-entropy local inputs changed");
+    assert_eq!(fs::read(dir.join("alunan.lock")).unwrap(), lock);
+
+    // Drop the grant so the changed runtime request reaches the unit check.
+    write(dir, "alerts/src/lib.rs", &source);
+    let grant = app
+        .lines()
+        .find(|line| line.starts_with("native-entropy"))
+        .unwrap();
+    write(
+        dir,
+        "alunan.toml",
+        &app.replace(grant, "").replace(", runtime = \"std\"", ""),
+    );
+    err(dir, &["check"], "regex-syntax 0.8.12 [std] ceiling core");
+}
+
+#[test]
 fn rust_std_registry_lock_rejects_a_changed_checksum_or_runtime_request() {
     let tmp = rust_std_command("rust-json", "logs");
     let dir = tmp.path();
