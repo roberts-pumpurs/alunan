@@ -64,5 +64,6 @@ offsets makes that replay pass.
 
 The proof covers accepted histories. The native probe selects two
 schedules and trusts the observed addresses, progress fields, and
-socket reads. Replay checks up to four bytes per fragment and 125 per
-message. It cannot detect writes between observations.
+socket reads. This fixture uses up to four bytes per fragment.
+[ADR 0274](0274-extended-dispatch-lengths.md) extends replay to longer
+messages. Neither probe can detect writes between observations.

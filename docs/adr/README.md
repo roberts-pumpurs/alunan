@@ -321,6 +321,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0262. Check both workers under the production listener policy](0262-replacement-listener.md)
 * [0266. Allow other peers to act before the replacement's first frame](0266-replacement-first-frame.md)
 * [0268. Allow peer progress between retirement and replacement admission](0268-replacement-lifetime.md)
+* [0274. Check WebSocket lengths across slot reuse](0274-extended-dispatch-lengths.md)
 * [0139. Report refinement](0139-report-refinement.md)
 * [0106. Formal models of effects and handlers](0100_formal_verification/0106-effects.md)
 * [0107. Veil protocol verification](0100_formal_verification/0107-veil.md)
@@ -346,3 +347,4 @@ a hardware-independent example before adopting it as a general rule.
 * [0220. Check the stack loan in the compiled checksum caller](0220-native-checksum-caller.md)
 * [0236. Check the compiled checksum caller for every byte](0236-checksum-byte-arguments.md)
 * [0263. Check how the extracted checksum uses the loan](0263-checksum-pointer-uses.md)
+* [0275. Observe both loans to the linked checksum](0275-linked-checksum-loans.md)

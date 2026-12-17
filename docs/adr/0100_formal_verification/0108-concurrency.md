@@ -15,6 +15,7 @@ connections on one worker against the fragment model, including
 [Replacement placement](../0262-replacement-listener.md) checks both workers under the production listener condition.
 [The first frame](../0266-replacement-first-frame.md) preserves any progress other peers made since the new admission.
 [Delayed admission](../0268-replacement-lifetime.md) also allows other peers to act after retirement and before a replacement joins.
+[Extended lengths](../0274-extended-dispatch-lengths.md) check the assembled echo after slot reuse and a full ping.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

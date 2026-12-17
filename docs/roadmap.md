@@ -165,7 +165,7 @@ the remaining P2 extensions.
    while a second peer finishes its binary message. Invalid continuation
    and truncated final text both produce close code 1007. The test
    rejects a lost offset even when all replies match. It covers one
-   native schedule, up to four bytes per fragment and 125 per message.
+   native schedule with up to four bytes per fragment.
    [Two workers](adr/0253-split-utf8-slot-reuse.md) keep offsets 1 and 2
    in slots with the same local number. After the first peer closes,
    its replacement starts at zero and receives `new🌍!`. The other peer
@@ -179,6 +179,13 @@ the remaining P2 extensions.
    and appends `!` before the replacement reads. Reject a replay that
    loses either advance, from 2 to 5 or from 5 to 6. The proof covers
    accepted histories. The probes cannot observe transient writes.
+   [Extended lengths](adr/0274-extended-dispatch-lengths.md) cover a
+   125-byte ping during slot reuse. Reject a change to byte 124 after
+   the pong. Check that the echo of a 126-byte message uses the length
+   of the whole message even when the last fragment is empty. The
+   largest live fragment is 126 bytes. Replay checks the 65,535 and
+   65,536 encodings separately. Next, exercise that boundary on a live
+   connection and verify the assembled bytes across a peer switch.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).
@@ -195,8 +202,12 @@ the remaining P2 extensions.
    follows the pointer into the slice and the slice through the adapter
    to the byte reads. Reject forwarding to an empty helper, an address
    cast, a redirected call and pointer recovery before translation.
-   Native pointer provenance, synchronous return and the absence of
-   hidden retention remain assumptions.
+   The [linked probe](adr/0275-linked-checksum-loans.md) checks the
+   address against the caller's slot at entry and return for all 512
+   calls. Redirect the second call to a copy. Every sum stays correct
+   and every second address must fail the check. The probe observes an
+   instrumented build. Native provenance, storage lifetime and absence
+   of hidden retention remain assumptions.
 
 ## P0. Keep the reference programs working
 
