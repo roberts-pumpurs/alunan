@@ -30,13 +30,18 @@ private=$(mktemp -d)
 alunan build --locked -o "$private/tracker"
 python3 -B - "$private" <<'PY'
 import asyncio
+import json
 import sys
 from pathlib import Path
-from transport import launch
+from telemetry import Telemetry
+from transport import Config, launch
 
 
 async def create(root):
-    async with launch(root / "tracker", root / "data") as service:
+    log = Telemetry()
+    limits = Config(max_peers=4, peer_seconds=1)
+    async with launch(root / "tracker", root / "data",
+                      config=limits, record=log.record) as service:
         reader, writer = await asyncio.open_connection(*service.address)
         writer.write(
             b"POST /issues HTTP/1.1\r\nHost: localhost\r\n"
@@ -45,16 +50,19 @@ async def create(root):
             b"Content-Length: 4\r\n\r\nSave"
         )
         await writer.drain()
-        print((await reader.read()).decode())
+        response = await reader.read()
+        assert response.startswith(b"HTTP/1.1 201 ")
         writer.close()
         await writer.wait_closed()
+    print(json.dumps(log.snapshot()))
 
 
 asyncio.run(create(Path(sys.argv[1])))
 PY
 ```
 
-Expect HTTP 201 and `{"id":1,"version":1,"title":"Save","open":true}`.
+The request returns HTTP 201 and `{"id":1,"version":1,"title":"Save","open":true}`.
+The example prints only the [local telemetry](#limit-and-observe-a-launch).
 Reuse the same private data directory to reopen `issues.sqlite3`.
 Each launch issues a new reader and editor pair. Both expire after
 five minutes. Send `service.reader` or `service.editor` as the complete
@@ -86,3 +94,16 @@ to `launch`. The callback receives the exact response body, including
 `eventId`. Keep it short because it runs on the event loop.
 [ADR 0733](../../docs/adr/0733-issue-tracker.md) explains when an event
 can commit without reaching the callback.
+
+## Limit and observe a launch
+
+The example allows four HTTP connections and one second per connection.
+`max_peers` accepts integers from 1 to 32. `peer_seconds` accepts 1 or 2.
+Omit `config` for 32 peers and two seconds. Omit `record` to skip
+collection. These settings leave the WebSocket limits unchanged.
+
+For a successful create, expect `{"started": 1, "http_201": 1, "stopped": 1}`
+in `counts`. The `recent` list keeps the last 64 events in order.
+Counts cover every event since you created the recorder. Share it with
+the [live listener](../issue-live/README.md#count-live-sends) to compare
+edits with sends.
