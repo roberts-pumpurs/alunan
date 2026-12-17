@@ -19,8 +19,8 @@ cd "$release"
 cc=$(xcrun --find clang)
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH="$PATH" SDKROOT="$sdk" CC="$cc" \
-    perl Configure darwin64-arm64-cc no-apps no-shared no-dso no-autoload-config no-sock \
-        --with-rand-seed=getrandom
+    perl Configure darwin64-arm64-cc no-shared no-dso no-autoload-config no-sock \
+        no-stdio no-posix-io no-ui-console no-thread-pool --with-rand-seed=getrandom
 env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH="$PATH" SDKROOT="$sdk" \
     make -j2 build_libs > ../build.log 2>&1 || {
     tail -30 ../build.log >&2
