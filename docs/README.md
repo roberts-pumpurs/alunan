@@ -396,6 +396,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0801. Compare WebSocket masking on the same byte ranges](adr/0801-websocket-mask.md) | Measured on arm64 macOS | Compare checked C, scalar C and a four-byte specialization with the same keys, payloads and tail bytes. |
 | [0900. Lower the checked four-byte mask through MLIR](adr/0900-checked-mask-mlir.md) | Implemented for one checked call | Can the last vector read extend past a 16,385-byte payload? |
 | [0901. Reuse an unchanged Darwin executable](adr/0901-unchanged-native-builds.md) | Implemented for arm64 macOS | When does rebuilding an unchanged WebSocket server skip Clang and ld? |
+| [0902. Measure repeated arithmetic checks in the WebSocket server](adr/0902-websocket-checking.md) | Measured on arm64 macOS | Compare proof costs and replay a guarded grep edit that the faster path rejected. |
 | [1000. Freeze ten tasks before comparing agent repairs](adr/1000-agent-tasks.md) | Implemented for the evaluation kit | How does the runner detect a leaked lease after a second request fails? |
 | [1100. Keep only language primitives in the base](adr/1100-library-inventory.md) | Proposed | Which names require a compiler rule, and which can callers import from a package? |
 | [1101. Ship Base64 as a core-only package](adr/1101-base64-package.md) | Implemented | Which bytes remain after the caller runs out of space? |

@@ -338,6 +338,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0801. Compare WebSocket masking on the same byte ranges](0801-websocket-mask.md)
 * [0900. Lower the checked four-byte mask through MLIR](0900-checked-mask-mlir.md)
 * [0901. Reuse an unchanged Darwin executable](0901-unchanged-native-builds.md)
+* [0902. Measure repeated arithmetic checks in the WebSocket server](0902-websocket-checking.md)
 * [1000. Freeze ten tasks before comparing agent repairs](1000-agent-tasks.md)
 * [1200. Pair language rules with executable cases](1200-language-reference.md)
 * [1300. Lower checked scalar branches and calls through MLIR](1300-checked-scalar-mlir.md)

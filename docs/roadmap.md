@@ -281,6 +281,11 @@ proofs and linked imports. Reading and hashing the toolchain accounts
 for much of the remaining cost. The [50 ms target](post-wave-6.md#build-measurements)
 remains open.
 
+[Tracing the cold check](adr/0902-websocket-checking.md) found three
+arithmetic proofs that retried with target bounds. Skipping two initial
+queries saved 0.74% of solver work but rejected a guarded read in grep.
+The compiler still tries the symbolic proof first.
+
 [Scalar MLIR lowering](adr/1300-checked-scalar-mlir.md) now handles
 calls and branches in seven standalone cases, including the task
 runner’s status guard. Both MLIR readers require a single checked

@@ -217,6 +217,9 @@ needs one observable result across the service, database and live clients.
 - [x] [Skip Clang and ld on eligible unchanged builds](adr/0901-unchanged-native-builds.md).
       Restore a deleted executable, reject stale inputs and check the linked
       image on every build.
+- [x] [Trace repeated server checks](adr/0902-websocket-checking.md) and
+      compare a rejected edit and its repair with clean replays.
+- [ ] Meet the 500 ms cold check budget without rejecting valid guarded reads.
 - [ ] Meet the 50 ms unchanged server budget. Measure the cost of checking
       the toolchain identity on a cache hit.
 - [x] [Establish the masking baseline](adr/0801-websocket-mask.md). Check

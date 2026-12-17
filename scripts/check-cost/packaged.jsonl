@@ -1,0 +1,15 @@
+{"round": 1, "side": "baseline", "state": "cold", "status": 0, "wall_ns": 2349386708, "cpu_ns": 2159318000, "peak_rss_bytes": 127549440}
+{"round": 1, "side": "baseline", "state": "unchanged", "status": 0, "wall_ns": 19649000, "cpu_ns": 16592000, "peak_rss_bytes": 23183360}
+{"round": 1, "side": "baseline", "state": "edit", "status": 0, "wall_ns": 32258375, "cpu_ns": 28234000, "peak_rss_bytes": 64241664}
+{"round": 2, "side": "baseline", "state": "cold", "status": 0, "wall_ns": 2481056625, "cpu_ns": 2352756000, "peak_rss_bytes": 126402560}
+{"round": 2, "side": "baseline", "state": "unchanged", "status": 0, "wall_ns": 20707917, "cpu_ns": 17743000, "peak_rss_bytes": 23248896}
+{"round": 2, "side": "baseline", "state": "edit", "status": 0, "wall_ns": 31266875, "cpu_ns": 26919000, "peak_rss_bytes": 64110592}
+{"round": 3, "side": "baseline", "state": "cold", "status": 0, "wall_ns": 2631924750, "cpu_ns": 2402863000, "peak_rss_bytes": 123207680}
+{"round": 3, "side": "baseline", "state": "unchanged", "status": 0, "wall_ns": 22171708, "cpu_ns": 19227000, "peak_rss_bytes": 23412736}
+{"round": 3, "side": "baseline", "state": "edit", "status": 0, "wall_ns": 31356708, "cpu_ns": 27745000, "peak_rss_bytes": 64389120}
+{"round": 4, "side": "baseline", "state": "cold", "status": 0, "wall_ns": 2581199333, "cpu_ns": 2422897000, "peak_rss_bytes": 127811584}
+{"round": 4, "side": "baseline", "state": "unchanged", "status": 0, "wall_ns": 19316875, "cpu_ns": 16930000, "peak_rss_bytes": 23232512}
+{"round": 4, "side": "baseline", "state": "edit", "status": 0, "wall_ns": 29326750, "cpu_ns": 26473000, "peak_rss_bytes": 64208896}
+{"round": 5, "side": "baseline", "state": "cold", "status": 0, "wall_ns": 2464559667, "cpu_ns": 2317674000, "peak_rss_bytes": 126074880}
+{"round": 5, "side": "baseline", "state": "unchanged", "status": 0, "wall_ns": 20081000, "cpu_ns": 17899000, "peak_rss_bytes": 23379968}
+{"round": 5, "side": "baseline", "state": "edit", "status": 0, "wall_ns": 26609750, "cpu_ns": 24554000, "peak_rss_bytes": 63995904}
