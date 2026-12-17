@@ -92,6 +92,7 @@ pub enum Ty {
     AppendDir(FileScope),
     Allocator(usize),
     Buffer(Storage),
+    RecordSlice(crate::adr_0035_library_policies::Record),
 }
 
 pub use crate::adr_0026_owned_strings::Storage;
@@ -222,6 +223,14 @@ impl Scalar {
 }
 
 impl Ty {
+    pub fn literal_element(self) -> Option<Ty> {
+        match self {
+            Self::TextParts => Some(Self::Text),
+            Self::RecordSlice(r) => Some(Self::Record(r)),
+            _ => None,
+        }
+    }
+
     // A view's length stays fixed. Each BufferView instruction takes
     // a fresh snapshot because the underlying buffer can grow or clear.
     pub fn has_stable_length(self) -> bool {
@@ -231,6 +240,7 @@ impl Ty {
                 | Self::Text
                 | Self::Arguments
                 | Self::TextParts
+                | Self::RecordSlice(_)
                 | Self::ByteArray
                 | Self::SelectedStorage(_, crate::ownership::Access::Shared)
         )
@@ -277,6 +287,7 @@ impl Ty {
                 | Self::Bytes
                 | Self::Arguments
                 | Self::TextParts
+                | Self::RecordSlice(_)
                 | Self::Optional(_)
         ) || self.text_result()
             || matches!(self, Self::Record(record) | Self::Result(ResultShape::Record(record), _) if record.borrowed)
@@ -422,6 +433,7 @@ impl Ty {
             Self::Bytes => "Bytes",
             Self::Arguments => "&[Bytes]",
             Self::TextParts => "&[&str]",
+            Self::RecordSlice(r) => return format!("&[{}]", aliases.records.name(r.id)),
             Self::Int => "Int",
             Self::ResultPair(pair) => {
                 let [a, b] = pair.types();
@@ -730,7 +742,7 @@ pub enum Op {
     Convert(Conversion, LocalId),
     GetByte(LocalId, LocalId),
     Array(crate::moves::ArrayInit, usize),
-    TextParts(Vec<LocalId>),
+    SliceLiteral(Vec<LocalId>),
     Concat(LocalId, LocalId),
     FixedArena(usize),
     OpenArena(LocalId),

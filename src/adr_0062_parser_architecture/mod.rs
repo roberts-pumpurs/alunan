@@ -252,7 +252,7 @@ pub enum Kind {
     },
     Construct(String, Vec<(String, Expr)>),
     Applied(TypeName),
-    TextParts(Vec<Expr>),
+    SliceLiteral(Vec<Expr>),
     Pair(Box<Expr>, Box<Expr>),
     Block {
         attempt: bool,

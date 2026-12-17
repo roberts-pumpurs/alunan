@@ -1,0 +1,127 @@
+pub enum Mode { Mode0, Mode1, Mode2, Mode3 }
+pub enum BitOrder { MsbFirst, LsbFirst }
+pub struct Config { pub mode: Mode, pub order: BitOrder, pub hz: u32 }
+
+pub enum Operation { Write, Exchange }
+pub struct Segment implements Copy { pub operation: Operation, pub data: Bytes }
+
+pub fn write(data: Bytes) -> Segment from data {
+    Segment { operation: Operation.Write, data: data }
+}
+
+pub fn exchange(data: Bytes) -> Segment from data {
+    Segment { operation: Operation.Exchange, data: data }
+}
+
+pub enum SetupError { Empty, EmptySegment(usize), ReplySize, TooLarge, Unsupported, Busy, Unavailable }
+pub enum TransferError { Timeout(usize), Device(usize), UnknownTimeout, UnknownDevice }
+pub enum WorkError { Select, Timeout(usize), Device(usize), UnknownTimeout(usize), UnknownDevice(usize), BindingError }
+pub enum ReleaseError { Drain, Deselect, Both }
+pub type BusError = SetupError | FinishError<Unit, WorkError, ReleaseError>;
+
+pub trait SpiWrite<E> {
+    fn write(&mut self, data: Bytes) -> Result<Unit, BusError> needs E;
+}
+
+pub trait SpiExchange<E> {
+    fn exchange(&mut self, data: Bytes, into: &mut [u8]) -> Result<Unit, BusError> needs E;
+}
+
+pub trait SpiTransaction<E> {
+    fn transaction(&mut self, segments: &[Segment], into: &mut [u8]) -> Result<Unit, BusError> needs E;
+}
+
+pub enum Step { Complete, Failed }
+
+pub trait SpiController<E> {
+    fn ready(&self) -> Result<Unit, SetupError>;
+    fn select(&mut self) -> Step needs E;
+    fn transfer(&mut self, part: Segment, into: &mut [u8]) -> Result<Unit, TransferError> needs E;
+    fn drain(&mut self) -> Step needs E;
+    fn deselect(&mut self) -> Step needs E;
+    fn retire(&mut self) -> Unit;
+}
+
+fn validate(segments: &[Segment], capacity: usize) -> Result<Unit, SetupError> {
+    if segments.len() == 0 { return Err(SetupError.Empty); }
+    let mut total = 0;
+    let mut remaining = capacity;
+    let mut i = 0;
+    while i < segments.len() {
+        let part = segments[i];
+        let n = part.data.len();
+        if n == 0 { return Err(SetupError.EmptySegment(i)); }
+        total = match checkedAdd(total, n) {
+            Ok(end) => end,
+            Err(_) => { return Err(SetupError.TooLarge); },
+        };
+        if part.operation == Operation.Exchange {
+            if n > remaining { return Err(SetupError.ReplySize); }
+            remaining = remaining - n;
+        }
+        i += 1;
+    }
+    if remaining != 0 { return Err(SetupError.ReplySize); }
+    Ok(())
+}
+
+fn selected<E, C: SpiController<E>>(bus: &mut C, segments: &[Segment], into: &mut [u8])
+    -> Result<Unit, WorkError> needs E {
+    if bus.select() == Step.Failed { return Err(WorkError.Select); }
+    let mut at = 0;
+    let mut total = 0;
+    let mut i = 0;
+    while i < segments.len() {
+        let part = segments[i];
+        let n = part.data.len();
+        let reply = if part.operation == Operation.Exchange { n } else { 0 };
+        if at > into.len() || reply > into.len() - at { return Err(WorkError.BindingError); }
+        let end = at + reply;
+        let next = match checkedAdd(total, n) {
+            Ok(value) => value,
+            Err(_) => { return Err(WorkError.BindingError); },
+        };
+        match bus.transfer(move part, &mut into[at..end]) {
+            Ok(_) => {},
+            Err(TransferError.Timeout(done)) => {
+                if done > n { return Err(WorkError.BindingError); }
+                return Err(WorkError.Timeout(total + done));
+            },
+            Err(TransferError.Device(done)) => {
+                if done > n { return Err(WorkError.BindingError); }
+                return Err(WorkError.Device(total + done));
+            },
+            Err(TransferError.UnknownTimeout) => { return Err(WorkError.UnknownTimeout(i)); },
+            Err(TransferError.UnknownDevice) => { return Err(WorkError.UnknownDevice(i)); },
+        };
+        at = end;
+        total = next;
+        i += 1;
+    }
+    Ok(())
+}
+
+fn release<E, C: SpiController<E>>(bus: &mut C) -> Result<Unit, ReleaseError> needs E {
+    let drain = bus.drain();
+    let deselect = bus.deselect();
+    if drain == Step.Complete && deselect == Step.Complete { return Ok(()); }
+    if drain == Step.Complete { return Err(ReleaseError.Deselect); }
+    if deselect == Step.Complete { return Err(ReleaseError.Drain); }
+    Err(ReleaseError.Both)
+}
+
+pub fn transact<E, C: SpiController<E>>(bus: &mut C, segments: &[Segment], into: &mut [u8])
+    -> Result<Unit, BusError> needs E {
+    validate(segments, into.len())?;
+    bus.ready()?;
+    let work = selected(bus, segments, &mut into);
+    let released = release(bus);
+    let badCount = match &work {
+        Err(WorkError.BindingError) => true,
+        Err(_) => false,
+        Ok(_) => false,
+    };
+    let failed = match &released { Ok(_) => false, Err(_) => true, };
+    if badCount || failed { bus.retire(); }
+    Ok(finish(move work, move released)?)
+}

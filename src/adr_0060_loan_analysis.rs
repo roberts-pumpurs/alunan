@@ -187,7 +187,9 @@ fn view_inputs<'a>(body: &'a Body, op: &'a Op) -> impl Iterator<Item = LocalId> 
 
 fn direct_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
     let inputs: &[LocalId] = match op {
-        Op::Call(_, args, _) | Op::Rust(_, args) | Op::TextParts(args) | Op::Record(args) => args,
+        Op::Call(_, args, _) | Op::Rust(_, args) | Op::SliceLiteral(args) | Op::Record(args) => {
+            args
+        }
         Op::Pair(args) | Op::Recovery(args) => args,
         Op::MatchesPath(x, y)
         | Op::FindText(x, y)
@@ -335,8 +337,8 @@ fn transfer(
         |id: LocalId| body.locals[id].0.storage().is_some() || body.locals[id].0 == Ty::ByteArray;
     let mut new = Loans::new();
     // A list literal borrows both the temporary array in this frame
-    // and each text source. Indexing keeps only the latter loans.
-    if matches!(inst.op, Op::TextParts(_) | Op::BorrowPlace(_)) {
+    // and each borrowed element source. Indexing keeps only the latter loans.
+    if matches!(inst.op, Op::SliceLiteral(_) | Op::BorrowPlace(_)) {
         let owner = body
             .held
             .get(inst.dest)
@@ -594,10 +596,10 @@ fn transfer(
                         )
                 }
             };
-            let local_list = body.locals[owner].0 == Ty::TextParts
+            let local_list = body.locals[owner].0.literal_element().is_some()
                 && owner.into_raw().into_u32() as usize
                     >= proofs.signature.captures.len() + proofs.signature.params.len();
-            if inherited && !(local_list && ty != Ty::TextParts) {
+            if inherited && (!local_list || ty.literal_element().is_some()) {
                 let mut next = loan.clone();
                 next.reserved |= ty == Ty::SlicePair;
                 next.region = match &inst.op {
@@ -807,6 +809,56 @@ mod tests {
     use std::io;
 
     const SOURCE: &str = include_str!("../tests/programs/loan.alu");
+
+    #[test]
+    fn record_slice_copies_values_but_keeps_borrows_through_the_last_use() {
+        let src = include_str!("../tests/programs/record-slice.alu");
+        let p = compile(src).unwrap();
+        assert_eq!(
+            p.command(
+                &[],
+                &mut io::empty(),
+                &mut vec![],
+                &mut vec![],
+                &mut crate::allocation::System
+            ),
+            Some(0)
+        );
+        for (invalid, reason) in [
+            (
+                src.replace(" implements Copy", ""),
+                "slice elements must implement Copy",
+            ),
+            (
+                src.replace("at >= parts.len()", "at > parts.len()"),
+                "cannot prove",
+            ),
+            (
+                src.replace("tail.tag = 11u8;", "buffer[0] = 0u8;"),
+                "invalidate borrowed bytes",
+            ),
+            (
+                src.replace(
+                    "tail.tag = 11u8;",
+                    "let held = first(parts); buffer[0] = 0u8; discard held.len();",
+                ),
+                "invalidate borrowed bytes",
+            ),
+            (src.replace("copy tail", "b\"other\""), "expected Part"),
+            (
+                format!(
+                    "{src} fn leak(input: Bytes) -> &[Part] from input {{ &[Part {{ tag: 0u8, data: input }}] }}"
+                ),
+                "escape their owner",
+            ),
+        ] {
+            let error = compile(&invalid).err().unwrap();
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+    }
 
     #[test]
     fn view_last_use_follows_both_arms_of_a_join() {

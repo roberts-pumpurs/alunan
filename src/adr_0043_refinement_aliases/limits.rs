@@ -162,7 +162,12 @@ impl Aliases {
                 if method != "len"
                     || !matches!(
                         kind,
-                        Ty::ByteArray | Ty::Text | Ty::Bytes | Ty::Arguments | Ty::TextParts
+                        Ty::ByteArray
+                            | Ty::Text
+                            | Ty::Bytes
+                            | Ty::Arguments
+                            | Ty::TextParts
+                            | Ty::RecordSlice(_)
                     )
                 {
                     return Err(Error::new(

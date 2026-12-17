@@ -46,6 +46,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0127. Fieldless enums](0127-fieldless-enums.md)
 * [0129. Enum methods](0129-enum-methods.md)
 * [0163. Return structs and fieldless enums from trait methods](0163-trait-values.md)
+* [0164. Borrow a slice of Copy structs](0164-record-slices.md)
 
 ### Ownership and cleanup
 

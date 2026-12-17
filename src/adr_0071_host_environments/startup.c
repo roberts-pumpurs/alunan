@@ -1,3 +1,12 @@
+// Compile aggregate copies with the firmware's stack-size records. Volatile
+// stores keep the optimizer from turning this loop into a call to itself.
+__attribute__((minsize)) void __aeabi_memcpy(void *dst, const void *src, size_t count) {
+  volatile uint8_t *out = dst;
+  const uint8_t *in = src;
+  for (size_t i = 0; i < count; ++i)
+    out[i] = in[i];
+}
+
 extern unsigned char _stack_top, _data_load[], _data_start[], _data_end[],
     _bss_start[], _bss_end[];
 __attribute__((noreturn)) void _start(void) {

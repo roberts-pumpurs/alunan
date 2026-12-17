@@ -17,6 +17,7 @@ for cpu in aarch64 x86_64; do
     "$alu" dump-c --target "$target" tests/library/streams.alu > "$dir/streams.c"
     compile -I "$dir" tests/library/linux-transfers.c -o "$dir/transfers"
     "$alu" build --target "$target" tests/library/streams.alu -o "$dir/streams"
+    "$alu" build --target "$target" tests/library/spi.alu -o "$dir/spi"
     "$alu" build --target "$target" tests/library/signed-int.alu -o "$dir/signed"
     "$alu" build --target "$target" tests/library/nested-streams.alu -o "$dir/nested"
     cp tests/library/relay-scopes.py tests/library/nested-streams.py tests/library/worker-launch.sh tests/library/file-errors.sh "$dir/"
@@ -28,6 +29,7 @@ for cpu in aarch64 x86_64; do
         -v "$dir:/checks:ro" python:3.12-slim sh -ec '
             cd /checks
             ./signed
+            ./spi
             ./transfers
             ./transfers oversized
             ALUNAN_RESOLVE=echo.test:81 ALUNAN_CONNECT="[::1]:81,127.0.0.1:81" ./resolution

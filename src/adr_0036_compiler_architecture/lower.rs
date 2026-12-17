@@ -351,12 +351,18 @@ impl Builder<'_> {
     fn sequence(&mut self, expr: &Expr) -> Result<LocalId> {
         if let Kind::Name(name) = &expr.kind {
             let (id, _) = self.lookup(name, &expr.span)?;
-            if matches!(self.ty(id), Ty::ByteArray | Ty::Arguments | Ty::TextParts) {
+            if matches!(
+                self.ty(id),
+                Ty::ByteArray | Ty::Arguments | Ty::TextParts | Ty::RecordSlice(_)
+            ) {
                 return Ok(id);
             }
         }
         let id = self.expr(expr)?;
-        if !matches!(self.ty(id), Ty::Bytes | Ty::Text | Ty::TextParts) {
+        if !matches!(
+            self.ty(id),
+            Ty::Bytes | Ty::Text | Ty::TextParts | Ty::RecordSlice(_)
+        ) {
             return Err(Error::new(
                 expr.span.clone(),
                 format!(
@@ -1261,12 +1267,41 @@ impl Builder<'_> {
                     "a byte borrow must be a direct call argument",
                 ));
             }
-            Kind::TextParts(items) => {
-                let parts = items
-                    .iter()
-                    .map(|e| self.expect(e, Ty::Text))
-                    .collect::<Result<_>>()?;
-                (Ty::TextParts, Op::TextParts(parts))
+            Kind::SliceLiteral(items) => {
+                let mut parts = Vec::with_capacity(items.len());
+                let mut elements = items.iter();
+                let slice = if let Some(slice) = expected.filter(|t| t.literal_element().is_some())
+                {
+                    slice
+                } else if let Some(first) = elements.next() {
+                    let value = self.expr(first)?;
+                    parts.push(value);
+                    match self.ty(value) {
+                        Ty::Text => Ty::TextParts,
+                        Ty::Record(r) if self.defs.aliases.records.get(r).copy => {
+                            Ty::RecordSlice(r)
+                        }
+                        Ty::Record(_) => {
+                            return Err(Error::new(
+                                first.span.clone(),
+                                "slice elements must implement Copy",
+                            ));
+                        }
+                        _ => {
+                            return Err(Error::new(
+                                first.span.clone(),
+                                "expected &str or a Copy struct in a slice literal",
+                            ));
+                        }
+                    }
+                } else {
+                    Ty::TextParts
+                };
+                let element = slice.literal_element().unwrap();
+                for item in elements {
+                    parts.push(self.expect(item, element)?);
+                }
+                (slice, Op::SliceLiteral(parts))
             }
             Kind::Text(_) | Kind::Bytes(_) | Kind::Constant(..) | Kind::Negative(_) => {
                 let (ty, value) = literal(expr, expected)?;
@@ -1605,6 +1640,7 @@ impl Builder<'_> {
                 let item = match self.ty(seq) {
                     Ty::Arguments => Ty::Bytes,
                     Ty::TextParts => Ty::Text,
+                    Ty::RecordSlice(r) => Ty::Record(r),
                     _ => Ty::U8,
                 };
                 (item, Op::Index(seq, self.expect(index, Ty::Usize)?))

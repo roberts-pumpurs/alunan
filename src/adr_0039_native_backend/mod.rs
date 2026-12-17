@@ -85,6 +85,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Float => "double",
         Ty::Optional(_) | Ty::Text | Ty::Bytes => "Bytes",
         Ty::TextParts => "TextParts",
+        Ty::RecordSlice(r) => return format!("Parts{}", r.id).into(),
         Ty::Arguments => "Arguments",
         Ty::ByteArray => "Array",
         Ty::SlicePair => "SlicePair",
@@ -688,15 +689,24 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             local(*end),
             local(*start)
         ),
-        Op::TextParts(parts) if parts.is_empty() => "(TextParts){NULL,0}".into(),
-        Op::TextParts(parts) => {
+        Op::SliceLiteral(parts) if parts.is_empty() => {
+            format!("({}){{NULL,0}}", ty(body.locals[inst.dest].0))
+        }
+        Op::SliceLiteral(parts) => {
+            let slice = body.locals[inst.dest].0;
+            let element = slice.literal_element().unwrap();
             let entries = parts
                 .iter()
                 .copied()
                 .map(local)
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("(TextParts){{(Bytes[]){{{entries}}}, {}}}", parts.len())
+            format!(
+                "({}){{({}[]){{{entries}}}, {}}}",
+                ty(slice),
+                ty(element),
+                parts.len()
+            )
         }
         Op::Concat(parts, a) => format!("concat_text({}, {})", local(*parts), local(*a)),
         Op::EmptyBuffer => {
@@ -1352,6 +1362,7 @@ static {result} alu_rust_{index}({view}) {{
         .iter()
         .flat_map(|&i| program.bodies[i].locals.values().map(|l| l.0));
     let mut values = BTreeSet::new();
+    let mut slices = BTreeSet::new();
     let mut results = BTreeSet::new();
     let mut recoveries = BTreeSet::new();
     let mut projections = BTreeSet::new();
@@ -1366,7 +1377,10 @@ static {result} alu_rust_{index}({view}) {{
         arena |= layout == Ty::Arena;
         union |= matches!(layout, Ty::Union(_));
         float |= layout == Ty::Float;
-        if let Ty::Result(ResultShape::Record(record), errors) = layout {
+        if let Ty::RecordSlice(record) = layout {
+            values.insert(record.id);
+            slices.insert(record.id);
+        } else if let Ty::Result(ResultShape::Record(record), errors) = layout {
             results.insert((record.id, errors.owns()));
             values.insert(record.id);
         } else if let Some(record) = layout.recovery() {
@@ -1461,6 +1475,13 @@ static {result} alu_rust_{index}({view}) {{
                 }
             }
             writeln!(c, "}} {};", ty(layout)).unwrap();
+            if matches!(layout, Ty::Record(_)) && slices.contains(&i) {
+                writeln!(
+                    c,
+                    "typedef struct {{ const R{i} *data; size_t len; }} Parts{i};"
+                )
+                .unwrap();
+            }
             if matches!(layout, Ty::Record(_)) && program.aliases.visibility.toolchain(&record.span)
             {
                 match record.name.as_str() {

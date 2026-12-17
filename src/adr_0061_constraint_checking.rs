@@ -280,7 +280,7 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
         | Op::AssumeLimit(..)
         | Op::CheckLimit(..)
         | Op::CheckRead(..) => Int::from_i64(0),
-        Op::TextParts(parts) => Int::from_u64(parts.len() as u64),
+        Op::SliceLiteral(parts) => Int::from_u64(parts.len() as u64),
         Op::Bytes(bytes) => Int::from_u64(bytes.len() as u64),
         Op::BoundCall(_, _, Some(n)) | Op::BoundLiteral(n) | Op::Constant(n) => {
             Int::from_u64(*n as u64)
@@ -617,7 +617,7 @@ fn check_with_budget(
         match inst.op {
             Op::Constant(n) if body.locals[inst.dest].0 == Ty::Usize => largest = largest.max(n),
             Op::Bytes(ref bytes) => largest = largest.max(bytes.len()),
-            Op::TextParts(ref parts) => largest = largest.max(parts.len()),
+            Op::SliceLiteral(ref parts) => largest = largest.max(parts.len()),
             Op::Array(_, n) => target_bounds.push(initial[inst.dest].eq(Int::from_u64(n as u64))),
             _ => {}
         }

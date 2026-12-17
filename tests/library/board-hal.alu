@@ -1,5 +1,7 @@
 mod serial;
 mod control;
+mod spi;
+use crate::spi::spi;
 use crate::control::control;
 use crate::serial::loopback;
 use std::board::chipA::{Lamp, LampWrite};
@@ -8,6 +10,8 @@ use std::hal::gpio::OutputPin;
 fn main(lamp: &mut Lamp) -> Int needs LampWrite {
     let serial = loopback();
     if serial != 0 { return serial; }
+    let spiStatus = spi();
+    if spiStatus != 0 { return spiStatus; }
     let status = control();
     match lamp.set(status == 0) {
         Ok(_) => status,

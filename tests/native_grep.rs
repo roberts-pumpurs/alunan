@@ -3343,6 +3343,11 @@ fn slice_results_return_named_views_across_two_frames() {
 }
 
 #[test]
+fn record_slices_keep_the_element_views_and_snapshot_the_values() {
+    compare_sanitized_program("record-slice", "");
+}
+
+#[test]
 fn specialized_trait_methods_return_records_and_enums() {
     compare_sanitized_program("trait-values", "");
 }

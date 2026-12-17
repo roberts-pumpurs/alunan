@@ -615,9 +615,14 @@ impl Aliases {
                 Ty::U8 => Ok(Ty::Bytes),
                 Ty::Bytes => Ok(Ty::Arguments),
                 Ty::Text => Ok(Ty::TextParts),
+                Ty::Record(r) if self.records.get(r).copy => Ok(Ty::RecordSlice(r)),
+                Ty::Record(_) => Err(Error::new(
+                    item.span.clone(),
+                    "slice elements must implement Copy",
+                )),
                 _ => Err(Error::new(
                     item.span.clone(),
-                    "expected a slice of u8, Bytes or &str",
+                    "expected a slice of u8, Bytes, &str or a Copy struct",
                 )),
             },
             ("|", parts) => crate::unions::Scalars::parse(parts, self),

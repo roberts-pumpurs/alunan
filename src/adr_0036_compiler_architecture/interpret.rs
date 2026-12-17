@@ -86,7 +86,7 @@ enum Value<'a> {
     Scalar(usize),
     Union(Scalar, usize),
     Bytes(&'a [u8]),
-    TextParts(usize, &'a [LocalId]),
+    Parts(usize, &'a [LocalId]),
     Arguments(&'a [&'a [u8]]),
     Array(Box<[u8]>),
     SlicePair([(usize, usize, usize); 2]),
@@ -166,7 +166,7 @@ impl Value<'_> {
             Self::Record(ref fields) => Self::Record(fields.iter().map(Self::copy).collect()),
             Self::ResultPair(parts) => Self::ResultPair(parts),
             Self::Bytes(b) => Self::Bytes(b),
-            Self::TextParts(base, parts) => Self::TextParts(base, parts),
+            Self::Parts(base, parts) => Self::Parts(base, parts),
             Self::Arguments(a) => Self::Arguments(a),
             Self::FieldView {
                 slot,
@@ -950,9 +950,9 @@ impl Program {
                     Op::ReadSuccess(id) | Op::Payload(id) => {
                         Value::Scalar(get(*id).result().expect("checked success arm"))
                     }
-                    Op::TextParts(parts) => Value::TextParts(scope.base, parts),
+                    Op::SliceLiteral(parts) => Value::Parts(scope.base, parts),
                     Op::Concat(id, alloc) => {
-                        let Value::TextParts(base, parts) = *get(*id) else {
+                        let Value::Parts(base, parts) = *get(*id) else {
                             unreachable!("checked text parts")
                         };
                         let pieces = parts
@@ -1129,7 +1129,7 @@ impl Program {
                         Value::Scalar(0)
                     }
                     Op::Len(x) => Value::Scalar(match get(*x) {
-                        Value::TextParts(_, parts) => parts.len(),
+                        Value::Parts(_, parts) => parts.len(),
                         Value::Arguments(argv) => argv.len(),
                         other => other.bytes(stack).len(),
                     }),
@@ -1182,7 +1182,7 @@ impl Program {
                         Value::Scalar(usize::from(*byte))
                     }
                     Op::Index(bytes, i) => match get(*bytes) {
-                        Value::TextParts(base, parts) => {
+                        Value::Parts(base, parts) => {
                             let id = parts[get(*i).scalar()];
                             stack[base + id.into_raw().into_u32() as usize].copy()
                         }

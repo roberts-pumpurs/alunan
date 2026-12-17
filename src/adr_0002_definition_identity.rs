@@ -55,6 +55,7 @@ fn supported(ty: Ty) -> bool {
         Ty::ResultPair(pair) => pair.types().into_iter().all(supported),
         Ty::Error(e) | Ty::BorrowedError(e) => builtin(e),
         Ty::Enum(_)
+        | Ty::RecordSlice(_)
         | Ty::Receiver(..)
         | Ty::SelfRef(..)
         | Ty::Fields(..)

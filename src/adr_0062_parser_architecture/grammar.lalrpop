@@ -374,7 +374,7 @@ PostfixKind: Kind = {
         Kind::PolicyCall(name, policy, args),
     <l:@L> <name:TypeRef> "type-open" <arg:Type> ">" <r:@R> =>
         Kind::Applied(TypeName { name, args:vec![arg], bound:None,span:l..r }),
-    "&" "[" <items:List<Expr>?> "]" => Kind::TextParts(items.unwrap_or_default()),
+    "&" "[" <items:List<Expr>?> "]" => Kind::SliceLiteral(items.unwrap_or_default()),
     "with" "grant" "(" <directory:BoundName> ")" "as" <handle:BoundName> "<" <grant:BoundName> ">" <l:@L> <body:Block> <r:@R> => {
         if let Some(p) = positions {
             p.bind(&handle.0, Space::Value, l..r);

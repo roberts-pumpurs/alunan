@@ -1,0 +1,32 @@
+struct Part implements Copy { tag: u8, data: Bytes }
+
+fn read(parts: &[Part], at: usize) -> u8 {
+    if at >= parts.len() { return 0u8; }
+    let part = parts[at];
+    if part.data.len() == 0 { return part.tag; }
+    part.data[0]
+}
+
+fn first(parts: &[Part]) -> Bytes from parts {
+    if parts.len() == 0 { return b""; }
+    let item = parts[0];
+    item.data
+}
+
+fn throughLocalList(input: Bytes) -> Bytes from input {
+    first(&[Part { tag: 0u8, data: input }])
+}
+
+fn main() -> Int {
+    let mut buffer = [b'a'; 2];
+    let mut tail = Part { tag: 42u8, data: b"" };
+    let parts = &[Part { tag: 7u8, data: &buffer[0..2] }, copy tail];
+    tail.tag = 11u8;
+    if read(parts, 0) != b'a' || read(parts, 1) != 42u8 { return 1; }
+    let saved = throughLocalList(first(parts));
+    if saved.len() != 2 || saved[0] != b'a' { return 4; }
+    buffer[0] = b'b';
+    if read(&[], 0) != 0u8 { return 2; }
+    if read(&[move tail], 0) != 11u8 { return 3; }
+    0
+}

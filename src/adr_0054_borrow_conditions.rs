@@ -97,7 +97,7 @@ fn inputs<'a>(body: &'a Body, signature: &'a Signature) -> BTreeMap<LocalId, Inp
                 | Op::BoundCall(_, _, Some(n))
                 | Op::Array(_, n) => Some(Input::Constant(*n)),
                 Op::Bytes(bytes) => Some(Input::Constant(bytes.len())),
-                Op::TextParts(parts) => Some(Input::Constant(parts.len())),
+                Op::SliceLiteral(parts) => Some(Input::Constant(parts.len())),
                 _ if !repeated.contains(&block) => Some(Input::Snapshot(max)),
                 _ => None,
             };

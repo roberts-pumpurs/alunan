@@ -2048,6 +2048,43 @@ fn append_sync_requires_a_grant_and_an_existing_regular_file() {
 }
 
 #[test]
+fn spi_validates_before_selection_and_retires_the_bus_after_failed_cleanup() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/spi.alu");
+    write(dir, "spi.alu", source);
+    ok(dir, &["run", "spi.alu"]);
+    ok(dir, &["build", "spi.alu", "-o", "spi"]);
+    let status = Command::new(dir.join("spi")).status().unwrap();
+    assert!(status.success(), "{status}");
+    for (invalid, diagnostic) in [
+        (
+            source.replace("needs E {", "{"),
+            "propagate the SpiTransaction effect parameter E",
+        ),
+        (
+            source.replace(
+                "device.transaction(",
+                "discard device.select(); device.transaction(",
+            ),
+            "SpiTransaction has no method select",
+        ),
+        (
+            source.replace(
+                "command(&mut bus, &mut reply)?;",
+                "let inputs = &[exchange(&reply[0..3])]; bus.transaction(inputs, &mut reply)?;",
+            ),
+            "invalidate borrowed bytes",
+        ),
+    ] {
+        write(dir, "invalid.alu", &invalid);
+        for cmd in ["check", "build", "run"] {
+            err(dir, &[cmd, "invalid.alu"], diagnostic);
+        }
+    }
+}
+
+#[test]
 fn control_loop_checks_each_driver_effect_and_distinguishes_ticks_from_time() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

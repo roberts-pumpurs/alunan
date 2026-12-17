@@ -114,7 +114,7 @@ ownership contract.
 | `i2c::I2cWriteRead` | `writeRead(command, into)` | Send START, address for write, command, repeated START, address for read, reply and STOP. |
 | `spi::SpiWrite` | `write(bytes)` | Select once, clock all bytes, wait for the last bit and deselect. Discard incoming bytes. |
 | `spi::SpiExchange` | `exchange(out, into)` | Under one selection, clock one incoming byte per outgoing byte. Require equal lengths. |
-| `spi::SpiTransaction` | `transaction(segments)` | Execute a borrowed sequence of writes and exchanges under one selection. Preserve segment order and boundaries without toggling select. |
+| `spi::SpiTransaction` | `transaction(segments, into)` | Select once for the ordered segments. Pack only the exchange replies into caller storage. |
 | `serial::Receive`, `serial::Transmit` | `receive(into)`, `send(bytes)` | Return the positive length of the received or accepted prefix for a nonempty buffer. A UART can still be transmitting accepted bytes. |
 | `serial::Drain` | `drain()` | Wait until the last accepted frame has left the transmitter. |
 | `adc::Sample` | `sample()` | Return one raw conversion from the configured channel. The endpoint specifies resolution and signedness. |
@@ -212,6 +212,51 @@ address means the command already went out. The driver never resends it.
 The [retry example](../../examples/weather/retry.alu) checks the
 unavailable state through another handler. This endpoint has no
 multi-byte phase, partial reply or recovery command.
+
+## SPI evidence
+
+After a timeout on the display, which bytes can the caller read?
+Can the memory device use the same controller?
+
+```sh
+rg -n 'fn (command|failedRelease|bind|recover)|TransferAndDeselect' tests/library/spi.alu
+rg -n 'fn (validate|selected|release|transact)|retire' src/library/spi.alu
+```
+
+The [driver](../../tests/library/spi.alu) asks for `SpiTransaction<E>`.
+It writes `ab`, exchanges `cd`, writes `e` and exchanges `f`. The
+[segment list](0164-record-slices.md) borrows the outgoing bytes.
+The three reply slots belong to the exchanges in order. A caller
+must follow the list to find each offset. One packed buffer keeps
+mutable views out of the descriptors.
+
+[transact](../../src/library/spi.alu) checks the entire list before
+selection. Empty lists, empty segments, total length overflow and a
+reply buffer of the wrong size fail without bus traffic. One exclusive
+borrow covers selection through deselection. The controller checks
+availability in `ready`. The driver cannot select a chip through its
+transaction bound.
+
+A controller reports known progress within the failing segment.
+`WorkError.Timeout` and `WorkError.Device` count all confirmed bytes
+clocked since selection, including writes. A timeout after three
+bytes in this example leaves one valid reply byte, `c`. With unknown
+progress the error names the zero-based segment. Discard its entire
+reply and any later slots. The library never retries.
+
+After any selection attempt the library drains and then deselects,
+even if selection or transfer failed. `FinishError.Both` preserves
+the work and cleanup failures. A failed drain, failed deselection
+or impossible progress count calls `retire`. Follow the controller
+implementation to check that retirement covers every device.
+
+The simulation lends one device at a time. It checks mode, bit order
+and clock limits when switching devices. After a timeout and a failed
+deselection, the controller refuses a switch to memory and a second
+write. Explicit recovery permits a memory exchange. Both WASI profiles
+and the [virtual ARM program](../../tests/library/board-hal.alu) run
+the simulation. It measures no electrical timing and supplies no
+lock for concurrent owners.
 
 ## GPIO evidence
 

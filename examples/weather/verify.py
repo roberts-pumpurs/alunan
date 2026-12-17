@@ -229,7 +229,7 @@ with TemporaryDirectory() as work:
                     "-o", hal], check=True)
     trace, _, _ = emulate(hal, 0, 0, "disabled")
     assert trace == [("write", 4, 1), ("read", 8, 0), ("write", 28, 0)], trace
-    print("Linked ARM serial loopback and PWM control loop reported success through the lamp")
+    print("Linked ARM serial loopback, SPI transactions and PWM control loop reported success through the lamp")
     division = Path(work) / "division"
     subprocess.run([ALU, "build", "--target", arm, "../../tests/library/board-division.alu",
                     "-o", division], check=True)

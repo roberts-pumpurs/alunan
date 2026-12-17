@@ -1,0 +1,272 @@
+use std::hal::spi::{SpiTransaction, SpiController, SpiWrite, SpiExchange, Step};
+use std::hal::spi::{Config, Mode, BitOrder, Segment, Operation, write, exchange, transact};
+use std::hal::spi::{BusError, SetupError, TransferError, WorkError, ReleaseError};
+
+enum Chip { Display, Memory }
+enum Fault {
+    None, Select, Timeout, UnknownDevice, LastDevice, LastUnknownTimeout,
+    BadCount, Drain, Deselect, TransferAndDeselect, Both
+}
+
+struct Controller {
+    chip: Chip, fault: Fault, available: Bool, selected: Bool,
+    selections: usize, segments: usize, drains: usize, releases: usize,
+    first: u8, last: u8
+}
+
+impl Controller {
+    fn bind(&mut self, chip: Chip, config: Config) -> Result<Unit, SetupError> {
+        if !self.available { return Err(SetupError.Unavailable); }
+        if self.selected { return Err(SetupError.Busy); }
+        if config.mode != Mode.Mode0 || config.order != BitOrder.MsbFirst ||
+            config.hz == 0u32 || config.hz > 4000000u32 { return Err(SetupError.Unsupported); }
+        self.chip = chip;
+        Ok(())
+    }
+
+    fn recover(&mut self) -> Unit {
+        self.fault = Fault.None;
+        self.selected = false;
+        self.available = true;
+    }
+}
+
+impl SpiController<{}> for Controller {
+    fn ready(&self) -> Result<Unit, SetupError> {
+        if !self.available { return Err(SetupError.Unavailable); }
+        if self.selected { return Err(SetupError.Busy); }
+        Ok(())
+    }
+
+    fn select(&mut self) -> Step {
+        self.selections = wrappingAdd(self.selections, 1);
+        self.selected = true;
+        if self.fault == Fault.Select { return Step.Failed; }
+        Step.Complete
+    }
+
+    fn transfer(&mut self, part: Segment, into: &mut [u8]) -> Result<Unit, TransferError> {
+        if !self.selected || part.data.len() == 0 { return Err(TransferError.Device(0)); }
+        if self.segments == 0 { self.first = part.data[0]; }
+        self.segments = wrappingAdd(self.segments, 1);
+        self.last = part.data[0];
+        if part.operation == Operation.Write {
+            if into.len() != 0 { return Err(TransferError.Device(0)); }
+            return Ok(());
+        }
+        if into.len() != part.data.len() { return Err(TransferError.Device(0)); }
+        if self.fault == Fault.UnknownDevice { return Err(TransferError.UnknownDevice); }
+        if self.segments == 4 {
+            if self.fault == Fault.LastDevice { return Err(TransferError.Device(0)); }
+            if self.fault == Fault.LastUnknownTimeout { return Err(TransferError.UnknownTimeout); }
+        }
+        if self.fault == Fault.BadCount { return Err(TransferError.Device(99)); }
+        let mut i = 0;
+        while i < into.len() {
+            if i == 1 && (self.fault == Fault.Timeout || self.fault == Fault.TransferAndDeselect) {
+                return Err(TransferError.Timeout(i));
+            }
+            let byte = if self.chip == Chip.Display { part.data[i] } else { bitXor(part.data[i], 255u8) };
+            into[i] = byte;
+            i += 1;
+        }
+        Ok(())
+    }
+
+    fn drain(&mut self) -> Step {
+        self.drains = wrappingAdd(self.drains, 1);
+        if !self.selected || self.fault == Fault.Drain || self.fault == Fault.Both { return Step.Failed; }
+        Step.Complete
+    }
+
+    fn deselect(&mut self) -> Step {
+        self.releases = wrappingAdd(self.releases, 1);
+        if self.drains != self.releases || self.fault == Fault.Both ||
+            self.fault == Fault.Deselect || self.fault == Fault.TransferAndDeselect {
+            return Step.Failed;
+        }
+        self.selected = false;
+        Step.Complete
+    }
+
+    fn retire(&mut self) -> Unit { self.available = false; }
+}
+
+impl SpiTransaction<{}> for Controller {
+    fn transaction(&mut self, segments: &[Segment], into: &mut [u8]) -> Result<Unit, BusError> {
+        transact(&mut self, segments, &mut into)
+    }
+}
+
+impl SpiWrite<{}> for Controller {
+    fn write(&mut self, data: Bytes) -> Result<Unit, BusError> {
+        let mut empty = [0u8; 0];
+        self.transaction(&[write(data)], &mut empty)
+    }
+}
+
+impl SpiExchange<{}> for Controller {
+    fn exchange(&mut self, data: Bytes, into: &mut [u8]) -> Result<Unit, BusError> {
+        self.transaction(&[exchange(data)], &mut into)
+    }
+}
+
+fn command<E, D: SpiTransaction<E>>(device: &mut D, reply: &mut [u8]) -> Result<Unit, BusError> needs E {
+    device.transaction(&[write(b"ab"), exchange(b"cd"), write(b"e"), exchange(b"f")], &mut reply)
+}
+
+fn config() -> Config {
+    Config { mode: Mode.Mode0, order: BitOrder.MsbFirst, hz: 4000000u32 }
+}
+
+fn controller() -> Controller {
+    Controller {
+        chip: Chip.Display, fault: Fault.None, available: true, selected: false,
+        selections: 0, segments: 0, drains: 0, releases: 0, first: 0u8, last: 0u8
+    }
+}
+
+fn success() -> Result<Bool, BusError> {
+    let mut bus = controller();
+    let mut reply = [0u8; 3];
+    command(&mut bus, &mut reply)?;
+    if reply[0] != b'c' || reply[1] != b'd' || reply[2] != b'f' { return Ok(false); }
+    if bus.selections != 1 || bus.segments != 4 || bus.drains != 1 || bus.releases != 1 { return Ok(false); }
+    if bus.first != b'a' || bus.last != b'f' || bus.selected { return Ok(false); }
+    bus.bind(Chip.Memory, config())?;
+    bus.write(b"reset")?;
+    bus.exchange(b"abc", &mut reply)?;
+    Ok(bus.selections == 3 && bus.segments == 6 && bus.releases == 3 && reply[0] == 158u8)
+}
+
+fn refuses(bus: &mut Controller, mode: Mode, order: BitOrder, hz: u32) -> Bool {
+    match bus.bind(Chip.Memory, Config { mode: mode, order: order, hz: hz }) {
+        Err(SetupError.Unsupported) => bus.chip == Chip.Display,
+        Err(_) => false,
+        Ok(_) => false,
+    }
+}
+
+fn validation() -> Bool {
+    let mut bus = controller();
+    let mut reply = [0xffu8; 2];
+    if !refuses(&mut bus, Mode.Mode0, BitOrder.MsbFirst, 4000001u32) { return false; }
+    if !refuses(&mut bus, Mode.Mode0, BitOrder.MsbFirst, 0u32) { return false; }
+    if !refuses(&mut bus, Mode.Mode1, BitOrder.MsbFirst, 1000000u32) { return false; }
+    if !refuses(&mut bus, Mode.Mode0, BitOrder.LsbFirst, 1000000u32) { return false; }
+    match bus.transaction(&[], &mut reply) {
+        Err(SetupError.Empty) => {},
+        Err(_) => { return false; },
+        Ok(_) => { return false; },
+    };
+    match bus.transaction(&[write(b"x"), exchange(b"yz"), write(b"")], &mut reply) {
+        Err(SetupError.EmptySegment(i)) => { if i != 2 { return false; } },
+        Err(_) => { return false; },
+        Ok(_) => { return false; },
+    };
+    match bus.exchange(b"x", &mut reply) {
+        Err(SetupError.ReplySize) => {},
+        Err(_) => { return false; },
+        Ok(_) => { return false; },
+    };
+    match command(&mut bus, &mut reply) {
+        Err(SetupError.ReplySize) => {},
+        Err(_) => { return false; },
+        Ok(_) => { return false; },
+    };
+    bus.selected = true;
+    match bus.write(b"x") {
+        Err(SetupError.Busy) => {},
+        Err(_) => { return false; },
+        Ok(_) => { return false; },
+    };
+    bus.selections == 0 && bus.segments == 0 && bus.drains == 0 && bus.releases == 0 &&
+        reply[0] == 255u8 && reply[1] == 255u8
+}
+
+fn transferFailure(fault: Fault) -> Bool {
+    let mut bus = controller();
+    bus.fault = fault;
+    let mut reply = [0xffu8; 3];
+    let valid = match command(&mut bus, &mut reply) {
+        Err(FinishError.Work(work)) => match move work {
+            WorkError.Select => fault == Fault.Select && bus.segments == 0,
+            WorkError.Timeout(done) => fault == Fault.Timeout && done == 3 &&
+                reply[0] == b'c' && reply[1] == 255u8,
+            WorkError.UnknownDevice(i) => fault == Fault.UnknownDevice && i == 1,
+            WorkError.Device(done) => fault == Fault.LastDevice && done == 5 &&
+                reply[0] == b'c' && reply[1] == b'd' && reply[2] == 255u8,
+            WorkError.UnknownTimeout(i) => fault == Fault.LastUnknownTimeout && i == 3 &&
+                reply[0] == b'c' && reply[1] == b'd',
+            WorkError.BindingError => fault == Fault.BadCount && !bus.available,
+        },
+        Err(_) => false,
+        Ok(_) => false,
+    };
+    valid && bus.selections == 1 && bus.drains == 1 && bus.releases == 1 && !bus.selected
+}
+
+fn failedRelease(fault: Fault) -> Bool {
+    let mut bus = controller();
+    bus.fault = fault;
+    let mut reply = [0xffu8; 3];
+    let valid = match command(&mut bus, &mut reply) {
+        Err(FinishError.Both(work, cleanup)) => {
+            let partial = match move work {
+                WorkError.Timeout(done) => done == 3 && bus.segments == 2 &&
+                    reply[0] == b'c' && reply[1] == 255u8 && reply[2] == 255u8,
+                _: WorkError => false,
+            };
+            match move cleanup {
+                ReleaseError.Deselect => partial && fault == Fault.TransferAndDeselect,
+                _: ReleaseError => false,
+            }
+        },
+        Err(FinishError.Cleanup(_, cleanup)) => match move cleanup {
+            ReleaseError.Drain => fault == Fault.Drain,
+            ReleaseError.Deselect => fault == Fault.Deselect,
+            ReleaseError.Both => fault == Fault.Both,
+        },
+        Err(_) => false,
+        Ok(_) => false,
+    };
+    if !valid || bus.available || bus.selections != 1 || bus.drains != 1 || bus.releases != 1 { return false; }
+    let before = bus.segments;
+    match bus.bind(Chip.Memory, config()) {
+        Err(SetupError.Unavailable) => {},
+        Err(_) => { return false; },
+        Ok(_) => { return false; },
+    };
+    match bus.write(b"retry") {
+        Err(SetupError.Unavailable) => {},
+        Err(_) => { return false; },
+        Ok(_) => { return false; },
+    };
+    if bus.selections != 1 || bus.segments != before || bus.releases != 1 { return false; }
+    bus.recover();
+    match bus.bind(Chip.Memory, config()) { Ok(_) => {}, Err(_) => { return false; }, };
+    match bus.exchange(b"abc", &mut reply) {
+        Ok(_) => bus.selections == 2 && bus.releases == 2 && reply[0] == 158u8,
+        Err(_) => false,
+    }
+}
+
+pub fn spi() -> Int {
+    if !validation() { return 3; }
+    if !transferFailure(Fault.Select) { return 4; }
+    if !transferFailure(Fault.Timeout) { return 5; }
+    if !transferFailure(Fault.UnknownDevice) { return 6; }
+    if !transferFailure(Fault.BadCount) { return 7; }
+    if !failedRelease(Fault.TransferAndDeselect) { return 8; }
+    if !failedRelease(Fault.Drain) { return 9; }
+    if !failedRelease(Fault.Deselect) { return 10; }
+    if !failedRelease(Fault.Both) { return 11; }
+    if !transferFailure(Fault.LastDevice) { return 12; }
+    if !transferFailure(Fault.LastUnknownTimeout) { return 13; }
+    match success() {
+        Ok(valid) => match valid { true => 0, false => 1, },
+        Err(_) => 2,
+    }
+}
+
+fn main() -> Int { spi() }

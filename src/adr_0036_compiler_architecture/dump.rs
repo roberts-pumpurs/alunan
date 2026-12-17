@@ -233,7 +233,7 @@ impl Program {
             Op::Bits(op, x, y) => format!("{}({}, {})", op.name(), local(*x), local(*y)),
             Op::WrappingAdd(x, y) => format!("wrappingAdd({}, {})", local(*x), local(*y)),
             Op::GetByte(x, i) => format!("getByte({}, {})", local(*x), local(*i)),
-            Op::TextParts(items) => format!("&[{}]", locals(items)),
+            Op::SliceLiteral(items) => format!("&[{}]", locals(items)),
             Op::Concat(parts, alloc) => {
                 format!("String.concat({}, {})", local(*parts), local(*alloc))
             }

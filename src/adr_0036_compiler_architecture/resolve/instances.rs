@@ -74,7 +74,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
             calls(yes, sites);
             calls(no, sites);
         }
-        Kind::TextParts(parts) => {
+        Kind::SliceLiteral(parts) => {
             for part in parts {
                 expression(part, sites);
             }

@@ -199,7 +199,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                     allocator.iter_mut().for_each(rename);
                 }
                 Op::Record(args)
-                | Op::TextParts(args)
+                | Op::SliceLiteral(args)
                 | Op::Rust(_, args)
                 | Op::Call(_, args, _) => args.iter_mut().for_each(rename),
                 Op::BorrowPlace(_)

@@ -53,6 +53,13 @@ above 8192 bytes. The weather build with Zig 0.14.1 reported 244 bytes.
 A large image can fail this conservative test even if its largest
 functions run on disjoint paths.
 
+The [SPI test](../../tests/library/spi.alu) copies a list of structs.
+Zig 0.14.1 lowered an aggregate copy to `__aeabi_memcpy`. The library
+routine lacked a stack size, so the image check rejected the build.
+[Startup](../../src/adr_0071_host_environments/startup.c) compiles
+the copy loop with the firmware's stack metadata. Volatile stores
+prevent the compiler from replacing the loop with a call to itself.
+
 The linker keeps symbols and frame sizes. Dropping debug sections
 and aligning segments to four bytes reduced the ELF file from
 1,041,168 to 2,696 bytes. Both builds load the same 672 bytes into

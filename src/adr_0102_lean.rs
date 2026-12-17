@@ -44,6 +44,7 @@ fn ty(t: Ty) -> Option<String> {
         | Ty::Text
         | Ty::Arguments
         | Ty::TextParts
+        | Ty::RecordSlice(_)
         | Ty::Int
         | Ty::ByteArray
         | Ty::SlicePair
@@ -231,7 +232,7 @@ impl Graph<'_, '_> {
             | Op::SliceText(..)
             | Op::FindText(..)
             | Op::MatchesPath(..)
-            | Op::TextParts(..)
+            | Op::SliceLiteral(..)
             | Op::Concat(..)
             | Op::NoView
             | Op::IsSome(..) => return Err(unsupported("text operations")),
