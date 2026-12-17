@@ -55,9 +55,10 @@ and rejects calls that could return those views. General return
 dependencies still need [loan analysis](0060-loan-analysis.md).
 
 Require [`Stall`](0045-termination.md) on the stream loop and its callers.
-The prototype recognizes a loop whose first block propagates a fallible
-read with `?`. The service can keep returning bytes. Each scan of a
-single chunk still needs a bounded counter that advances on every pass.
+The checker follows [reads through helpers](0152-stream-helpers.md)
+and checks every path back to the loop head. The service can keep
+returning bytes. Each scan of a single chunk still needs a bounded
+counter that advances on every pass.
 
 ## Capacity and failure
 

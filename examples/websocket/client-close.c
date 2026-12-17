@@ -7,17 +7,21 @@
 #include <time.h>
 
 // Expire the response deadline with bytes still in the read-ahead buffer.
-static int expire;
+static int closing, expire;
 static ssize_t test_recv(int fd, void *buf, size_t n, int flags) {
   ssize_t received = recv(fd, buf, n, flags);
-  if (received > 0 && getenv("EXPIRE_UPGRADE"))
-    expire = 1;
+  if (received > 0) {
+    if (getenv("EXPIRE_UPGRADE"))
+      expire = 11;
+    if (closing && getenv("EXPIRE_CLOSE"))
+      expire = 3;
+  }
   return received;
 }
 static int test_clock(clockid_t id, struct timespec *t) {
   int rc = clock_gettime(id, t);
   if (!rc && expire && id == CLOCK_MONOTONIC)
-    t->tv_sec += 11;
+    t->tv_sec += expire;
   return rc;
 }
 #define recv test_recv
@@ -25,6 +29,8 @@ static int test_clock(clockid_t id, struct timespec *t) {
 
 // Fail the first text frame after the HTTP upgrade.
 static ssize_t test_send(int fd, const void *buf, size_t n, int flags) {
+  if (n == 2 && *(const unsigned char *)buf == 0x88)
+    closing = 1;
   if (getenv("FAIL_SEND") && n == 2 && *(const unsigned char *)buf == 0x81) {
     errno = EPIPE;
     return -1;

@@ -109,6 +109,7 @@ a hardware-independent example before adopting it as a general rule.
 
 * [0009. Recoverable errors](0009-recoverable-errors.md)
 * [0045. Termination](0045-termination.md)
+* [0152. Check stream progress through helper calls](0152-stream-helpers.md)
 * [0046. No normal return](0046-never.md)
 * [0047. Process termination](0047-abort.md)
 * [0048. Panic recovery](0048-panic-recovery.md)

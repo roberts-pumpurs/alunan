@@ -12,7 +12,7 @@ Search for `serve_connections` and `close_stream` in the network
 provider to see when the stream loan starts and ends. The
 `explain --host` command below prints those paths for the selected target.
 
-In the frame loop, `Session.run` reads each header. `Role` determines
+In the frame loop, `Session.readFrame` reads each header. `Role` determines
 whether the peer must mask its bytes. `parseOpcode` and `Opcode.wire`
 convert between bytes and [enum values](../../docs/adr/0127-fieldless-enums.md).
 The [enum methods](../../docs/adr/0129-enum-methods.md) also classify
@@ -27,6 +27,12 @@ that keeps the payload and opcode together. Only complete text and
 binary messages reach `Peer.deliver`. The server echoes the bytes
 directly from the receive buffer. The client writes them to stdout.
 The client succeeds only on `Outcome.CloseConfirmed`.
+
+After sending Close, the client gives the peer
+[three seconds](../../docs/adr/0151-tcp-read-deadlines.md#reading-frames)
+to reply. Pings and partial frames share that deadline. Expiry keeps
+the reply on stdout and prints `WebSocket close timed out` on stderr.
+The exit status is 1, or 2 if TCP cleanup also fails.
 
 The [relay](../websocket-relay/README.md) uses both roles in one task.
 It forwards complete messages to the configured upstream and routes

@@ -129,84 +129,135 @@ pub fn progress(
     Ok(())
 }
 
-pub fn stream_loop(
-    body: &Body,
-    head: BlockId,
-    bodies: &[Body],
-    services: &[Service],
-    span: &Span,
-) -> Result<()> {
-    // A guard may exit before reading. Remove all checked input edges.
-    // No remaining path may start another iteration of this loop.
-    let mut pending = vec![head];
-    let mut visited = std::collections::BTreeSet::new();
-    let mut found = false;
-    while let Some(id) = pending.pop() {
-        if !visited.insert(id) {
-            continue;
+// A successful call can witness stream progress even when its result is a
+// decoded frame. Compute the guarantee once, with callees before callers.
+pub struct StreamReads<'a> {
+    services: &'a [Service],
+    helpers: Vec<bool>,
+}
+
+impl<'a> StreamReads<'a> {
+    pub fn new(bodies: &[Body], services: &'a [Service], order: &[usize]) -> Self {
+        let mut reads = Self {
+            services,
+            helpers: vec![false; bodies.len()],
+        };
+        for &i in order {
+            reads.helpers[i] = reads.on_success(&bodies[i]);
         }
+        reads
+    }
+
+    fn request(&self, body: &Body, inst: &Instruction) -> bool {
+        if let Op::Call(Target::Function(call), ..) = &inst.op {
+            return self.helpers[call.function];
+        }
+        body.locals[inst.dest].0 == Ty::READ
+            && match inst.op {
+                Op::Read(_) | Op::FileRead(..) => true,
+                // A callback with the same signature can return a constant.
+                Op::Call(Target::Operation { service, .. }, ..) => !self.services[service].callback,
+                _ => false,
+            }
+    }
+
+    // Stop tracing the success edge of a checked read. Its failure can
+    // still reach a back edge, for example through a local attempt.
+    fn failure_edge(&self, body: &Body, id: BlockId) -> Option<BlockId> {
         let block = &body.blocks[id];
-        // A matched read can attach progress to its error. As with ?, its
-        // failure edge must leave the function before another iteration.
-        let read = match block.exit {
-            Exit::Propagate { result, .. } => Some(result),
-            Exit::Branch { test, no, .. } if matches!(body.blocks[no].exit, Exit::Return(_)) => {
-                block.instructions.iter().find_map(|inst| match inst.op {
+        let (result, failure) = match block.exit {
+            Exit::Propagate {
+                result, failure, ..
+            } => (result, failure),
+            Exit::Branch { test, no, .. } => {
+                let value = block.instructions.iter().find_map(|inst| match inst.op {
                     Op::IsCase(value, crate::patterns::Case::Ok(None)) if inst.dest == test => {
                         Some(value)
                     }
                     _ => None,
-                })
+                })?;
+                (value, no)
             }
-            _ => None,
+            _ => return None,
         };
-        if let Some(result) = read
-            && body.locals[result].0 == Ty::READ
-            && block
-                .instructions
-                .iter()
-                .any(|inst| inst.dest == result && requests_input(&inst.op, bodies, services))
-        {
-            found = true;
-            continue;
-        }
-        for next in block.exit.successors() {
-            if next == head {
-                return Err(Error::new(
-                    span.clone(),
-                    "expected an unconditional read before repeating the stream loop",
-                ));
-            }
-            if next > head {
-                pending.push(next);
-            }
-        }
+        let source = block.instructions.iter().rev().find(|i| i.dest == result)?;
+        self.request(body, source).then_some(failure)
     }
-    if found {
-        return Ok(());
-    }
-    Err(Error::new(
-        span.clone(),
-        "expected an unconditional read with `?` or a returning error arm in the stream loop",
-    ))
-}
 
-// Follow ordinary calls only. Tail transfers carry no input service.
-// A declared permission alone says nothing about whether a helper uses it.
-fn requests_input(op: &Op, bodies: &[Body], services: &[Service]) -> bool {
-    match op {
-        Op::Read(_) | Op::FileRead(..) => true,
-        // A callback can return a constant forever. Sharing the dispatch
-        // representation of an operation does not make it an input request.
-        Op::Call(Target::Operation { service, .. }, ..) => !services[*service].callback,
-        Op::Call(Target::Function(call), ..) => {
-            let callee = &bodies[call.function];
-            callee.blocks[callee.entry]
-                .instructions
-                .iter()
-                .any(|i| requests_input(&i.op, bodies, services))
+    fn on_success(&self, body: &Body) -> bool {
+        let mut pending = vec![body.entry];
+        let mut visited = std::collections::BTreeSet::new();
+        let mut found = false;
+        while let Some(id) = pending.pop() {
+            if !visited.insert(id) {
+                continue;
+            }
+            let block = &body.blocks[id];
+            if let Exit::Return(value) = block.exit {
+                let Some(inst) = block
+                    .instructions
+                    .iter()
+                    .rev()
+                    .find(|i| Some(i.dest) == value)
+                else {
+                    return false;
+                };
+                if self.request(body, inst) {
+                    found = true;
+                } else if !matches!(
+                    inst.op,
+                    Op::Failure(_) | Op::ScalarError(..) | Op::WrapError(..) | Op::PairError(..)
+                ) && !matches!(inst.op, Op::Copy(v) if matches!(body.locals[v].0, Ty::Error(_)))
+                {
+                    return false;
+                }
+                continue;
+            }
+            if let Some(failure) = self.failure_edge(body, id) {
+                found = true;
+                if !matches!(block.exit, Exit::Propagate { result, .. } if body.blocks[failure].exit == Exit::Return(Some(result)))
+                {
+                    pending.push(failure);
+                }
+            } else {
+                pending.extend(block.exit.successors());
+            }
         }
-        _ => false,
+        found
+    }
+
+    pub fn stream_loop(&self, body: &Body, head: BlockId, span: &Span) -> Result<()> {
+        let mut pending = vec![head];
+        let mut visited = std::collections::BTreeSet::new();
+        let mut found = false;
+        while let Some(id) = pending.pop() {
+            if !visited.insert(id) {
+                continue;
+            }
+            let failure = self.failure_edge(body, id);
+            found |= failure.is_some();
+            for next in body.blocks[id].exit.successors() {
+                if failure.is_some_and(|edge| edge != next) {
+                    continue;
+                }
+                if next == head {
+                    return Err(Error::new(
+                        span.clone(),
+                        "expected an unconditional read before repeating the stream loop",
+                    ));
+                }
+                if next > head {
+                    pending.push(next);
+                }
+            }
+        }
+        if found {
+            return Ok(());
+        }
+        Err(Error::new(
+            span.clone(),
+            "expected an unconditional read with `?` or a returning error arm in the stream loop",
+        ))
     }
 }
 
@@ -482,6 +533,45 @@ mod tests {
                 .contains("unconditional read")
         );
         compile(&s.replace("Ok(0)", "Stdin.read(&mut b)")).unwrap();
+    }
+
+    #[test]
+    fn stream_helpers_must_read_on_every_successful_path() {
+        let src = "fn frame(early: Bool) -> Result<Bool, ReadError> needs Stdin {
+            if early { return Err(ReadError.TimedOut); }
+            let mut b = [0u8; 1];
+            let n = Stdin.read(&mut b)?;
+            Ok(n == 0)
+        }
+        fn next(early: Bool) -> Result<Bool, ReadError> needs Stdin { frame(early) }
+        fn run(early: Bool) -> Result<Unit, ReadError> needs Stdin, Stall {
+            loop { if next(early)? { return Ok(()); } }
+        }";
+        compile(src).unwrap();
+        for bad in [
+            src.replace("Err(ReadError.TimedOut)", "Ok(false)"),
+            src.replace(
+                "Stdin.read(&mut b)?",
+                "match Stdin.read(&mut b) { Ok(n) => n, Err(_) => { return Ok(false); }, }",
+            ),
+            src.replace("frame(early) }", "discard frame(early); Ok(false) }"),
+        ] {
+            let err = compile(&bad).err().unwrap();
+            assert!(err.message.contains("unconditional read"), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn caught_read_failures_cannot_repeat_a_stream_loop() {
+        let source = "fn run() -> Unit needs Stdin, Stall {
+            let mut b = [0u8; 1];
+            loop {
+                let read = attempt -> Result<usize, ReadError> { Ok(Stdin.read(&mut b)?) };
+                discard move read;
+            }
+        }";
+        let err = compile(source).err().unwrap();
+        assert!(err.message.contains("unconditional read"), "{err:?}");
     }
 
     #[test]

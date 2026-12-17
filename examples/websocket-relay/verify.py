@@ -68,6 +68,7 @@ async def exercise(program):
     pending = {}
     finished = asyncio.Queue()
     requests = asyncio.Queue()
+    resume = asyncio.Event()
 
     async def upstream(peer):
         assert peer.request.path == "/relay"
@@ -77,6 +78,18 @@ async def exercise(program):
         requests.put_nowait(data)
         if data == "no reply":
             await peer.close()
+        elif data == "late close":
+            # Leave the relay's close unread while fresh frames keep arriving.
+            peer.transport.pause_reading()
+            try:
+                await peer.send("delivered")
+                for _ in range(5):
+                    await asyncio.sleep(0.4)
+                    await peer.pong(b"late")
+                await resume.wait()
+            finally:
+                peer.transport.resume_reading()
+            await peer.wait_closed()
         elif data == "shutdown":
             await peer.wait_closed()
         else:
@@ -138,6 +151,17 @@ async def exercise(program):
                 await abandoned.wait_closed()
                 assert abandoned.close_code == 1011
                 assert await finished.get() == ("no reply", 1000)
+            async with connect(uri, proxy=None) as stalled:
+                await stalled.send("late close")
+                assert await requests.get() == "late close"
+                try:
+                    assert await stalled.recv() == "delivered"
+                    await asyncio.wait_for(stalled.wait_closed(), 4.5)
+                    assert stalled.close_code == 1011
+                finally:
+                    resume.set()
+                assert (await finished.get())[0] == "late close"
+            print("upstream traffic did not extend the close deadline")
             for _ in range(100):
                 if await asyncio.to_thread(sockets, proc.pid) == 1:
                     break

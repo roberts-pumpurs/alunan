@@ -16,7 +16,7 @@ handler Client implements Peer {
 
 pub enum Exchange {
     Complete, UpgradeFailed, UpgradeTimedOut, SendFailed, ReadFailed, OutputFailed,
-    EarlyClose, Disconnected, Protocol, InvalidText, TooLarge,
+    EarlyClose, CloseTimedOut, Disconnected, Protocol, InvalidText, TooLarge,
 }
 
 impl Exchange {
@@ -28,6 +28,7 @@ impl Exchange {
             Exchange.SendFailed => fail(b"Could not send WebSocket frame", 1),
             Exchange.ReadFailed => fail(b"Could not read WebSocket frame", 1),
             Exchange.OutputFailed => fail(b"Could not write reply to standard output", 1),
+            Exchange.CloseTimedOut => fail(b"WebSocket close timed out", 1),
             Exchange.EarlyClose => fail(b"Peer closed before sending a reply", 1),
             Exchange.Disconnected => fail(b"Peer disconnected without a WebSocket close", 1),
             Exchange.Protocol => fail(b"Invalid WebSocket frame", 1),
@@ -58,6 +59,7 @@ pub fn connected(host: Bytes, path: Bytes, message: Bytes, opcode: Opcode, strea
             Outcome.PeerClosed => Exchange.EarlyClose,
             Outcome.Disconnected => Exchange.Disconnected,
         },
+        Err(SessionError.CloseTimedOut) => Exchange.CloseTimedOut,
         Err(SessionError.Protocol) => Exchange.Protocol,
         Err(SessionError.InvalidText) => Exchange.InvalidText,
         Err(SessionError.TooLarge) => Exchange.TooLarge,

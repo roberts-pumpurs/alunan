@@ -1,7 +1,8 @@
 use std::net::{TcpStream, NetReceive, NetConnect, NetClose, withConnection};
+use std::net::{readExactWith, DeadlineReads, ReceiveFailure};
 use std::io::ReadError;
 
-fn exchange(stream: &TcpStream) -> Int needs NetReceive, Suspend {
+fn exchange(stream: &TcpStream) -> Int needs NetReceive, Stall, Suspend {
     let mut dst = [0u8; 1];
     let limit = match NetReceive.deadline(stream, 25u32) {
         Ok(value) => move value, Err(_) => { return 1; },
@@ -21,23 +22,30 @@ fn exchange(stream: &TcpStream) -> Int needs NetReceive, Suspend {
     let next = match NetReceive.deadline(stream, 25u32) {
         Ok(value) => move value, Err(_) => { return 8; },
     };
-    match NetReceive.readBefore(stream, &next, &mut dst) {
-        Err(ReadError.TimedOut) => {}, Err(_) => { return 9; }, Ok(_) => { return 10; },
+    // Only the third byte is buffered. The deadline covers the retry as well.
+    let mut pair = [0u8; 2];
+    let result = handle readExactWith(stream, &mut pair) with DeadlineReads(&next);
+    match move result {
+        Err(ReceiveFailure.Read(count, cause)) => {
+            if count != 1 || pair[0] != b'c' { return 9; }
+            match move cause { ReadError.TimedOut => {}, _: ReadError => { return 10; }, };
+        },
+        Err(_) => { return 11; }, Ok(_) => { return 12; },
     };
     match NetReceive.deadline(stream, 100u32) {
-        Err(ReadError.Denied) => {}, Err(_) => { return 11; }, Ok(_) => { return 12; },
+        Err(ReadError.Denied) => {}, Err(_) => { return 13; }, Ok(_) => { return 14; },
     };
     let expired = match NetReceive.deadline(stream, 0u32) {
-        Ok(value) => move value, Err(_) => { return 13; },
+        Ok(value) => move value, Err(_) => { return 15; },
     };
     match NetReceive.readBefore(stream, &expired, &mut dst[0..0]) {
-        Ok(_) => {}, Err(_) => { return 14; },
+        Ok(_) => {}, Err(_) => { return 16; },
     };
     match NetReceive.readBefore(stream, &expired, &mut dst) {
-        Err(ReadError.TimedOut) => 0, Err(_) => 15, Ok(_) => 16,
+        Err(ReadError.TimedOut) => 0, Err(_) => 17, Ok(_) => 18,
     }
 }
 
 fn main() -> Int needs NetReceive, NetConnect, NetClose, Stall, Suspend {
-    match withConnection(exchange) { Ok(status) => status, Err(_) => 17, }
+    match withConnection(exchange) { Ok(status) => status, Err(_) => 19, }
 }

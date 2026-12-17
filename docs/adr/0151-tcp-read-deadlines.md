@@ -61,14 +61,44 @@ still gets a separate diagnostic. The [frame loop](../../examples/websocket/src/
 allows an idle connection to wait between messages. The upgrade
 deadline does not cover name lookup, connection setup or writes.
 
+## Reading frames
+
+Can a peer keep the client waiting for a close by sending pings?
+
+```sh
+rg -n 'CloseState.Sent|deadline|Reads|readExactWith|CloseTimedOut' examples/websocket/src/frames.alu
+rg -n 'StreamInput|ProgressReads|DeadlineReads|readExact' src/library/readExact.alu
+```
+
+[Session.run](../../examples/websocket/src/frames.alu) installs
+`ProgressReads` while the session is open. After the client delivers
+its first reply and sends Close, it samples one deadline for all
+remaining reads. Three seconds matches the provider's allowance for
+one stalled write. The expected reply is a control frame of at most
+125 payload bytes. Each call to `readFrame` borrows the same deadline
+through `DeadlineReads`. The client answers pings and checks late data
+without delivering it again. Expiry ends the exchange with
+`SessionError.CloseTimedOut`. A write in progress can finish later.
+
+Follow [StreamInput.read](../../src/library/readExact.alu) through
+the installed handler to see which operation touches the stream.
+`readExactWith` uses that handler for every short read. This extra
+step keeps the header, extended length and payload on the same
+policy. The ordinary `readExact` installs `ProgressReads`. Both
+standard handlers require NetReceive, Suspend and a stream loan.
+The [loop checker](0152-stream-helpers.md) follows the first checked
+read through the frame method.
+
 ## Checks
 
 Run `cargo test --locked --test packages read_deadline` and
 `sh tests/linux.sh`. The [clock fixture](../../tests/library/read-deadline.c)
-buffers two bytes and advances to expiry after a one-byte request.
+buffers three bytes and advances to expiry after a one-byte request.
 The [caller](../../tests/library/read-deadline.alu) recovers the
-second byte with an ordinary read. A second 25 ms deadline leaves
-21 ms for poll and 8 ms after interruption. Readiness at expiry must
+second byte with an ordinary read. Under a new 25 ms deadline,
+`readExactWith` requests two bytes. It copies the third byte and
+reports one confirmed byte at expiry. The test checks that poll
+gets 21 ms on the first attempt and 8 ms after interruption. Readiness at expiry must
 end the wait without another receive.
 
 Run `python3 tests/native-imports.py`. The [link check](../../src/adr_0071_host_environments/linked.rs)
@@ -80,7 +110,13 @@ advances the clock to 9,979 ms during the first line. The incomplete
 second line leaves 21 ms for poll. At expiry the [peer](../../examples/websocket/verify.py)
 checks EOF and the release of the task mapping. The [client fixture](../../examples/websocket/client-close.c)
 expires the response deadline after reading ahead, then reports an
-interrupted close. The peer checks both diagnostics.
+interrupted close. The peer checks both diagnostics. It also advances
+the clock after a partial close header, a close header without its
+payload, an extended length marker and a complete pong. Each run
+preserves the reply and ends without a second close. The
+[relay test](../../examples/websocket-relay/verify.py) leaves the
+upstream close unread and sends five pongs over two seconds. It checks
+for downstream code 1011 and counts the remaining sockets.
 
 [Replay](0142-stream-replay.md) records the deadline request and the
 bounded reads. Model time stays at zero. A zero duration expires

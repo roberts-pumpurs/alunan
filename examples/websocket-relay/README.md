@@ -38,3 +38,8 @@ The relay sends the upstream upgrade to path `/relay` with Host
 This example uses one worker to exercise [concurrent socket scopes](../../docs/adr/0147-outbound-task-streams.md).
 An upstream wait suspends that client's task. Other clients can proceed.
 The [echo server](../websocket/README.md) uses all available CPUs.
+
+After forwarding a reply, the relay sends Close upstream. If the
+[three-second read deadline](../../docs/adr/0151-tcp-read-deadlines.md#reading-frames)
+expires, it releases the upstream socket and sends close code 1011
+downstream. The client can receive its reply before that failure.

@@ -1,7 +1,7 @@
 use core::bytes::{copyBytes, xorCycle, readBig, writeBig, validUtf8};
-use std::net::TcpStream;
+use std::net::{TcpStream, StreamInput, ProgressReads, DeadlineReads};
 use std::io::ReadError;
-use std::net::{NetReceive, NetSend, readExact, sendAll};
+use std::net::{NetReceive, NetSend, readExactWith, sendAll};
 use std::net::{SendFailure, ReceiveFailure};
 use std::random::{Entropy, RandomError};
 
@@ -36,7 +36,7 @@ pub effect Peer {
 }
 
 pub enum FrameError { Length }
-pub enum SessionError { Protocol, InvalidText, TooLarge, Delivery, Send }
+pub enum SessionError { Protocol, InvalidText, TooLarge, Delivery, Send, CloseTimedOut }
 
 impl Opcode {
     fn wire(self) -> u8 {
@@ -129,17 +129,17 @@ fn validClose(data: Bytes) -> Bool {
 }
 
 fn readLength(stream: &TcpStream, second: u8)
-    -> Result<usize, SessionError | ReceiveFailure> needs NetReceive, Stall, Suspend {
+    -> Result<usize, SessionError | ReceiveFailure> needs StreamInput, Stall {
     let n = widenUsize(bitAnd(second, 0x7fu8));
     if n < 126 { return Ok(n); }
     let mut ext = [0u8; 8];
     if n == 126 {
-        readExact(stream, &mut ext[0..2])?;
+        readExactWith(stream, &mut ext[0..2])?;
         let count = readShort(&ext[0..2]);
         if count < 126 { return Err(SessionError.Protocol); }
         return Ok(count);
     }
-    readExact(stream, &mut ext)?;
+    readExactWith(stream, &mut ext)?;
     let count = match readBig(&ext[0..8]) {
         Ok(value) => value,
         Err(_) => { return Err(SessionError.Protocol); },
@@ -151,7 +151,7 @@ fn readLength(stream: &TcpStream, second: u8)
 struct Header { opcode: Opcode, fin: Bool, length: usize }
 
 fn decodeHeader(stream: &TcpStream, role: Role, first: u8, second: u8)
-    -> Result<Header, SessionError | ReceiveFailure> needs NetReceive, Stall, Suspend {
+    -> Result<Header, SessionError | ReceiveFailure> needs StreamInput, Stall {
     let masked = second >= 128u8;
     if masked != (role == Role.Server) { return Err(SessionError.Protocol); }
     let opcode = parseOpcode(first)?;
@@ -160,11 +160,11 @@ fn decodeHeader(stream: &TcpStream, role: Role, first: u8, second: u8)
 }
 
 fn readPayload(stream: &TcpStream, data: &mut [u8], role: Role)
-    -> Result<Unit, ReceiveFailure> needs NetReceive, Stall, Suspend {
-    if role == Role.Client { return readExact(stream, &mut data); }
+    -> Result<Unit, ReceiveFailure> needs StreamInput, Stall {
+    if role == Role.Client { return readExactWith(stream, &mut data); }
     let mut mask = [0u8; 4];
-    readExact(stream, &mut mask)?;
-    readExact(stream, &mut data)?;
+    readExactWith(stream, &mut mask)?;
+    readExactWith(stream, &mut data)?;
     xorCycle(&mut data, &mask[0..4]);
     Ok(())
 }
@@ -187,7 +187,7 @@ impl MessageState {
 
     fn append(&mut self, stream: &TcpStream, role: Role, frame: &Header, message: &mut [u8])
         -> Result<{ end: usize | end <= message.len() }, SessionError | ReceiveFailure>
-        needs NetReceive, Stall, Suspend {
+        needs StreamInput, Stall {
         let next = self.next(frame.opcode)?;
         let start = self.used;
         if start > message.len() || frame.length > message.len() - start {
@@ -213,6 +213,7 @@ impl MessageState {
     }
 }
 
+enum Step { Next, Disconnected, PeerClosed }
 enum CloseState { Open, Sent }
 struct Session { role: Role, close: CloseState }
 
@@ -224,12 +225,13 @@ impl Session {
     }
 
     fn onClose(&self, stream: &TcpStream, data: Bytes)
-        -> Result<Outcome, SessionError> needs Peer, Suspend {
+        -> Result<Step, SessionError> needs Peer, Suspend {
         if !validClose(data) { return Err(SessionError.Protocol); }
         if data.len() >= 2 && !validUtf8(&data[2..data.len()]) { return Err(SessionError.InvalidText); }
-        if self.close == CloseState.Sent { return Ok(Outcome.CloseConfirmed); }
-        if !Peer.send(stream, Opcode.Close, data) { return Err(SessionError.Send); }
-        Ok(Outcome.PeerClosed)
+        if self.close == CloseState.Open && !Peer.send(stream, Opcode.Close, data) {
+            return Err(SessionError.Send);
+        }
+        Ok(Step.PeerClosed)
     }
 
     fn onMessage(&mut self, stream: &TcpStream, message: &Message)
@@ -245,45 +247,69 @@ impl Session {
         Ok(())
     }
 
-    fn run(&mut self, stream: &TcpStream)
-        -> Result<Outcome, SessionError | ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
+    fn readFrame(&mut self, stream: &TcpStream, state: &mut MessageState, message: &mut [u8])
+        -> Result<Step, SessionError | ReceiveFailure> needs Peer, StreamInput, NetReceive, Stall, Suspend {
         let mut head = [0u8; 2];
-        let mut message = [0u8; 1048576];
-        let mut state = MessageState { fragment: Fragment.Idle, used: 0 };
         // A ping cannot overwrite a fragmented message.
         let mut control = [0u8; 125];
-        loop {
-            if self.role == Role.Server && state.idle() {
-                match NetReceive.wait(stream) {
-                    Ok(_) => {},
-                    Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
-                };
-            }
-            let got = match NetReceive.read(stream, &mut head) {
-                Ok(n) => n,
+        if self.role == Role.Server && state.idle() {
+            match NetReceive.wait(stream) {
+                Ok(_) => {},
                 Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
             };
-            if got == 0 { return Ok(Outcome.Disconnected); }
-            if got == 1 { readExact(stream, &mut head[1..2])?; }
+        }
+        let got = match StreamInput.read(stream, &mut head) {
+            Ok(n) => n,
+            Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
+        };
+        if got == 0 { return Ok(Step.Disconnected); }
+        if got == 1 { readExactWith(stream, &mut head[1..2])?; }
 
-            let frame = decodeHeader(stream, self.role, head[0], head[1])?;
-            if frame.opcode.isControl() {
-                let n = frame.length;
-                if !frame.fin || n > control.len() { return Err(SessionError.Protocol); }
-                readPayload(stream, &mut control[0..n], self.role)?;
-                let data = &control[0..n];
-                if frame.opcode == Opcode.Close { return Ok(self.onClose(stream, data)?); }
-                if frame.opcode == Opcode.Ping && !Peer.send(stream, Opcode.Pong, data) {
-                    return Err(SessionError.Send);
-                }
-            } else {
-                let end = state.append(stream, self.role, &frame, &mut message)?;
-                if frame.fin {
-                    let data = &message[0..end];
-                    let complete = state.finish(data)?;
-                    self.onMessage(stream, &complete)?;
-                }
+        let frame = decodeHeader(stream, self.role, head[0], head[1])?;
+        if frame.opcode.isControl() {
+            let n = frame.length;
+            if !frame.fin || n > control.len() { return Err(SessionError.Protocol); }
+            readPayload(stream, &mut control[0..n], self.role)?;
+            let data = &control[0..n];
+            if frame.opcode == Opcode.Close { return Ok(self.onClose(stream, data)?); }
+            if frame.opcode == Opcode.Ping && !Peer.send(stream, Opcode.Pong, data) {
+                return Err(SessionError.Send);
             }
+        } else {
+            let end = state.append(stream, self.role, &frame, &mut message)?;
+            if frame.fin {
+                let data = &message[0..end];
+                let complete = state.finish(data)?;
+                self.onMessage(stream, &complete)?;
+            }
+        }
+        Ok(Step.Next)
+    }
+
+    fn run(&mut self, stream: &TcpStream)
+        -> Result<Outcome, SessionError | ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
+        let mut message = [0u8; 1048576];
+        let mut state = MessageState { fragment: Fragment.Idle, used: 0 };
+        loop {
+            let step = (handle self.readFrame(stream, &mut state, &mut message) with ProgressReads)?;
+            match step {
+                Step.Next => {},
+                Step.Disconnected => { return Ok(Outcome.Disconnected); },
+                Step.PeerClosed => { return Ok(Outcome.PeerClosed); },
+            };
+            if self.close == CloseState.Sent { break; }
+        }
+        let deadline = match NetReceive.deadline(stream, 3000u32) {
+            Ok(value) => move value,
+            Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
+        };
+        loop {
+            let step = (handle self.readFrame(stream, &mut state, &mut message) with DeadlineReads(&deadline))?;
+            match step {
+                Step.Next => {},
+                Step.Disconnected => { return Ok(Outcome.Disconnected); },
+                Step.PeerClosed => { return Ok(Outcome.CloseConfirmed); },
+            };
         }
     }
 }
@@ -294,6 +320,10 @@ pub fn receive(stream: &TcpStream, role: Role)
     match session.run(stream) {
         Ok(outcome) => Ok(outcome),
         Err(ReceiveFailure.Read(count, cause)) => match move cause {
+            ReadError.TimedOut => {
+                if session.close == CloseState.Sent { return Err(SessionError.CloseTimedOut); }
+                Err(ReceiveFailure.Read(count, ReadError.TimedOut))
+            },
             ReadError.Cancelled => {
                 session.fail(stream, CloseCode.GoingAway);
                 Err(ReceiveFailure.Read(count, ReadError.Cancelled))

@@ -1,13 +1,35 @@
-use std::net::TcpStream;
+use std::net::{TcpStream, ReadDeadline};
 use std::net::NetReceive;
 use std::io::ReadError;
 
 pub enum ReceiveFailure { Read(usize, ReadError), UnexpectedEof(usize) }
 
+pub effect StreamInput {
+    fn read(stream: &TcpStream, dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, ReadError>;
+}
+
+pub handler ProgressReads implements StreamInput {
+    fn read(stream: &TcpStream, dest: &mut [u8])
+        -> Result<{ n: usize | n <= dest.len() }, ReadError> needs NetReceive, Suspend {
+        NetReceive.read(stream, &mut dest)
+    }
+}
+
+pub handler DeadlineReads(deadline: &ReadDeadline) implements StreamInput {
+    fn read(stream: &TcpStream, dest: &mut [u8])
+        -> Result<{ n: usize | n <= dest.len() }, ReadError> needs NetReceive, Suspend {
+        NetReceive.readBefore(stream, deadline, &mut dest)
+    }
+}
+
 pub fn readExact(stream: &TcpStream, data: &mut [u8]) -> Result<Unit, ReceiveFailure> needs NetReceive, Stall, Suspend {
+    handle readExactWith(stream, &mut data) with ProgressReads
+}
+
+pub fn readExactWith(stream: &TcpStream, data: &mut [u8]) -> Result<Unit, ReceiveFailure> needs StreamInput, Stall {
     let mut at = 0;
     while at < data.len() {
-        let n = match NetReceive.read(stream, &mut data[at..data.len()]) {
+        let n = match StreamInput.read(stream, &mut data[at..data.len()]) {
             Ok(n) => n,
             Err(e) => { return Err(ReceiveFailure.Read(at, move e)); },
         };

@@ -165,9 +165,12 @@ pub(crate) fn compile_observed(
         &defs.aliases.visibility,
     )?;
     crate::adr_0005_suspension::check(&signatures, &bodies)?;
-    for (body, loops) in bodies.iter().zip(stream_loops) {
-        for (head, span) in loops {
-            crate::termination::stream_loop(body, head, &bodies, &defs.services, &span)?;
+    if stream_loops.iter().any(|loops| !loops.is_empty()) {
+        let reads = crate::termination::StreamReads::new(&bodies, &defs.services, &call_order);
+        for (body, loops) in bodies.iter().zip(stream_loops) {
+            for (head, span) in loops {
+                reads.stream_loop(body, head, &span)?;
+            }
         }
     }
     let mut program = Program {

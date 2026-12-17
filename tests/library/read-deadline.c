@@ -27,10 +27,10 @@ static int connected(int fd, const struct sockaddr *addr, socklen_t len) {
 }
 static ssize_t receive(int fd, void *p, size_t n, int flags) {
   if (elapsed == 0) {
-    assert(n >= 2);
-    memcpy(p, "ab", 2);
+    assert(n >= 3);
+    memcpy(p, "abc", 3);
     elapsed = 25;
-    return 2;
+    return 3;
   }
   assert(elapsed == 25);
   elapsed += 4;

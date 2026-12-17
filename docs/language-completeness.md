@@ -56,6 +56,7 @@ subset leaves the rest of a proposal open.
 | 0071, 0083, 0149 | [Numeric TCP grants](adr/0149-numeric-tcp-grants.md) cover IPv4 and IPv6. The relay uses independent families for the two sockets. | Numeric calls select one endpoint and skip resolution. No zone identifiers or IPv4-mapped IPv6 addresses. |
 | 0071, 0083, 0150 | The [named client](../examples/websocket/src/bin/named.alu) requires [separate lookup and connect grants](adr/0150-resolved-tcp.md). It can try eight distinct endpoints before the first WebSocket write. | One host per launch. System lookup can block and cannot run in a serve callback. |
 | 0089, 0116, 0151 | An [absolute read deadline](adr/0151-tcp-read-deadlines.md) bounds the WebSocket request and response headers. Poll uses the nearest deadline across connection tasks. | Millisecond clock resolution. Completion can run late. An upgraded connection may remain idle. |
+| 0045, 0064, 0152 | The compiler follows [checked reads through helpers](adr/0152-stream-helpers.md). The WebSocket client and relay share a [three-second close deadline](adr/0151-tcp-read-deadlines.md#reading-frames) across all remaining frame reads. | A service request can return zero. The close deadline bounds reads. Writes have their own timeout. |
 
 ### What changed after writing the WebSocket pair
 
