@@ -1,6 +1,6 @@
 case "$#:${2-}" in
-    1:) suffix= ;;
-    2:memory) suffix=-memory ;;
+    1:) suffix= strip= ;;
+    2:memory) suffix=-memory strip=-Wl,-dead_strip ;;
     *) echo "usage: $0 BUILD_TREE [memory]" >&2; exit 2 ;;
 esac
 lib=$(cd "${1:?expected the OpenSSL build tree}" && pwd -P)

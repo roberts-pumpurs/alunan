@@ -15,15 +15,10 @@ _abort
 _atexit
 _atoi
 _bzero
-_calloc
 _free
 _getcontext
-_getegid
-_geteuid
-_getgid
 _getpid
 _gettimeofday
-_getuid
 _gmtime
 _makecontext
 _malloc

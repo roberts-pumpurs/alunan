@@ -14,7 +14,7 @@ env -i PATH="$PATH" HOME="$work" TMPDIR="$work" GOCACHE="$work/cache" \
     GO111MODULE=off GOPROXY=off GOTOOLCHAIN=local GOENV=off GOMAXPROCS=1 \
     CGO_ENABLED=1 CC="$cc" SDKROOT="$sdk" CGO_CFLAGS="\"-I$lib/include\"" \
     go test -p 1 -tags entropy -c -o "$work/probe" \
-    -ldflags "-extldflags '\"$lib/libssl.a\" \"$lib/libcrypto.a\"'"
+    -ldflags "-extldflags '\"$lib/libssl.a\" \"$lib/libcrypto.a\" $strip'"
 otool -L "$work/probe" > "$work/links"
 cat "$work/links"
 if grep -E 'lib(crypto|ssl).*\.dylib' "$work/links"; then

@@ -3,7 +3,7 @@ set -eu
 umask 077
 export LC_ALL=C
 . "$(dirname "$0")/check-archives.sh"
-memory_imports=$PWD/memory-client.allowed-imports
+memory_imports=$PWD/memory-client.imports
 grep -Fx 'PLATFORM=darwin64-arm64-cc' "$lib/Makefile"
 grep -Fx 'VERSION=3.5.10' "$lib/Makefile"
 grep -Fx 'SHLIBS=' "$lib/Makefile"
@@ -36,7 +36,7 @@ env -i PATH="$PATH" HOME="$work" TMPDIR="$work" GOCACHE="$work/cache" \
     GO111MODULE=off GOPROXY=off GOTOOLCHAIN=local GOENV=off GOMAXPROCS=1 \
     CGO_ENABLED=1 CC="$cc" SDKROOT="$sdk" PKG_CONFIG_LIBDIR="$work" \
     go test -p 1 -c -o "$work/probe" \
-    -ldflags="-linkmode=external -tmpdir=$work/objects -extldflags=-Wl,-map,$work/probe.map"
+    -ldflags="-linkmode=external -tmpdir=$work/objects -extldflags '-Wl,-map,$work/probe.map $strip'"
 
 cd "$work"
 for archive in libssl.a libcrypto.a; do
@@ -62,13 +62,8 @@ nm -guj client > client.imports
 grep -Fx _CCRandomGenerateBytes client.imports
 if grep -E '^_(open|fopen|openat|read|tcgetattr|pthread_create)$' client.imports; then exit 1; fi
 if [ "${2-}" = memory ]; then
-    # Compare complete Mach-O names, including Darwin suffixes such as $INODE64.
-    comm -23 client.imports "$memory_imports" > unexpected
-    if [ -s unexpected ]; then
-        echo "Unexpected memory client imports" >&2
-        cat unexpected >&2
-        exit 1
-    fi
+    diff -u "$memory_imports" client.imports
+    if grep -E '^0x.* (_OPENSSL_DIR_read|_ossl_file_store_functions)$' probe.map; then exit 1; fi
 fi
 
 # Exclude references that either archive can satisfy.
