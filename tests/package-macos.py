@@ -15,7 +15,7 @@ packager = importlib.import_module("package-macos")
 
 
 class PackageTest(unittest.TestCase):
-    def test_only_committed_example_files_ship(self):
+    def test_only_committed_examples_and_vim_script_ship(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         sp.run(["git", "clone", "-q", "--shared", ".", work.name], check=True)
@@ -38,6 +38,9 @@ class PackageTest(unittest.TestCase):
         (examples / "scratch.alu").write_text("untracked")
         (examples / "grep.alu").unlink()
         (examples / "grep.alu").symlink_to("../private")
+        vim = Path("editors/vim/alunan.vim")
+        checked_in = vim.read_bytes()
+        vim.write_text("uncommitted edit")
 
         Path("target").mkdir()
         binary = Path("target/alunan")
@@ -48,6 +51,7 @@ class PackageTest(unittest.TestCase):
 
         name = "alunan-arm64-macos"
         with tarfile.open(f"target/{name}.tar.gz") as archive:
+            self.assertEqual(archive.extractfile(f"{name}/{vim}").read(), checked_in)
             members = {
                 entry.name.removeprefix(f"{name}/"): entry
                 for entry in archive

@@ -104,8 +104,9 @@ def package(binary):
         root = Path(work) / name
         (root / "bin").mkdir(parents=True)
         shutil.copy(binary, root / "bin/alunan")
-        examples = sp.check_output(["git", "-c", "tar.umask=0022", "archive", "HEAD", "examples"])
-        with tarfile.open(fileobj=io.BytesIO(examples)) as sources:
+        files = sp.check_output(["git", "-c", "tar.umask=0022", "archive", "HEAD",
+                                 "examples", "editors/vim/alunan.vim"])
+        with tarfile.open(fileobj=io.BytesIO(files)) as sources:
             if hasattr(tarfile, "data_filter"):
                 sources.extraction_filter = tarfile.data_filter
             sources.extractall(root, members=(entry for entry in sources if entry.isfile()))

@@ -46,3 +46,17 @@ ALUNAN_CONNECT=127.0.0.1:8080 "$ws/client" 127.0.0.1:8080 /echo hello
 
 The client prints `hello`. Press Control-C in the server terminal to stop it.
 The two executables can run without the compiler.
+
+## Highlight calls that can suspend
+
+For a saved standalone file, use Vim 9.1 with `+textprop`. From the
+extracted directory, replace `your-file.alu` with the file to check.
+
+```sh
+PATH="$PWD/bin:$PATH" vim -S editors/vim/alunan.vim your-file.alu
+```
+
+Run `:AlunanSuspension` to underline calls that may suspend. Editing
+clears the marks and saving runs the checker again. Run the command
+again after changing an imported file. A file that fails
+`bin/alunan check your-file.alu` shows no marks.
