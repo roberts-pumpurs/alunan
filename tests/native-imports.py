@@ -72,7 +72,18 @@ cp "$REPLACEMENT" "$2"
         "discard dest.sync(); let output = AppendFile.close",
     )
     reject(copy, sync, b"unexpected native import fsync")
-    print(target, "unexpected stdout and fsync rejected, previous executable preserved")
+    numeric = """
+use std::net::{TcpStream, NetConnect, NetClose, withConnection};
+fn visit(stream: &TcpStream) -> Int { 0 }
+fn main() -> Int needs NetConnect, NetClose, Stall, Suspend {
+    match withConnection(visit) { Ok(status) => status, Err(_) => 1, }
+}
+"""
+    named = numeric.replace("NetConnect,", "Resolve, NetConnect,").replace(
+        "withConnection", "withResolvedConnection"
+    )
+    reject(numeric, named, b"unexpected native import")
+    print(target, "unexpected stdout, fsync and resolver imports rejected, previous executable preserved")
 
 
 with tempfile.TemporaryDirectory() as work:

@@ -1,0 +1,55 @@
+use std::net::{TcpStream, Resolve, NetConnect, NetClose, ConnectError, SocketCloseError};
+use std::net::{withConnection, withResolvedConnection};
+
+enum Reply { Sent }
+
+fn visit(stream: &TcpStream) -> Reply { Reply.Sent }
+
+fn lookup() -> Result<Reply, FinishError<Reply, ConnectError, SocketCloseError>>
+    needs Resolve, NetConnect, NetClose, Stall, Suspend {
+    withResolvedConnection(visit)
+}
+
+enum Attempt { Sent, Missing, Failed, Denied, Both, Cleanup, Cancelled, Unexpected }
+
+fn runAttempt() -> Attempt needs Resolve, NetConnect, NetClose, Stall, Suspend {
+    match lookup() {
+        Ok(reply) => match reply { Reply.Sent => Attempt.Sent, },
+        Err(FinishError.Work(cause)) => match move cause {
+            ConnectError.NameNotFound => Attempt.Missing,
+            ConnectError.ResolutionFailed => Attempt.Failed,
+            ConnectError.AddressDenied => Attempt.Denied,
+            ConnectError.Cancelled => Attempt.Cancelled,
+            _: ConnectError => Attempt.Unexpected,
+        },
+        Err(FinishError.Both(cause, close)) => {
+            match move cause {
+                ConnectError.Refused => {},
+                _: ConnectError => { discard move close; return Attempt.Unexpected; },
+            };
+            match move close {
+                SocketCloseError.Interrupted => Attempt.Both,
+                _: SocketCloseError => Attempt.Unexpected,
+            }
+        },
+        Err(FinishError.Cleanup(reply, close)) => match move close {
+            SocketCloseError.Interrupted => match reply { Reply.Sent => Attempt.Cleanup, },
+            _: SocketCloseError => Attempt.Unexpected,
+        },
+    }
+}
+
+fn main() -> Int needs Resolve, NetConnect, NetClose, Stall, Suspend {
+    if runAttempt() != Attempt.Missing { return 1; }
+    if runAttempt() != Attempt.Failed { return 2; }
+    if runAttempt() != Attempt.Denied { return 3; }
+    if runAttempt() != Attempt.Sent { return 4; }
+    if runAttempt() != Attempt.Both { return 5; }
+    if runAttempt() != Attempt.Cleanup { return 6; }
+    match withConnection(visit) {
+        Ok(reply) => match reply { Reply.Sent => {}, },
+        Err(_) => { return 7; },
+    };
+    if runAttempt() != Attempt.Cancelled { return 8; }
+    0
+}

@@ -15,3 +15,20 @@ fn zzAluHostWithConnection<T, E: NoRaise>(
     let (work, closed) = zzAluHostConnectionResults(visit);
     finish(move work, move closed)
 }
+
+fn zzAluHostResolvedConnectionResults<T, E: NoRaise>(
+    visit: fn(&zzAluHostTcpStream) -> T needs E
+) -> (Result<T, zzAluHostConnectError>, Result<Unit, zzAluHostSocketCloseError>)
+    needs zzAluHostResolve, zzAluHostNetConnect, zzAluHostNetClose, Stall, Suspend, E {
+    let stream = zzAluHostTcpStream { slot: 0 };
+    (Ok(visit(&stream)), Ok(()))
+}
+
+// Only setup may retry. A visitor can already have committed a request.
+fn zzAluHostWithResolvedConnection<T, E: NoRaise>(
+    visit: fn(&zzAluHostTcpStream) -> T needs E
+) -> Result<T, FinishError<T, zzAluHostConnectError, zzAluHostSocketCloseError>>
+    needs zzAluHostResolve, zzAluHostNetConnect, zzAluHostNetClose, Stall, Suspend, E {
+    let (work, closed) = zzAluHostResolvedConnectionResults(visit);
+    finish(move work, move closed)
+}

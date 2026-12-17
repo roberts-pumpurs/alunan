@@ -35,6 +35,7 @@ const NATIVE: &[Binding] = bindings! {
     Threads.count => Threads_count in "adr_0071_host_environments/native.c", "available CPUs";
     Threads.stopping => Threads_stopping in "adr_0071_host_environments/native.c", "shutdown flag";
     NetAccept.next => serve_connections in "adr_0071_host_environments/network.c", "ALUNAN_LISTEN=IPv4:port or [IPv6]:port";
+    Resolve.lookup => with_resolved_connection in "adr_0071_host_environments/network.c", "ALUNAN_RESOLVE=hostname:port, up to 8 numeric ALUNAN_CONNECT grants";
     NetConnect.open => with_connection in "adr_0071_host_environments/network.c", "ALUNAN_CONNECT=IPv4:port or [IPv6]:port";
     NetClose.close => close_stream in "adr_0071_host_environments/network.c", "scoped TcpStream owner";
     NetReceive.read => NetReceive_read in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
@@ -120,7 +121,7 @@ impl Binding {
             ("Stdin", _) => "src/adr_0036_compiler_architecture/lower.rs",
             ("Threads", "parallel") => "src/adr_0071_host_environments/parallel.alu",
             ("NetAccept", _) => "src/adr_0071_host_environments/serve.alu",
-            ("NetConnect", _) => "src/adr_0071_host_environments/connect.alu",
+            ("NetConnect" | "Resolve", _) => "src/adr_0071_host_environments/connect.alu",
             ("ProbeRead" | "ProbeWrite", _) => "src/library/sensor.alu",
             ("LampWrite" | "EventsQuery" | "LineConfigure" | "OverrunAck", _) => {
                 "src/adr_0071_host_environments/chip_a.alu"

@@ -1,0 +1,118 @@
+use core::bytes::{equal, validUtf8};
+use std::net::{TcpStream, ConnectError, SocketCloseError};
+use std::net::{NetReceive, NetSend};
+use std::io::{Stdin, Stdout, Stderr, writeAll};
+use std::random::Entropy;
+use websocket::{Peer, Message, Role, Opcode, Outcome, SessionError, requestUpgrade, receive, sendClient};
+
+handler Client implements Peer {
+    fn send(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs NetSend, Entropy, Stall, Suspend {
+        match sendClient(stream, opcode, data) { Ok(_) => true, Err(_) => false, }
+    }
+    fn deliver(stream: &TcpStream, message: &Message) -> Bool needs Stdout, Stall {
+        match writeAll(message.data()) { Ok(_) => true, Err(_) => false, }
+    }
+}
+
+pub enum Exchange {
+    Complete, UpgradeFailed, SendFailed, ReadFailed, OutputFailed,
+    EarlyClose, Disconnected, Protocol, InvalidText, TooLarge,
+}
+
+impl Exchange {
+    fn report(self) -> Int needs Stderr {
+        match self {
+            Exchange.Complete => 0,
+            Exchange.UpgradeFailed => fail(b"WebSocket upgrade failed", 1),
+            Exchange.SendFailed => fail(b"Could not send WebSocket frame", 1),
+            Exchange.ReadFailed => fail(b"Could not read WebSocket frame", 1),
+            Exchange.OutputFailed => fail(b"Could not write reply to standard output", 1),
+            Exchange.EarlyClose => fail(b"Peer closed before sending a reply", 1),
+            Exchange.Disconnected => fail(b"Peer disconnected without a WebSocket close", 1),
+            Exchange.Protocol => fail(b"Invalid WebSocket frame", 1),
+            Exchange.InvalidText => fail(b"Invalid UTF-8 in WebSocket frame", 1),
+            Exchange.TooLarge => fail(b"WebSocket reply exceeds 1 MiB", 1),
+        }
+    }
+}
+
+pub fn connected(host: Bytes, path: Bytes, message: Bytes, opcode: Opcode, stream: &TcpStream) -> Exchange
+    needs Entropy, NetSend, NetReceive, Stdout, Stall, Suspend {
+    match requestUpgrade(stream, host, path) {
+        Ok(_) => {},
+        Err(_) => { return Exchange.UpgradeFailed; },
+    };
+    match sendClient(stream, opcode, message) {
+        Ok(_) => {},
+        Err(_) => { return Exchange.SendFailed; },
+    };
+    let result = handle receive(stream, Role.Client) with Client;
+    match move result {
+        Ok(outcome) => match outcome {
+            Outcome.CloseConfirmed => Exchange.Complete,
+            Outcome.PeerClosed => Exchange.EarlyClose,
+            Outcome.Disconnected => Exchange.Disconnected,
+        },
+        Err(SessionError.Protocol) => Exchange.Protocol,
+        Err(SessionError.InvalidText) => Exchange.InvalidText,
+        Err(SessionError.TooLarge) => Exchange.TooLarge,
+        Err(SessionError.Delivery) => Exchange.OutputFailed,
+        Err(SessionError.Send) => Exchange.SendFailed,
+        Err(_) => Exchange.ReadFailed,
+    }
+}
+
+fn fail(message: Bytes, status: Int) -> Int needs Stderr {
+    discard Stderr.line(message);
+    status
+}
+
+// Report failures after the socket has been released.
+pub fn report(result: Result<Exchange, FinishError<Exchange, ConnectError, SocketCloseError>>) -> Int
+    needs Stderr {
+    match move result {
+        Ok(outcome) => outcome.report(),
+        Err(FinishError.Work(cause)) => match move cause {
+            ConnectError.Refused => fail(b"TCP connection refused", 2),
+            ConnectError.TimedOut => fail(b"TCP connection timed out", 2),
+            ConnectError.Cancelled => fail(b"TCP connection cancelled", 2),
+            ConnectError.NameNotFound => fail(b"TCP host name not found", 2),
+            ConnectError.ResolutionFailed => fail(b"TCP name lookup failed", 2),
+            ConnectError.AddressDenied => fail(b"No resolved TCP address permitted", 2),
+            _: ConnectError => fail(b"TCP connection setup failed", 2),
+        },
+        Err(FinishError.Cleanup(outcome, _)) => {
+            discard outcome.report();
+            fail(b"TCP close failed", 2)
+        },
+        Err(FinishError.Both(_, _)) => fail(b"TCP connection setup and close failed", 2),
+    }
+}
+
+pub fn runClient<E: NoRaise>(
+    argv: &[Bytes], usage: Bytes, exchange: fn(Bytes, Bytes, Bytes, Opcode) -> Int needs E
+) -> Int needs Stdin, Stderr, Stall, E {
+    if argv.len() < 4 || argv.len() > 5 {
+        return fail(usage, 2);
+    }
+    let host = argv[1];
+    let path = argv[2];
+    let message = argv[3];
+    if argv.len() == 5 {
+        if !equal(argv[4], b"--binary") { return fail(b"Expected --binary after the message", 2); }
+        return exchange(host, path, message, Opcode.Binary);
+    }
+    if equal(message, b"--binary-stdin") {
+        use std::io::{readToEnd, InputFailure};
+        let mut buf = [0u8; 1048576];
+        let count = match readToEnd(&mut buf) {
+            Ok(n) => n,
+            Err(InputFailure.TooLong) => { return fail(b"Standard input exceeds 1 MiB", 2); },
+            Err(_) => { return fail(b"Could not read standard input", 1); },
+        };
+        let data = &buf[0..count];
+        return exchange(host, path, data, Opcode.Binary);
+    }
+    if !validUtf8(message) { return fail(b"Text messages require valid UTF-8", 1); }
+    exchange(host, path, message, Opcode.Text)
+}

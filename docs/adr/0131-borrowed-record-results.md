@@ -18,7 +18,7 @@ text or binary message. The fields are private. A handler receives
 `&Message` and reads the opcode and data from the same value.
 
 The [echo handler](../../examples/websocket/src/bin/server.alu) lends the
-payload to the sender. The [client](../../examples/websocket/src/bin/client.alu)
+payload to the sender. The [client](../../examples/websocket/src/bin/command/mod.alu)
 writes it to stdout. The buffer must stay borrowed even if the sender
 suspends. The next frame can overwrite those bytes after the last use.
 To find that use, follow the handler installed around `receive`. The

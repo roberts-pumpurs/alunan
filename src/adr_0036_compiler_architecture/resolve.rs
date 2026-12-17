@@ -992,7 +992,10 @@ pub fn resolve(
         // The socket library binds T from the visitor at each call site.
         if matches!(
             f.header.name.as_str(),
-            crate::host::CONNECT | crate::host::CONNECTION_RESULTS
+            crate::host::CONNECT
+                | crate::host::CONNECTION_RESULTS
+                | crate::host::RESOLVED_CONNECT
+                | crate::host::RESOLVED_RESULTS
         ) && out.defs.aliases.visibility.toolchain(&f.header.span)
         {
             out.scoped.push(f);

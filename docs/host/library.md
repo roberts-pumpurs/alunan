@@ -57,7 +57,7 @@ the slice fills. `UnexpectedEof(n)` and `Read(n, cause)` report the initialized
 prefix. Use `readToEnd` for one complete input. Its success count fits
 the slice by construction. A full buffer requires a one-byte probe for
 EOF. If the probe consumes a byte, the call returns `TooLong`. The
-[WebSocket client](../../examples/websocket/src/bin/client.alu) uses
+[WebSocket client](../../examples/websocket/src/bin/command/mod.alu) uses
 this distinction to reject oversized messages before connecting.
 
 [writeAll](../../src/library/writeAll.alu) returns
@@ -115,6 +115,13 @@ a refused connection, a failure after a reply and two failures in
 the same scope. The [visitor result](../adr/0145-typed-tcp-results.md)
 can be a scalar, a scalar union or a fieldless enum. The caller receives
 the same type in `Ok` and in the first field of `FinishError.Cleanup`.
+
+Use [withResolvedConnection](../adr/0150-resolved-tcp.md) to add
+Resolve. Set ALUNAN_RESOLVE to a host and port such as `localhost:8080`.
+ALUNAN_CONNECT grants up to eight numeric endpoints separated by commas.
+The host tries only matching endpoints, in resolver order, and calls
+the visitor at most once. A numeric call always selects the first
+endpoint. Lookup can block, so a serve callback must use numeric TCP.
 
 `NetReceive.wait(stream)` now returns `Result<Unit, ReadError>`.
 Match `Ok(_)` before reading. An idle connection can report

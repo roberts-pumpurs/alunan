@@ -4,7 +4,10 @@ static int prepare_host(void) {
   if (!workers || strcmp(workers, "all"))
     return 0;
 #endif
-#ifdef ALU_CONNECT
+#ifdef ALU_RESOLVE
+  if (!resolver_grants(getenv("ALUNAN_RESOLVE"), getenv("ALUNAN_CONNECT")))
+    return 0;
+#elif defined(ALU_CONNECT)
   if (!endpoint(getenv("ALUNAN_CONNECT"), &remote, 0))
     return 0;
 #endif

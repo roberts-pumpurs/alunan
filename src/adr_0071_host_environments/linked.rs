@@ -162,6 +162,7 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                         ]);
                     }
                 }
+                "Resolve" => names.extend(["getaddrinfo", "freeaddrinfo", "memcmp", "bcmp"]),
                 "NetAccept" | "NetConnect" => {
                     // Both scopes configure cancellation, deadlines and nonblocking sockets.
                     names.extend([

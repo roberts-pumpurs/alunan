@@ -22,6 +22,9 @@ the two grants. The actual IP addresses come from the launch environment.
 
 ## Decision
 
+This decision covers numeric calls. [ADR 0150](0150-resolved-tcp.md)
+adds a separate named call with a list of numeric grants.
+
 Accept `IPv4:port` and `[IPv6]:port` in ALUNAN_LISTEN and ALUNAN_CONNECT.
 Brackets distinguish the port separator from colons inside an IPv6
 address. Require a decimal port in 1 through 65535. Keep the existing

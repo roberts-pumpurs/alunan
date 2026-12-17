@@ -20,7 +20,7 @@ sanitize() {
     xcrun clang -std=c11 -O1 -g -fsanitize=address,undefined \
         -fno-sanitize-recover=all "$@"
 }
-for name in server client; do
+for name in server client named; do
     "$alu" dump-c --locked --bin "$name" >"$work/$name.c"
     sanitize "$work/$name.c" -o "$work/$name"
 done

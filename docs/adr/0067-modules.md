@@ -180,8 +180,8 @@ These rules apply to module trees. Legacy standalone files with
 ### Block imports and namespaces
 
 Which branch of the WebSocket client reads stdin? Search the
-[client](../../examples/websocket/src/bin/client.alu) with
-`rg -n 'binary-stdin|readToEnd|Stdin' examples/websocket/src/bin/client.alu`.
+[client](../../examples/websocket/src/bin/command/mod.alu) with
+`rg -n 'binary-stdin|readToEnd|Stdin' examples/websocket/src/bin/command/mod.alu`.
 Only the binary input branch imports `readToEnd`. Run
 `alunan explain --host --bin client` in the package to trace the call
 to `Stdin.read`. The effect on `main` covers every branch.

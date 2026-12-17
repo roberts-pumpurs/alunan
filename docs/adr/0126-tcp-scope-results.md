@@ -8,12 +8,12 @@ Did the WebSocket client fail to connect, or did it print the reply
 and then fail to close? What if an Int callback itself returns 2?
 
 ```sh
-rg -n 'fn exchange|withConnection|FinishError' examples/websocket/src/bin/client.alu
+rg -n 'fn exchange|withConnection|FinishError' examples/websocket/src/bin/{client.alu,command/mod.alu}
 rg -n 'ConnectionResults|finish\(' src/adr_0071_host_environments/connect.alu
 rg -n 'connect_remote|with_connection|close_stream' src/adr_0071_host_environments/network.c
 ```
 
-The [client](../../examples/websocket/src/bin/client.alu) chooses
+The [client](../../examples/websocket/src/bin/command/mod.alu) chooses
 its diagnostic after the socket scope returns. Follow the
 [scope](../../src/adr_0071_host_environments/connect.alu) through
 [finish](../../src/adr_0018_finish/finish.alu) to see how it combines

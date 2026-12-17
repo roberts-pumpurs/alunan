@@ -10,12 +10,12 @@ Can the WebSocket client write a diagnostic into a binary reply?
 Can a slow diagnostic reader keep the socket open?
 
 ```sh
-rg -n 'deliver|writeAll|Stderr|exchange|withConnection' examples/websocket/src/bin/client.alu
+rg -n 'deliver|writeAll|Stderr|exchange|withConnection' examples/websocket/src/bin/{client.alu,command/mod.alu}
 rg -n 'with_connection|close_stream' src/adr_0071_host_environments/network.c
 rg -n 'StandardInput|Terminal|Stderr|handle ' examples/grep.alu
 ```
 
-In the [client](../../examples/websocket/src/bin/client.alu), `deliver`
+In the [client](../../examples/websocket/src/bin/command/mod.alu), `deliver`
 writes reply bytes to stdout. The caller waits for `withConnection`
 to return before reporting failure on stderr. Follow
 [with_connection](../../src/adr_0071_host_environments/network.c)

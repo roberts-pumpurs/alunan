@@ -1131,7 +1131,7 @@ pub fn outbound_slots(program: &Program, entry: usize) -> OutboundSlots {
             return called;
         }
         match sig.name.as_str() {
-            crate::host::CONNECTION_RESULTS => called + 1,
+            crate::host::CONNECTION_RESULTS | crate::host::RESOLVED_RESULTS => called + 1,
             // The visitor runs on a separate stack with its own socket loans.
             crate::host::SERVE => {
                 task = task.max(called);
@@ -1618,8 +1618,10 @@ static {result} alu_rust_{index}({view}) {{
     for i in used {
         let sig = &program.signatures[i];
         let body = &program.bodies[i];
-        let connection = sig.name == crate::host::CONNECTION_RESULTS
-            && program.aliases.visibility.toolchain(&sig.span);
+        let connection = matches!(
+            sig.name.as_str(),
+            crate::host::CONNECTION_RESULTS | crate::host::RESOLVED_RESULTS
+        ) && program.aliases.visibility.toolchain(&sig.span);
         if connection {
             // Call through the exact function pointer type. The provider
             // sees only the packed result and borrows this context until close.
@@ -1647,8 +1649,15 @@ static {result} alu_rust_{index}({view}) {{
         .unwrap();
         if connection {
             let slot = services(sig).count() - 1;
-            let action = current().backend.adapter("NetConnect", "open")?;
-            writeln!(c, "    return {action}(&s{slot}, connected{i});\n}}").unwrap();
+            let (action, peers) = if sig.name == crate::host::RESOLVED_RESULTS {
+                (current().backend.adapter("Resolve", "lookup")?, "")
+            } else {
+                (
+                    current().backend.adapter("NetConnect", "open")?,
+                    ", &numeric_peer, 1",
+                )
+            };
+            writeln!(c, "    return {action}(&s{slot}, connected{i}{peers});\n}}").unwrap();
             continue;
         }
         if sig.name == crate::host::SERVE && program.aliases.visibility.toolchain(&sig.span) {

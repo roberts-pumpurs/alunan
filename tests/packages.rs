@@ -715,6 +715,64 @@ fn copy_reports_the_confirmed_prefix_on_each_side_of_a_short_write() {
 }
 
 #[test]
+fn resolved_connections_filter_addresses_and_retry_only_before_delivery() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let status = with_faults(
+        path,
+        include_str!("library/resolution.alu"),
+        include_str!("library/resolution.c"),
+    )
+    .env("ALUNAN_RESOLVE", "echo.test:81")
+    .env("ALUNAN_CONNECT", "[::1]:81,127.0.0.1:81")
+    .status()
+    .unwrap();
+    assert!(status.success(), "{status}");
+    let report = String::from_utf8(ok(path, &["explain", "--host", "caller.alu"]).stdout).unwrap();
+    assert!(report.contains("binding Resolve.lookup  ALUNAN_RESOLVE=hostname:port"));
+    assert!(report.contains("outbound TCP slots per thread 1"));
+}
+
+#[test]
+fn resolution_requires_authority_and_cannot_block_a_serving_worker() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let source = r#"
+use std::net::{TcpStream, Resolve, NetConnect, NetClose, NetAccept, serve, withResolvedConnection};
+fn visit(stream: &TcpStream) -> Int { 0 }
+fn connectPeer() -> Unit needs Resolve, NetConnect, NetClose, Stall, Suspend {
+    discard withResolvedConnection(visit);
+}
+fn connection(stream: &TcpStream) -> Unit needs Resolve, NetConnect, NetClose, Stall, Suspend {
+    connectPeer();
+}
+fn main() -> Int needs Resolve, NetAccept, NetConnect, NetClose, Stall, Suspend { serve(connection) }
+"#;
+    for (program, reason) in [
+        (
+            source.to_owned(),
+            "cannot block its worker on name resolution",
+        ),
+        (
+            source.replace("needs Resolve,", "needs"),
+            "requires Resolve",
+        ),
+        (
+            source.replace(
+                "discard withResolvedConnection(visit)",
+                "discard Resolve.lookup()",
+            ),
+            "name resolution requires withResolvedConnection",
+        ),
+    ] {
+        write(path, "main.alu", &program);
+        for action in ["check", "build", "run"] {
+            err(path, &[action, "main.alu"], reason);
+        }
+    }
+}
+
+#[test]
 fn tcp_setup_and_close_keep_both_causes_and_the_callback_status() {
     let tmp = tempfile::tempdir().unwrap();
     let result = with_faults(

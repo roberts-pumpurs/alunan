@@ -1,0 +1,18 @@
+mod command;
+use crate::command::{connected, report, runClient};
+use std::net::{withResolvedConnection, Resolve, NetConnect, NetReceive, NetSend, NetClose};
+use std::io::{Stdin, Stdout, Stderr};
+use std::random::Entropy;
+use websocket::Opcode;
+
+fn exchange(host: Bytes, path: Bytes, message: Bytes, opcode: Opcode) -> Int
+    needs Resolve, NetConnect, NetReceive, NetSend, NetClose, Stdout, Stderr, Entropy, Stall, Suspend {
+    let result = withResolvedConnection(bind(connected, host, path, message, opcode));
+    report(move result)
+}
+
+fn main(argv: &[Bytes]) -> Int
+    needs Resolve, NetConnect, NetReceive, NetSend, NetClose, Stdin, Stdout, Stderr, Entropy, Stall, Suspend {
+    let usage = b"Usage: named HOST PATH MESSAGE [--binary] or named HOST PATH --binary-stdin";
+    runClient(argv, usage, exchange)
+}

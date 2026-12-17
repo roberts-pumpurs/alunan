@@ -42,12 +42,14 @@ def unused_port():
 
 
 async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b"", executable=BIN / "client",
-                 fail_send=False, stdout=asyncio.subprocess.PIPE, host_header=None):
+                 fail_send=False, stdout=asyncio.subprocess.PIPE, host_header=None, resolve=None):
     address = endpoint(port)
     args = [executable, host_header or address, "/echo", message]
     if binary:
         args.append("--binary")
     env = dict(BASE, ALUNAN_CONNECT=address)
+    if resolve:
+        env["ALUNAN_RESOLVE"] = resolve
     if fail_send:
         env["FAIL_SEND"] = "1"
     proc = await asyncio.create_subprocess_exec(*args, env=env,
@@ -82,6 +84,10 @@ async def independent_server(failing_close):
     async with serve(echo, HOST, 0, compression=None) as server:
         port = server.sockets[0].getsockname()[1]
         assert await client(port, "virtual", host_header="virtual.example") == b"virtual"
+        assert await client(port, "virtual", host_header="virtual.example", executable=BIN / "named",
+                            resolve=f"localhost:{port}") == b"virtual"
+        assert await client(port, "denied", executable=BIN / "named", resolve=f"localhost:{port % 65535 + 1}",
+                            status=2, diagnostic=b"No resolved TCP address permitted\n") == b""
         assert await client(port, "café") == "café".encode()
         assert await client(port, "abc", True) == b"abc"
         assert await client(port, b"\xff", True) == b"\xff"
@@ -95,7 +101,7 @@ async def independent_server(failing_close):
         if failing_close:
             assert await client(port, "done", executable=failing_close, status=2,
                                 diagnostic=b"TCP close failed\n") == b"done"
-    expected = ["virtual", "café", b"abc", b"\xff", b"", payload]
+    expected = ["virtual", "virtual", "café", b"abc", b"\xff", b"", payload]
     if failing_close:
         expected.append("done")
     assert seen == expected
@@ -590,6 +596,7 @@ async def exercise(port, proc):
     await rejected_upgrades(port)
     await invalid_headers(port)
     assert await client(port, "hello") == b"hello"
+    assert await client(port, "named", executable=BIN / "named", resolve=f"localhost:{port}") == b"named"
     async with connect(uri, proxy=None) as peer:
         for message in ["", "café", b"", *[os.urandom(n) for n in (125, 126, 65535, 65536, 1048576)]]:
             await peer.send(message)
@@ -763,9 +770,9 @@ def build_test_binary(output, name, header):
 async def check_grants():
     # A valid grant reaches main and emits usage. No command arguments
     # means even a parser regression cannot initiate a connection.
-    async def launch(grant):
+    async def launch(grant, program="client", **extra):
         proc = await asyncio.create_subprocess_exec(
-            BIN / "client", env=dict(BASE, ALUNAN_CONNECT=grant), stderr=asyncio.subprocess.PIPE)
+            BIN / program, env=dict(BASE, ALUNAN_CONNECT=grant, **extra), stderr=asyncio.subprocess.PIPE)
         _, err = await proc.communicate()
         assert proc.returncode == 2, (grant, proc.returncode, err)
         return err
@@ -780,7 +787,17 @@ async def check_grants():
         assert await launch(grant) == b"", grant
     for grant in ["127.0.0.1:1", "[::1]:65535", "[0:0:0:0:0:0:0:1]:8080", "[::0.0.0.1]:80"]:
         assert (await launch(grant)).startswith(b"Usage:"), grant
-    print("numeric TCP destination grants checked before entry", flush=True)
+    grant = "127.0.0.1:80"
+    assert await launch(grant, "named") == b""
+    for name in ["127.0.0.1", "127.1", "0x7f000001", "[::1]", "a..b", "-a", "a-", "a_1",
+                 "x" * 64, ".".join(["x" * 63] * 4)]:
+        assert await launch(grant, "named", ALUNAN_RESOLVE=f"{name}:80") == b"", name
+    for invalid in [grant + ",", "," + grant, grant + ",localhost:80", ",".join([grant] * 9)]:
+        assert await launch(invalid, "named", ALUNAN_RESOLVE="localhost:80") == b""
+    pair = grant + ",[::1]:80"
+    assert await launch(pair, ALUNAN_RESOLVE="localhost:80") == b""
+    assert (await launch(pair, "named", ALUNAN_RESOLVE="localhost:80")).startswith(b"Usage: named ")
+    print("numeric and named TCP destination grants checked before entry", flush=True)
 
 
 async def main():

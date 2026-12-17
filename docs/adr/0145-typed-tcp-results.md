@@ -8,12 +8,12 @@ Did the WebSocket server send invalid text, did the client lose its
 output pipe, or did closing the socket fail after a successful reply?
 
 ```sh
-rg -n 'enum Exchange|fn connected|fn report|FinishError.Cleanup' examples/websocket/src/bin/client.alu
+rg -n 'enum Exchange|fn connected|fn report|FinishError.Cleanup' examples/websocket/src/bin/command/mod.alu
 rg -n 'SessionError|onMessage|Peer.deliver' examples/websocket/src/frames.alu
 rg -n 'visit|finish' src/adr_0071_host_environments/connect.alu
 ```
 
-The [client](../../examples/websocket/src/bin/client.alu) used to return
+The [client](../../examples/websocket/src/bin/command/mod.alu) used to return
 1 for every failed exchange. Now follow the `Exchange` value out of
 `connected`. Both success and a failed close carry that value to
 `Exchange.report`. A broken pipe produces `OutputFailed`. A failed
@@ -42,7 +42,7 @@ stream only until the callback returns.
 The [resolver](../../src/adr_0036_compiler_architecture/resolve/instances.rs)
 follows named, bound and forwarded visitors. Search for `visitor_result`
 and `instantiate_visitor`. It checks one instance of each socket helper
-per result type. Only the two toolchain declarations in `connect.alu`
+per result type. Only the toolchain declarations in `connect.alu`
 use this rule. Application functions still name the result of a callback
 parameter. The call site omits T, so a reader has to follow the visitor's
 signature to learn the type.

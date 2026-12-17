@@ -138,6 +138,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0145. Keep the visitor's result type across TCP cleanup](0145-typed-tcp-results.md)
 * [0147. Open an outbound socket inside a connection task](0147-outbound-task-streams.md)
 * [0149. Bind each native TCP grant to one address family](0149-numeric-tcp-grants.md)
+* [0150. Grant name lookup separately from TCP access](0150-resolved-tcp.md)
 * [0118. Clock domains](0118-clock-domains.md)
 * [0119. Stream failures](0119-stream-failures.md)
 * [0125. Standard error](0125-standard-error.md)

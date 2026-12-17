@@ -14,6 +14,8 @@ pub mod wasi;
 pub const PREFIX: &str = "zzAluHost";
 pub const SERVE: &str = "zzAluHostServe";
 pub const CONNECTION_RESULTS: &str = "zzAluHostConnectionResults";
+pub const RESOLVED_RESULTS: &str = "zzAluHostResolvedConnectionResults";
+pub const RESOLVED_CONNECT: &str = "zzAluHostWithResolvedConnection";
 pub const CONNECT: &str = "zzAluHostWithConnection";
 pub const STREAM: &str = "zzAluHostTcpStream";
 pub const SENSOR: &str = "zzAluHostSensorPort";
@@ -54,10 +56,10 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     {
         select!("files.alu");
     }
-    if items
-        .iter()
-        .any(|s| s.starts_with("zzAluHostNet") || matches!(s.as_str(), STREAM | SERVE | CONNECT))
-    {
+    if items.iter().any(|s| {
+        s.starts_with("zzAluHostNet")
+            || matches!(s.as_str(), STREAM | SERVE | CONNECT | RESOLVED_CONNECT)
+    }) {
         select!("stream.alu");
     }
     if items.iter().any(|s| s.starts_with(PREFIX)) {
@@ -72,7 +74,7 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     if items.contains(SERVE) {
         select!("serve.alu");
     }
-    if items.contains(CONNECT) {
+    if items.contains(CONNECT) || items.contains(RESOLVED_CONNECT) {
         select!("connect.alu");
     }
     if items.contains(LINE) {
@@ -103,7 +105,10 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
     match name {
         "OpenError" | "CloseError" => any(&["ReadDir", "AppendDir", "OpenError", "CloseError"]),
         "SyncError" => items.contains("FsSync"),
-        STREAM => any(&[SERVE, CONNECT]) || items.iter().any(|s| s.starts_with("zzAluHostNet")),
+        STREAM => {
+            any(&[SERVE, CONNECT, RESOLVED_CONNECT])
+                || items.iter().any(|s| s.starts_with("zzAluHostNet"))
+        }
         EVENTS => any(&[LINE, "zzAluHostEventsQuery", "zzAluHostOverrunAck"]),
         IRQ0 => any(&[LINE, "zzAluHostLineConfigure"]),
         LAMP => items.contains("zzAluHostLampWrite"),
@@ -112,11 +117,12 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         "zzAluHostMark" => items.contains("zzAluHostMonoNow"),
         "zzAluHostClockError" => any(&["zzAluHostMonoNow", "zzAluHostWallNow"]),
         "zzAluHostNetAccept" => items.contains(SERVE),
-        CONNECTION_RESULTS
-        | "zzAluHostConnectError"
-        | "zzAluHostSocketCloseError"
-        | "zzAluHostNetConnect" => items.contains(CONNECT),
-        "zzAluHostNetClose" => any(&[CONNECT, SERVE]),
+        RESOLVED_RESULTS | "zzAluHostResolve" => items.contains(RESOLVED_CONNECT),
+        CONNECTION_RESULTS => items.contains(CONNECT),
+        "zzAluHostConnectError" | "zzAluHostSocketCloseError" | "zzAluHostNetConnect" => {
+            any(&[CONNECT, RESOLVED_CONNECT])
+        }
+        "zzAluHostNetClose" => any(&[CONNECT, RESOLVED_CONNECT, SERVE]),
         "zzAluHostLineConfigure" => items.contains(LINE),
         "zzAluHostThreads" => items.contains(PARALLEL),
         _ => false,
@@ -229,12 +235,18 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
             if let Op::Call(Target::Operation { service, .. }, ..) = &inst.op {
                 let svc = &program.interfaces[*service];
-                if matches!(name(&svc.name), "NetAccept" | "NetConnect" | "NetClose")
-                    && visibility.toolchain(&svc.operations[0].span)
+                if matches!(
+                    name(&svc.name),
+                    "NetAccept" | "NetConnect" | "NetClose" | "Resolve"
+                ) && visibility.toolchain(&svc.operations[0].span)
                 {
                     return Err(crate::diagnostic::Error::new(
                         body.sites[inst.site].clone(),
-                        "socket acquisition and close require serve or withConnection",
+                        if name(&svc.name) == "Resolve" {
+                            "name resolution requires withResolvedConnection"
+                        } else {
+                            "socket acquisition and close require serve or withConnection or withResolvedConnection"
+                        },
                     ));
                 }
                 if matches!(name(&svc.name), "ProbeRead" | "ProbeWrite")
@@ -318,6 +330,12 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 if serving && visibility.toolchain(&callee.span) && callee.name == SERVE {
                     return Err(fail(
                         "a connection callback cannot start another listener loop",
+                    ));
+                }
+                if serving && visibility.toolchain(&callee.span) && callee.name == RESOLVED_CONNECT
+                {
+                    return Err(fail(
+                        "a connection callback cannot block its worker on name resolution",
                     ));
                 }
                 if trusted(callee, visibility) {
@@ -456,7 +474,11 @@ pub fn emit(
         // The shared stdio loops precede the target provider.
         c.insert_str(0, "#define ALU_NETWORK\n");
     }
-    for (service, flag) in [("NetAccept", "LISTEN"), ("NetConnect", "CONNECT")] {
+    for (service, flag) in [
+        ("NetAccept", "LISTEN"),
+        ("NetConnect", "CONNECT"),
+        ("Resolve", "RESOLVE"),
+    ] {
         if names.contains(service) {
             c.push_str(&format!("\n#define ALU_{flag}\n"));
         }
@@ -690,7 +712,16 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                     continue;
                 }
                 match sig.name.as_str() {
-                    SERVE | CONNECTION_RESULTS => {
+                    SERVE | CONNECTION_RESULTS | RESOLVED_RESULTS => {
+                        if sig.name == RESOLVED_RESULTS {
+                            result.push(Request {
+                                service: "Resolve",
+                                method: Some("lookup"),
+                                site,
+                                host: true,
+                                slot: None,
+                            });
+                        }
                         result.push(Request {
                             service: "NetClose",
                             method: Some("close"),

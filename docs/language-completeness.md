@@ -53,7 +53,8 @@ subset leaves the rest of a proposal open.
 | 0110, 0111, 0112, 0146 | [Evidence graphs](adr/0146-evidence-graphs.md) trace the request bound through the installed handlers. The version graph separates specification dependencies from proof lemmas. | Locked Lean and Veil jobs on macOS. The fragment model lacks a proof linking it to every server run. |
 | 0063, 0083, 0089, 0147 | The [WebSocket relay](../examples/websocket-relay/README.md) borrows a downstream stream in a handler. One worker serves a ninth client during eight pending upstream reads. | [Outbound calls](adr/0147-outbound-task-streams.md) require Suspend. Each launch grants one destination. |
 | 0106, 0111, 0148 | [TCP replay](adr/0148-tcp-transition-coverage.md) covers all 14 transitions in six paths. The interpreter and native server agree on 240 runs. An always-text handler fails 54 binary cases. | Transition coverage leaves other paths and concurrent schedules open. |
-| 0071, 0083, 0149 | [Numeric TCP grants](adr/0149-numeric-tcp-grants.md) cover IPv4 and IPv6. The relay uses independent families for the two sockets. | One endpoint per role. No DNS, zone identifiers or IPv4-mapped IPv6 addresses. |
+| 0071, 0083, 0149 | [Numeric TCP grants](adr/0149-numeric-tcp-grants.md) cover IPv4 and IPv6. The relay uses independent families for the two sockets. | Numeric calls select one endpoint and skip resolution. No zone identifiers or IPv4-mapped IPv6 addresses. |
+| 0071, 0083, 0150 | The [named client](../examples/websocket/src/bin/named.alu) requires [separate lookup and connect grants](adr/0150-resolved-tcp.md). It can try eight distinct endpoints before the first WebSocket write. | One host per launch. System lookup can block and cannot run in a serve callback. |
 
 ### What changed after writing the WebSocket pair
 

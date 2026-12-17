@@ -48,6 +48,10 @@ A native resolver can use local files and remote services. Declare
 Resolve for the service and propagate any separate direct reads or sends
 made by an Alunan implementation.
 
+The [native named connection](../adr/0150-resolved-tcp.md) keeps the
+approved sequence inside the provider. It exposes the connected stream
+to the visitor. Applications cannot enumerate the answers.
+
 Create an unbound socket under SocketCreate. Bind explicitly under
 NetBind or check implicit local selection within the connection policy.
 For a server, NetListen yields a listener and NetAccept yields an

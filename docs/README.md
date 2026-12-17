@@ -193,6 +193,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0147. Outbound sockets in connection tasks](adr/0147-outbound-task-streams.md) | Accepted for the native TCP provider | Borrow the downstream socket in a handler while the upstream exchange suspends. |
 | [0148. TCP transition coverage](adr/0148-tcp-transition-coverage.md) | Accepted for finite TCP safety checks on macOS | Check text and binary replies across all reachable model transitions. |
 | [0149. Numeric TCP grants](adr/0149-numeric-tcp-grants.md) | Accepted for macOS and Linux | Bind each listener and outbound destination to one address family. |
+| [0150. Name lookup and TCP access](adr/0150-resolved-tcp.md) | Accepted for macOS and Linux | Check each resolved endpoint against a numeric grant and stop retries before the visitor runs. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

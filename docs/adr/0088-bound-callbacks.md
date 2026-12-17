@@ -8,7 +8,7 @@ How does the WebSocket client send its selected message when the
 network library supplies only a socket?
 
 ```sh
-rg -n 'bind\(|fn connected|withConnection' examples/websocket/src/bin/client.alu
+rg -n 'bind\(|fn connected|withConnection' examples/websocket/src/bin/{client.alu,command/mod.alu}
 rg -n 'visit|TcpStream' src/adr_0071_host_environments/connect.alu
 ```
 
@@ -46,8 +46,9 @@ to another worker or sharing it across live connection tasks.
 ## Local byte views
 
 Can the client reuse its input buffer while the socket waits for a
-reply? Search for `readToEnd`, `let data` and `bind(connected` in
-the [client](../../examples/websocket/src/bin/client.alu). Follow
+reply? Search the [command](../../examples/websocket/src/bin/command/mod.alu)
+for `readToEnd` and `let data`, then the [client](../../examples/websocket/src/bin/client.alu)
+for `bind(connected`. Follow
 `connected` to see which call sends the message. The loan lasts
 through `withConnection`, including any suspension. The client used
 to pass the view through a helper whose only job was to turn a local

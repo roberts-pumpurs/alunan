@@ -116,8 +116,20 @@ ALUNAN_CONNECT='[::1]:8080' "$bin/client" '[::1]:8080' /echo 'hello'
 ```
 
 A [listener grant](../../docs/adr/0149-numeric-tcp-grants.md) accepts
-one address family. The client needs a numeric destination even when
-the HTTP Host field contains a name.
+one address family. The numeric client never looks up a host name.
+The [named client](src/bin/named.alu) adds a separate
+[lookup grant](../../docs/adr/0150-resolved-tcp.md). For either
+loopback server, run
+
+```sh
+ALUNAN_RESOLVE=localhost:8080 ALUNAN_CONNECT='[::1]:8080,127.0.0.1:8080' \
+    "$bin/named" virtual.example /echo 'hello'
+```
+
+The resolver sees `localhost`. The HTTP peer sees `virtual.example`.
+The client tries matching endpoints in resolver order until one
+connects. Both binaries use the [same command module](src/bin/command/mod.alu)
+to read input, send the message and report errors.
 
 The client sends one text message, prints the first response without
 adding a newline and closes. Add `--binary` after the message to send
@@ -167,7 +179,7 @@ the baseline. From this package run
 "$alu" build --locked --target x86_64-unknown-linux-gnu
 ```
 
-On the matching Linux system, pass the directory containing both
+On the matching Linux system, pass the directory containing all three
 executables to the test, for example
 `uv run verify.py target/aarch64-unknown-linux-gnu/websocket`.
 
@@ -175,7 +187,7 @@ executables to the test, for example
 
 Run `sh examples/websocket/verify-all.sh` from the repository root on
 an arm64 Mac. The [script](verify-all.sh) builds the compiler and
-both commands, then runs the full suite on IPv4 and IPv6 loopback
+all three commands, then runs the full suite on IPv4 and IPv6 loopback
 in each of the six configurations below.
 
 | Environment | Runs |
@@ -249,7 +261,7 @@ To test the generated C with AddressSanitizer and UndefinedBehaviorSanitizer run
 
 ```sh
 mkdir -p target/sanitized
-for name in server client; do
+for name in server client named; do
     "$alu" dump-c --locked --bin "$name" > "target/sanitized/$name.c"
     xcrun clang -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
         "target/sanitized/$name.c" -o "target/sanitized/$name"

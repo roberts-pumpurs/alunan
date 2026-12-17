@@ -108,6 +108,8 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "TcpStream",
             "serve",
             "withConnection",
+            "withResolvedConnection",
+            "Resolve",
             "ConnectError",
             "SocketCloseError",
             "NetAccept",
@@ -194,7 +196,12 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
             .any(|(n, items)| *n == m && items.contains(&name))
     {
         let space = match name {
-            "parallel" | "serve" | "withConnection" | "withLine" | "appendGrowing" => Space::Value,
+            "parallel"
+            | "serve"
+            | "withConnection"
+            | "withResolvedConnection"
+            | "withLine"
+            | "appendGrowing" => Space::Value,
             _ => Space::Type,
         };
         return Ok((
@@ -203,6 +210,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::board::chipA", "withLine") => crate::host::LINE.into(),
                 ("std::net", "serve") => crate::host::SERVE.into(),
                 ("std::net", "withConnection") => crate::host::CONNECT.into(),
+                ("std::net", "withResolvedConnection") => crate::host::RESOLVED_CONNECT.into(),
                 ("std::thread", "parallel") => crate::host::PARALLEL.into(),
                 ("std::io", "Stdout" | "Stderr")
                 | (

@@ -7,8 +7,11 @@ enum zzAluHostClockError {
 effect zzAluHostNetAccept {
     fn next() -> Result<usize, ReadError>;
 }
-enum zzAluHostConnectError { Refused, TimedOut, Cancelled, Io(usize) }
+enum zzAluHostConnectError { Refused, TimedOut, Cancelled, Io(usize), NameNotFound, ResolutionFailed, AddressDenied }
 enum zzAluHostSocketCloseError { Interrupted, Io(usize) }
+effect zzAluHostResolve {
+    fn lookup() -> Bool;
+}
 effect zzAluHostNetConnect {
     fn open() -> Bool;
 }

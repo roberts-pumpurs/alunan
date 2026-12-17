@@ -61,6 +61,7 @@ typedef union {
   struct sockaddr_in6 v6;
 } TcpEndpoint;
 static TcpEndpoint remote;
+static const TcpEndpoint *const numeric_peer = &remote;
 
 static socklen_t endpoint_size(const TcpEndpoint *ep) {
   return ep->addr.sa_family == AF_INET6 ? sizeof ep->v6 : sizeof ep->v4;
@@ -121,6 +122,17 @@ static int can_retry(int64_t until) {
   errno = ETIMEDOUT;
   return 0;
 }
+static uint16_t parse_port(const char *text) {
+  unsigned port = 0;
+  for (const char *p = text; *p; p++) {
+    if (*p < '0' || *p > '9')
+      return 0;
+    port = port * 10 + (*p - '0');
+    if (port > 65535)
+      return 0;
+  }
+  return htons(port);
+}
 static int endpoint(const char *text, TcpEndpoint *address, _Bool listening) {
   if (!text)
     return 0;
@@ -150,27 +162,89 @@ static int endpoint(const char *text, TcpEndpoint *address, _Bool listening) {
       octet = dot ? dot + 1 : NULL;
     }
   }
-  unsigned port = 0;
-  for (const char *p = colon + 1; *p; p++) {
-    if (*p < '0' || *p > '9')
-      return 0;
-    port = port * 10 + (*p - '0');
-    if (port > 65535)
-      return 0;
-  }
+  uint16_t port = parse_port(colon + 1);
   if (!port)
     return 0;
   if (v6) {
     address->v6 = (struct sockaddr_in6){.sin6_family = AF_INET6,
-                                        .sin6_port = htons(port)};
+                                        .sin6_port = port};
     struct in6_addr *ip = &address->v6.sin6_addr;
     return inet_pton(AF_INET6, host, ip) == 1 && !IN6_IS_ADDR_V4MAPPED(ip) &&
            (listening || !IN6_IS_ADDR_UNSPECIFIED(ip));
   }
-  address->v4 = (struct sockaddr_in){.sin_family = AF_INET, .sin_port = htons(port)};
+  address->v4 = (struct sockaddr_in){.sin_family = AF_INET, .sin_port = port};
   return inet_pton(AF_INET, host, &address->v4.sin_addr) == 1 &&
          (listening || address->v4.sin_addr.s_addr != INADDR_ANY);
 }
+#ifdef ALU_RESOLVE
+#include <netdb.h>
+enum { MAX_DESTINATIONS = 8 };
+static TcpEndpoint destinations[MAX_DESTINATIONS];
+static size_t destination_count;
+static char hostname[254];
+static uint16_t service_port;
+
+static int resolver_grants(const char *name, const char *allowed) {
+  if (!name || !allowed)
+    return 0;
+  // ASCII labels. A final label starting with a letter excludes numeric
+  // literals, including the short, octal and hex forms some hosts accept.
+  size_t i = 0, label = 0;
+  for (; name[i] && name[i] != ':'; i++) {
+    if (i >= sizeof hostname - 1)
+      return 0;
+    char c = name[i];
+    if (c == '.') {
+      if (i == label || name[i - 1] == '-')
+        return 0;
+      label = i + 1;
+    } else if (i - label >= 63 ||
+               !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                 (c >= '0' && c <= '9') || (i != label && c == '-')))
+      return 0;
+    hostname[i] = c;
+  }
+  if (i == label || name[i - 1] == '-' ||
+      (name[label] >= '0' && name[label] <= '9') || name[i] != ':')
+    return 0;
+  service_port = parse_port(name + i + 1);
+  if (!service_port)
+    return 0;
+  for (;;) {
+    if (destination_count == MAX_DESTINATIONS)
+      return 0;
+    const char *end = strchr(allowed, ',');
+    char item[INET6_ADDRSTRLEN + 8] = {0};
+    if (end) {
+      if ((size_t)(end - allowed) >= sizeof item)
+        return 0;
+      memcpy(item, allowed, end - allowed);
+    }
+    if (!endpoint(end ? item : allowed, &destinations[destination_count++], 0))
+      return 0;
+    if (!end)
+      break;
+    allowed = end + 1;
+  }
+  remote = destinations[0];
+  return 1;
+}
+
+static int matches_grant(const struct addrinfo *answer, const TcpEndpoint *grant) {
+  if (!answer->ai_addr || answer->ai_family != grant->addr.sa_family ||
+      answer->ai_addrlen != endpoint_size(grant) ||
+      answer->ai_addr->sa_family != answer->ai_family)
+    return 0;
+  if (answer->ai_family == AF_INET) {
+    const struct sockaddr_in *v4 = (const struct sockaddr_in *)answer->ai_addr;
+    return service_port == grant->v4.sin_port &&
+           v4->sin_addr.s_addr == grant->v4.sin_addr.s_addr;
+  }
+  const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)answer->ai_addr;
+  return !v6->sin6_scope_id && service_port == grant->v6.sin6_port &&
+         !memcmp(&v6->sin6_addr, &grant->v6.sin6_addr, sizeof v6->sin6_addr);
+}
+#endif
 static int nonblocking(int fd) {
   int flags = fcntl(fd, F_GETFL);
   return flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 &&
@@ -275,10 +349,10 @@ static Result socket_close_error(int error) {
   return error == EINTR ? SocketCloseError_Interrupted : SocketCloseError_Io(error);
 }
 
-static int connect_remote(int fd) {
+static int connect_remote(int fd, const TcpEndpoint *peer) {
   if (!nonblocking(fd))
     return errno;
-  if (!connect(fd, &remote.addr, endpoint_size(&remote)))
+  if (!connect(fd, &peer->addr, endpoint_size(peer)))
     return 0;
   if (errno != EINPROGRESS)
     return errno;
@@ -292,17 +366,37 @@ static int connect_remote(int fd) {
   return error;
 }
 
-static ResultPair with_connection(void *ctx,
-                                  Result (*visit)(void *, const TcpStream *)) {
+typedef Result (*ExchangeVisitor)(void *, const TcpStream *);
+
+static ResultPair with_connection(void *ctx, ExchangeVisitor visit,
+                                const TcpEndpoint *const *peers, size_t count) {
   ResultPair outcome = {0};
   fair_turn();
-  if (atomic_load(&stopping)) {
-    outcome.p0 = ConnectError_Cancelled;
-    return outcome;
+  int error = 0;
+  int fd = -1;
+  for (size_t i = 0; i < count; i++) {
+    if (atomic_load(&stopping)) {
+      outcome.p0 = ConnectError_Cancelled;
+      return outcome;
+    }
+    fd = socket(peers[i]->addr.sa_family, SOCK_STREAM, IPPROTO_TCP);
+    if (fd < 0) {
+      error = errno;
+      continue;
+    }
+    error = connect_remote(fd, peers[i]);
+    if (atomic_load(&stopping))
+      error = ECANCELED;
+    if (!error)
+      break;
+    if (close(fd)) {
+      outcome.p0 = connect_error(error);
+      outcome.p1 = socket_close_error(errno);
+      return outcome;
+    }
   }
-  int fd = socket(remote.addr.sa_family, SOCK_STREAM, IPPROTO_TCP);
-  if (fd < 0) {
-    outcome.p0 = connect_error(errno);
+  if (error) {
+    outcome.p0 = connect_error(error);
     return outcome;
   }
 #if ALU_NESTED_STREAMS
@@ -317,9 +411,8 @@ static ResultPair with_connection(void *ctx,
   size_t index = 1;
 #endif
   Stream *slot = stream_at(index);
-  int error = connect_remote(fd);
-  if (error || !adopt(fd, slot, index)) {
-    outcome.p0 = connect_error(error ? error : errno);
+  if (!adopt(fd, slot, index)) {
+    outcome.p0 = connect_error(errno);
     if (close(fd))
       outcome.p1 = socket_close_error(errno);
     return outcome;
@@ -335,6 +428,46 @@ static ResultPair with_connection(void *ctx,
     outcome.p1 = socket_close_error(errno);
   return outcome;
 }
+
+#ifdef ALU_RESOLVE
+static ResultPair with_resolved_connection(void *ctx, ExchangeVisitor visit) {
+  if (atomic_load(&stopping))
+    return (ResultPair){.p0 = ConnectError_Cancelled};
+  struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM,
+                           .ai_protocol = IPPROTO_TCP};
+  struct addrinfo *answers = NULL;
+  int status = getaddrinfo(hostname, NULL, &hints, &answers);
+  if (status) {
+    if (atomic_load(&stopping))
+      return (ResultPair){.p0 = ConnectError_Cancelled};
+    return (ResultPair){.p0 = status == EAI_NONAME ? ConnectError_NameNotFound
+                                                  : ConnectError_ResolutionFailed};
+  }
+  // Keep only granted endpoints in resolver order. Never hand a resolver
+  // pointer to connect or retain the host list across a suspension.
+  const TcpEndpoint *peers[MAX_DESTINATIONS];
+  size_t count = 0;
+  for (const struct addrinfo *a = answers; a && count < destination_count; a = a->ai_next) {
+    size_t i = 0;
+    while (i < destination_count && !matches_grant(a, &destinations[i]))
+      i++;
+    if (i == destination_count)
+      continue;
+    size_t j = 0;
+    while (j < count && peers[j] != &destinations[i])
+      j++;
+    if (j == count)
+      peers[count++] = &destinations[i];
+  }
+  if (answers)
+    freeaddrinfo(answers);
+  if (atomic_load(&stopping))
+    return (ResultPair){.p0 = ConnectError_Cancelled};
+  if (!count)
+    return (ResultPair){.p0 = ConnectError_AddressDenied};
+  return with_connection(ctx, visit, peers, count);
+}
+#endif
 #endif
 #ifdef ALU_LISTEN
 // No task migrates. Its callback context and the dispatcher remain live
