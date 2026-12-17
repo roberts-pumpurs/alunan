@@ -29,7 +29,7 @@ static int prepare_host(void) {
   if (!transfer_grant())
     return 0;
 #endif
-#ifdef ALU_PARALLEL
+#if defined(ALU_PARALLEL) || defined(ALU_SPLIT_WORKERS)
   const char *workers = getenv("ALUNAN_THREADS");
   if (!workers || strcmp(workers, "all"))
     return 0;
@@ -65,7 +65,8 @@ static int prepare_host(void) {
   if (!child_grant())
     return 0;
 #endif
-#if defined(ALU_NETWORK) || defined(ALU_CHILD) || defined(ALU_SINGLE_WORKER) || defined(ALU_SHARED)
+#if defined(ALU_NETWORK) || defined(ALU_CHILD) || defined(ALU_SINGLE_WORKER) || \
+    defined(ALU_SPLIT_WORKERS) || defined(ALU_SHARED)
   // A blocking stream transfer must return to the cancellation check.
   struct sigaction action = {.sa_handler = request_stop};
   if (sigemptyset(&action.sa_mask) || sigaction(SIGINT, &action, NULL) ||

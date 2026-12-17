@@ -278,6 +278,8 @@ static long admission_capacity(int fd) {
   size_t workers = 1;
 #ifdef ALU_PARALLEL
   workers = Threads_count(NULL);
+#elif defined(ALU_SPLIT_WORKERS)
+  workers = 2;
 #endif
   size_t per_task = 1 + ALU_TASK_STREAMS;
   size_t outer = workers * ALU_OUTBOUND_STREAMS;

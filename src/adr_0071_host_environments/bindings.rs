@@ -42,6 +42,7 @@ const NATIVE: &[Binding] = bindings! {
     SignalSend.cancel => cancel_child in "adr_0071_host_environments/child.c", "owned child on shutdown";
     Threads.consumeOnWorker => consume_worker in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=one or all";
     Threads.mutateOnWorker => mutate_worker in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=one or all";
+    Threads.splitOnWorkers => split_workers in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
     Threads.parallel => run_parallel in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
     Threads.count => Threads_count in "adr_0071_host_environments/native.c", "available CPUs";
     Threads.stopping => Threads_stopping in "adr_0071_host_environments/native.c", "shutdown flag";
@@ -178,7 +179,7 @@ impl Binding {
                 "src/adr_0071_host_environments/shared.alu"
             }
             ("Spawn" | "ChildWait" | "SignalSend", _) => "src/adr_0071_host_environments/child.alu",
-            ("Threads", "parallel" | "consumeOnWorker" | "mutateOnWorker") => {
+            ("Threads", "parallel" | "consumeOnWorker" | "mutateOnWorker" | "splitOnWorkers") => {
                 "src/adr_0071_host_environments/parallel.alu"
             }
             ("NetAccept", _) => "src/adr_0071_host_environments/serve.alu",

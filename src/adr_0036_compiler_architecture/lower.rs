@@ -2187,7 +2187,10 @@ impl Builder<'_> {
             (Kind::Method(receiver, name, args), Ty::ByteArray)
                 if name == "bytesMut"
                     && args.is_empty()
-                    && self.function.name == crate::host::MUTATE
+                    && matches!(
+                        self.function.name.as_str(),
+                        crate::host::MUTATE | crate::host::SPLIT
+                    )
                     && self.defs.aliases.visibility.toolchain(&self.function.span) =>
             {
                 let (buffer, _) = self.resource(receiver, buffers::Resource::Buffer)?;

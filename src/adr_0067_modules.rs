@@ -1077,9 +1077,15 @@ pub fn readable(message: &str) -> String {
         {
             word
         } else if let Some(word) = after.strip_prefix("Host") {
-            if ["Parallel", "WithLine", "WithConnection", "Serve"]
-                .iter()
-                .any(|name| word.starts_with(name))
+            if [
+                "Parallel",
+                "SplitOnWorkers",
+                "WithLine",
+                "WithConnection",
+                "Serve",
+            ]
+            .iter()
+            .any(|name| word.starts_with(name))
             {
                 out.push(word.as_bytes()[0].to_ascii_lowercase() as char);
                 &word[1..]
