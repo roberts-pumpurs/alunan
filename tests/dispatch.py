@@ -264,12 +264,34 @@ def masked(header, data):
 
 
 def trace(
-    binary, source, reuse=False, parallel=False, admission=None, storage=None, split=False
+    binary,
+    source,
+    reuse=False,
+    parallel=False,
+    admission=None,
+    storage=None,
+    split=False,
+    replacement=None,
 ):
-    if parallel and split:
-        # Only the worker that retires the invalid sender can accept its replacement.
+    if replacement is not None:
+        assert admission is not None and replacement in ("retired", "live")
+        parallel = split = True
+        # Both workers must reach accept through the normal poll and reservation.
+        # Let the selected worker start the third task before its rival proceeds.
+        accept = "int fd = accept(listener, NULL, NULL);"
         source = once(
-            source, "if (free_slot && !retry_at", "if (!count && free_slot && !retry_at"
+            source,
+            accept,
+            f"""
+      if (atomic_load(&serial) == 2) {{
+        static _Atomic unsigned contenders;
+        atomic_fetch_add(&contenders, 1);
+        while (atomic_load(&contenders) < 2) {{}}
+        if ((count != 0) != {int(replacement == "live")})
+          while (atomic_load(&serial) == 2) {{}}
+      }}
+      """
+            + accept,
         )
     if admission is not None:
         source = observe_admission(source, fail_first=reuse)
@@ -397,9 +419,18 @@ def trace(
                 dispatch(0, "StartText", 1, b"a\xf0")
                 dispatch(1, "StartText", 1, b"bc\xe2" if parallel else b"b\xe2")
                 dispatch(0, "Continue", 0, b"\x80", reject=True)
-                if parallel:
+                if replacement is not None:
+                    before = len(admission)
                     admit()
-                    assert bindings[2][1:3] == bindings[0][1:3]
+                    reserved = [
+                        row[1] for row in admission[before:] if row[0] == "reserve"
+                    ]
+                    assert sorted(reserved) == sorted(b[1] for b in bindings[:2])
+                    if replacement == "retired":
+                        assert bindings[2][1:3] == bindings[0][1:3]
+                    else:
+                        assert bindings[2][1] == bindings[1][1]
+                        assert bindings[2][2] != bindings[1][2]
                     dispatch(2, "StartText", 1, b"new\xf0")
                     dispatch(1, "Ping", 137, b"?")
                     dispatch(2, "Continue", 0, b"\x9f\x8c")

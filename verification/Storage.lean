@@ -65,4 +65,43 @@ theorem firstText {p q r : State} {b : Binding} {s : Sample} {recipient}
   simp at entry
   exact ⟨entry.1.1, entry.1.2, entry.2, by simp [Sample.update, text]⟩
 
+def Isolated (before : List Action) (old peer fresh : Binding)
+    (invalid : Option (Sample × Nat)) (s : Sample) (dest : Option Nat) : Prop :=
+  ∃ p q, replay initial before = some p ∧
+    replay p [.retire old invalid, .admit fresh, .frame s dest] = some q ∧
+    q.retired old.admission ∧ peer ∈ q.live ∧ q.pool peer.admission = p.pool peer.admission ∧
+    s.entry.active = 0 ∧ s.entry.used = 0 ∧ s.entry.validated = 0 ∧
+    (q.pool s.actor).data = s.chunk
+
+theorem Verified.replacement {h log xs before after old peer fresh invalid s dest}
+    (ok : Verified h log xs)
+    (shape : xs = before ++ .retire old invalid :: .admit fresh :: .frame s dest :: after)
+    (live : (replay initial before).any (fun p => peer ∈ p.live))
+    (other : peer.admission ≠ old.admission)
+    (bound : s.storage = fresh) (text : s.frame = .StartText) :
+    Isolated before old peer fresh invalid s dest := by
+  obtain ⟨_, run, _⟩ := ok.ended
+  rw [shape] at run
+  obtain ⟨p, first, inv, rest⟩ := prefixes run
+  simp [first] at live
+  simp only [replay, List.foldlM_cons] at rest
+  obtain ⟨r, close, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨t, admit, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨q, read, _⟩ := Option.bind_eq_some_iff.mp rest
+  have retired := (retirement inv close).1
+  have later : replay r [.admit fresh, .frame s dest] = some q := by
+    simp [replay, admit, read]
+  have through : replay p [.retire old invalid, .admit fresh, .frame s dest] = some q := by
+    simp [replay, close, admit, read]
+  have distinct : s.actor ≠ peer.admission := by
+    rw [(frameStep read).2.1, bound]
+    have seen := (inv.storage peer live).2
+    have unseen := (admission (inv.preserve close) admit).1
+    simp [step] at close
+    rw [← close.2] at unseen
+    exact fun eq => unseen (eq.symm ▸ seen)
+  have kept := untouched through live (by simp [Action.affects, Ne.symm other, distinct])
+  exact ⟨p, q, first, through, (staysRetired retired later).1, kept.1, kept.2,
+    firstText (inv.preserve close) admit read bound text⟩
+
 end Storage
