@@ -6,6 +6,7 @@ fn main() -> Int needs Spawn, ChildWait, SignalSend, Stall {
         Err(ChildError.Start(code)) => { if code == 2 { return 3; } 4 },
         Err(ChildError.Signalled(sig)) => { if sig == 9 { return 5; } 6 },
         Err(ChildError.Cancelled) => 7,
-        Err(_) => 8,
+        Err(ChildError.Wait(_)) => 8,
+        Err(ChildError.Signal(_)) => 10,
     }
 }
