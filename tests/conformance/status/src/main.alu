@@ -1,0 +1,25 @@
+use std::io::Stdout;
+use tasks::exitStatus;
+
+fn observe(label: Bytes, value: usize) -> Int needs Stdout {
+    discard Stdout.line(label);
+    exitStatus(value)
+}
+
+fn boundary(last: Int, next: Int) -> Bool {
+    last == 255 && next == 2
+}
+
+fn main() -> Int needs Stdout {
+    if !boundary(observe(b"last", 254 + 1), observe(b"next", 128 * 2)) { return 1; }
+    let Ok(max) = checkedAdd(18446744073709551614, 1) else { return 2; };
+    if max != 18446744073709551615 { return 3; }
+    match checkedAdd(max, 1) {
+        Ok(_) => { return 4; },
+        Err(_) => { discard Stdout.line(b"overflow"); },
+    };
+    let code = exitStatus(255);
+    if code == 255 && observe(b"and", 0) > -1 { discard Stdout.line(b"kept"); }
+    if code == 255 || observe(b"or", 256) == 2 { discard Stdout.line(b"done"); }
+    0
+}
