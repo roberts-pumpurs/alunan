@@ -691,6 +691,7 @@ impl Program {
         io: &mut Io<'_>,
     ) -> Result<Value<'a>, Aborted> {
         self.interpret::<false, false>(index, scope, stack, allocators, io, &mut Work::default())
+            .map(|(value, _)| value)
     }
 
     fn interpret<'scope, 'a: 'scope, const BOUNDED: bool, const REPLAY: bool>(
@@ -701,7 +702,7 @@ impl Program {
         allocators: &mut [&mut dyn Allocator],
         io: &mut Io<'_>,
         work: &mut Work<'_>,
-    ) -> Result<Value<'a>, Aborted> {
+    ) -> Result<(Value<'a>, BlockId), Aborted> {
         let mut body = &self.bodies[index];
         if BOUNDED || REPLAY {
             work.charge(body.locals.len())?;
@@ -1302,14 +1303,15 @@ impl Program {
                             providers: &call.providers,
                             body: &self.bodies[call.function],
                         };
-                        self.interpret::<BOUNDED, REPLAY>(
+                        let (value, _) = self.interpret::<BOUNDED, REPLAY>(
                             call.function,
                             child,
                             stack,
                             allocators,
                             io,
                             work,
-                        )?
+                        )?;
+                        value
                     }
                     Op::EnumError(src, member) => {
                         Value::plain(Err(Failure::Variant(*member, get(*src).scalar())))
@@ -1651,19 +1653,17 @@ impl Program {
             work.depth += 1;
         }
         stack.truncate(scope.base);
-        Ok(result)
+        Ok((result, block))
     }
 }
 
 impl Program {
-    fn bounded_answer<'a>(
+    fn without_host<'a, const BOUNDED: bool>(
         &'a self,
         function: usize,
         mut stack: Vec<Value<'a>>,
         work: &mut Work<'_>,
-    ) -> Option<usize> {
-        work.depth = 32;
-        work.exhausted = false;
+    ) -> Result<(Value<'a>, BlockId), Aborted> {
         let scope = Scope {
             parent: None,
             base: 0,
@@ -1676,10 +1676,32 @@ impl Program {
             output: &mut io::sink(),
             diagnostics: &mut io::sink(),
         };
-        let result =
-            self.interpret::<true, false>(function, scope, &mut stack, &mut [], &mut io, work);
-        match result {
-            Ok(Value::Scalar(n)) => Some(n),
+        self.interpret::<BOUNDED, false>(function, scope, &mut stack, &mut [], &mut io, work)
+    }
+
+    pub(crate) fn evaluate_assertion(&self, function: usize) -> crate::diagnostic::Result<()> {
+        use crate::diagnostic::Error;
+        let (value, exit) = self
+            .without_host::<false>(function, Vec::new(), &mut Work::default())
+            .map_err(|_| Error::new(self.signatures[function].span.clone(), "test aborted"))?;
+        if value.scalar() == 0 {
+            let body = &self.bodies[function];
+            let site = body.sites[body.blocks[exit].site].clone();
+            return Err(Error::new(site, "assertion failed"));
+        }
+        Ok(())
+    }
+
+    fn bounded_answer<'a>(
+        &'a self,
+        function: usize,
+        stack: Vec<Value<'a>>,
+        work: &mut Work<'_>,
+    ) -> Option<usize> {
+        work.depth = 32;
+        work.exhausted = false;
+        match self.without_host::<true>(function, stack, work) {
+            Ok((Value::Scalar(n), _)) => Some(n),
             _ => None,
         }
     }
