@@ -1,0 +1,18 @@
+@[local cbv_opaque] def finishes (s : State) : Prop :=
+  ∃ v, Steps program s (.returned v []) ∧ v.valid program.bits program.root.result
+
+theorem resume (n : Nat) {s : State} (h : finishes (explore program n s)) : finishes s := by
+  obtain ⟨v, path, valid⟩ := h
+  exact ⟨v, (explore_steps program n s).trans path, valid⟩
+
+theorem finish {v} (h : v.valid program.bits program.root.result) : finishes (.returned v []) :=
+  ⟨v, .refl _, h⟩
+
+theorem increasing {limit : Nat} {pred : Nat → Prop}
+    (next : ∀ i, i < limit → (i+1 < limit → pred (i+1)) → pred i)
+    (i : Nat) (lt : i < limit) : pred i := by
+  apply next i lt
+  intro h
+  exact increasing next (i+1) h
+termination_by limit - i
+decreasing_by omega

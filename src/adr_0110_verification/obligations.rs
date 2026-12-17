@@ -1,7 +1,12 @@
 //! Produce a proof project from the same graph as dump-lean. No source
 //! identifiers or user-supplied tactic text enter the generated proof.
 use super::{Map, Project, Tools, runner};
-use crate::{adr_0058_tooling_defaults::Checked, adr_0102_lean, compiler::Program, data::Ty};
+use crate::{
+    adr_0058_tooling_defaults::Checked,
+    adr_0102_lean,
+    compiler::Program,
+    data::{Binary, Body, Exit, Op, Ty},
+};
 use std::fmt::Write;
 
 // An acyclic invocation can visit each instruction and exit at most once.
@@ -27,7 +32,76 @@ fn fuel(program: &Program, index: usize, seen: &mut Map<usize, Option<usize>>) -
     Some(total)
 }
 
-fn generate(program: &Program, index: usize) -> Result<String, String> {
+// Try a single loop with an increasing word. Its guard, progress and
+// return still have to reduce in Lean. Keep arbitrary values in every
+// other temporary so the induction cannot depend on the first iteration.
+fn counted(
+    body: &Body,
+    export: &adr_0102_lean::Export,
+    params: &[String],
+    bits: u32,
+) -> Option<String> {
+    let start = &body.blocks[body.entry];
+    let Exit::Jump(header) = start.exit else {
+        return None;
+    };
+    let head = &body.blocks[header];
+    let Exit::Branch { yes, no, .. } = head.exit else {
+        return None;
+    };
+    let step = &body.blocks[yes];
+    let exit = &body.blocks[no];
+    if step.exit != Exit::Jump(header) || !matches!(exit.exit, Exit::Return(_)) {
+        return None;
+    }
+    let counter = step.instructions.iter().find_map(|inst| match inst.op {
+        Op::Binary(Binary::Add, x, _) if inst.dest == x && body.locals[x].0 == Ty::Usize => Some(x),
+        _ => None,
+    })?;
+    // A second value updated across the back edge needs its own invariant.
+    let initialized = |x| {
+        export.root_slots.get(x).is_some_and(|&n| n < params.len())
+            || start.instructions.iter().any(|inst| inst.dest == x)
+    };
+    if step
+        .instructions
+        .iter()
+        .chain(&head.instructions)
+        .any(|inst| inst.dest != counter && initialized(inst.dest))
+    {
+        return None;
+    }
+    let index = *export.root_slots.get(counter)?;
+    let mut other = Vec::new();
+    let mut slots = Vec::new();
+    for slot in 0..export.root_slots.iter().count() {
+        slots.push(if slot == index {
+            "some (.scalar .usize i)".to_owned()
+        } else if let Some(value) = params.get(slot) {
+            format!("some ({value})")
+        } else {
+            other.push(format!("s{slot}"));
+            format!("s{slot}")
+        });
+    }
+    Some(format!(
+        include_str!("counted.lean"),
+        bits = bits,
+        slots = slots.join(", "),
+        other = other.join(" "),
+        args = params.join(", "),
+        start = start.instructions.len() + 1,
+        head = head.instructions.len() + 1,
+        body = step.instructions.len() + 1,
+        exit = exit.instructions.len() + 1
+    ))
+}
+
+fn generate(
+    program: &Program,
+    index: usize,
+    export: &adr_0102_lean::Export,
+) -> Result<String, String> {
     let sig = &program.signatures[index];
     if !sig.needs.is_empty() {
         return Err("automatic totality requires a closed function without effects".into());
@@ -73,6 +147,17 @@ fn generate(program: &Program, index: usize) -> Result<String, String> {
         write!(bounds, ", h{i}").unwrap();
         args.push(format!(".scalar .{tag} x{i}"));
     }
+    let steps = fuel(program, index, &mut Map::new());
+    let induction = if steps.is_none() {
+        counted(&program.bodies[index], export, &args, bits)
+    } else {
+        None
+    };
+    let lemmas = if induction.is_some() {
+        include_str!("induction.lean")
+    } else {
+        ""
+    };
     let args = args.join(", ");
     let mut source = format!(
         r#"import Subject
@@ -84,6 +169,7 @@ def returns (p : Program) : Prop :=
     | some (.returned v []) => v.valid p.bits p.root.result
     | _ => false) = true
 
+{lemmas}
 attribute [local cbv_opaque] Nat.ble Nat.beq Nat.sub Nat.add Nat.mul List.length
 attribute [local cbv_eval] List.length_cons List.length_nil
 set_option linter.unusedSimpArgs false in
@@ -104,7 +190,11 @@ theorem total : returns program := by
   simp [Program.run, checked, entry, guard]"#
     )
     .unwrap();
-    let Some(steps) = fuel(program, index, &mut Map::new()) else {
+    if let Some(loop_proof) = induction {
+        source.push_str(&loop_proof);
+        return Ok(source);
+    }
+    let Some(steps) = steps else {
         source.push_str("  -- Supply an invariant and a decreasing measure for the repeated path.\nend Obligations\n");
         return Ok(source);
     };
@@ -119,7 +209,7 @@ theorem total : returns program := by
 pub fn prove(unit: &Checked, item: &str) -> Result<(), String> {
     let index = adr_0102_lean::locate(&unit.program, &unit.sources, item)?;
     let export = adr_0102_lean::extract(&unit.program, &unit.sources, item, &[])?;
-    let source = generate(&unit.program, index)?;
+    let source = generate(&unit.program, index, &export)?;
     crate::adr_0058_tooling_defaults::output(&source)?;
     let project = Project {
         files: Map::from([("Obligations.lean".into(), source)]),

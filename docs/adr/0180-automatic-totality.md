@@ -38,7 +38,8 @@ with no events. The graph supplies a candidate fuel bound by counting
 each instruction, exit and called body at each call site. Lean reduces
 the actual graph and checks branch conditions and arithmetic. Counting
 steps incorrectly can leave an open goal. It cannot establish a false
-result. A cycle leaves the fuel witness to the author.
+result. For [counting loops](0184-counted-loops.md), try induction.
+Other cycles leave the fuel witness to the author.
 
 Accept unsigned, Boolean, unit and byte slice parameters. Check every
 byte and the target length bound. Splitting a list into empty and
@@ -55,4 +56,4 @@ Run `python3 -Bu tests/obligations.py`. Check two successive calls
 at wasm32 width and an indexed read after a length test. Reverse
 the branch in the exported distance graph. The graph remains well
 formed but the same proof must leave the subtraction goal open with
-both inputs visible. The counting loop must still need a fuel witness.
+both inputs visible. The counting loop must fail if the increment becomes zero.

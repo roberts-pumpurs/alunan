@@ -8,7 +8,8 @@ named proofs for transitive axiom dependencies. The
 [matcher proof](../0137-matcher-totality.md) covers both loops.
 The transition lemmas still require manual proofs.
 [Automatic totality](../0180-automatic-totality.md) covers closed
-acyclic functions with scalar and byte inputs.
+acyclic functions with scalar and byte inputs and [counting
+loops](../0184-counted-loops.md) with one changing word.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

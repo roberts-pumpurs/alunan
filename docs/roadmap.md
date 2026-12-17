@@ -19,9 +19,10 @@ the remaining P2 extensions.
    `sh tests/rust-std.sh` and `cargo test --locked --test packages rust::`.
    Reject a shared unit under any narrower edge and a missing root grant.
 2. **Partial.** [Automatic totality](adr/0180-automatic-totality.md)
-   handles acyclic graphs. Run `python3 -Bu tests/obligations.py` for
-   changed guards, byte reads, helper calls and open loop goals.
-   Next, prove preservation and exit from a supplied loop invariant.
+   handles acyclic graphs and [counting loops](adr/0184-counted-loops.md).
+   Run `python3 -Bu tests/obligations.py` for changed guards, byte reads,
+   helper calls and a missing increment. Next, preserve the Boolean
+   carried around the `parity` loop alongside the counter.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins

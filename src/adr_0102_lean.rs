@@ -367,6 +367,7 @@ impl Graph<'_, '_> {
 pub struct Export {
     pub data: String,
     pub map: String,
+    pub root_slots: la_arena::ArenaMap<LocalId, usize>,
 }
 
 pub fn locate(
@@ -404,6 +405,7 @@ pub fn extract(
     let file_id = |span: &Span| files.partition_point(|(_, _, base)| *base <= span.start) - 1;
     let mut selection = Selection::new(index, sig, assumptions);
     let mut definitions = Vec::new();
+    let mut root_slots = Default::default();
     let mut sites = Vec::new();
     while let Some(instance) = selection.queue.get(definitions.len()).cloned() {
         let sig = &program.signatures[instance.function];
@@ -420,6 +422,9 @@ pub fn extract(
         };
         let function = definitions.len();
         definitions.push(graph.encode(sig).map_err(|e| e.render_files(sources))?);
+        if function == 0 {
+            root_slots = graph.slots;
+        }
         sites.extend(
             graph
                 .sites
@@ -454,12 +459,16 @@ pub fn extract(
         .unwrap();
         writeln!(map, " {} {}", range.start, range.end).unwrap();
     }
-    Ok(Export { data, map })
+    Ok(Export {
+        data,
+        map,
+        root_slots,
+    })
 }
 
 impl Export {
     pub fn render(&self) -> String {
-        let Self { data, map } = self;
+        let Self { data, map, .. } = self;
         let semantic = blake3::hash(format!("Alunan.V3\n{data}").as_bytes());
         let source = blake3::hash(map.as_bytes());
         format!(

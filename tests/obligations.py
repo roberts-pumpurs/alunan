@@ -1,4 +1,4 @@
-"""Prove ordinary functions, then make the checked graph underflow on one branch."""
+"""Prove ordinary functions, then break subtraction safety and loop progress."""
 import os
 from pathlib import Path
 import shutil
@@ -46,10 +46,23 @@ with tempfile.TemporaryDirectory() as directory:
     assert "unsolved goals" in failure and "x0" in failure and "x1" in failure, failure
     print("Lean rejected subtraction on the wrong branch and showed the input hypotheses")
 
+    loop = prove("count").stdout
+    graph = subprocess.check_output(
+        [ALUNAN, "dump-lean", "--item", "count", SOURCE], text=True,
+    )
+    assert graph.count(".constant 1") == 1
+    (work / "Subject.lean").write_text(graph.replace(".constant 1", ".constant 0"))
+    (work / "Obligations.lean").write_text(loop)
+    lean("-o", "Subject.olean", "Subject.lean")
+    failure = lean("Obligations.lean", status=1)
+    assert "i + 1" in failure and "i.add 0" in failure, failure
+    print("Lean rejected the back edge that leaves the counter unchanged")
+
+prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
-loop = prove("count", status=2)
-for expected in ["open obligation for count", "obligations.alu", "-- exit", "unsolved goals", "∃ fuel"]:
+loop = prove("parity", status=2)
+for expected in ["open obligation for parity", "obligations.alu", "-- exit", "unsolved goals", "∃ fuel"]:
     assert expected in loop.stderr, loop.stderr
 assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
-print("Proved two calls at wasm32 width and a guarded byte read. The loop needs an invariant.")
+print("Proved both counters, two calls and a guarded byte read. Parity needs an invariant.")

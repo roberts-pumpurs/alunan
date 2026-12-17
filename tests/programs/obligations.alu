@@ -20,3 +20,19 @@ fn count(data: Bytes) -> usize {
     while i < data.len() { i += 1; }
     i
 }
+
+fn reach(start: usize, limit: usize) -> usize {
+    let mut i = start;
+    while i < limit { i += 1; }
+    i
+}
+
+fn parity(limit: usize) -> Bool {
+    let mut i = 0;
+    let mut odd = false;
+    while i < limit {
+        odd = !odd;
+        i += 1;
+    }
+    odd
+}
