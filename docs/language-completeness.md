@@ -230,6 +230,7 @@ subset leaves the rest of a proposal open.
 | 0640 | [Recovery traces](adr/0640-store-recovery.md) preserve every acknowledged transaction and stop at the first incomplete or damaged frame. | Lean proves the property of accepted traces. Both engines exercise 82 concrete logs. Storage must preserve the acknowledged prefix. |
 | 0650 | [Store publication](adr/0650-store-publication.md) replaces one complete log while open readers keep the old file. | The exclusive writer must establish equivalent live contents. File and directory sync depend on filesystem guarantees. |
 | 0700 | [JSON diagnostics](adr/0700-check-diagnostics.md) report primary and related source ranges in saved UTF-8 bytes. | First failing root and stage. Read the exit status and stderr for proof or operational failures. |
+| 0710 | [SQLite issue storage](adr/0710-issue-storage.md) saves a versioned edit and its event in one transaction. | The granted Python child has OS access. A lost reply can follow a successful commit. |
 
 ### What changed after writing the WebSocket pair
 

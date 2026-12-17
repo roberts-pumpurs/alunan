@@ -175,7 +175,7 @@ needs one observable result across the service, database and live clients.
 
 - [ ] Decode create, read and edit requests. Reject an edit with a missing
       or stale version before it can overwrite a newer issue.
-- [ ] Save an edit and its notification in one SQLite transaction. Reopen
+- [x] [Save an edit and its notification](adr/0710-issue-storage.md) in one SQLite transaction. Reopen
       after interruption and verify that both changes survived or neither did.
 - [ ] Authenticate callers and enforce permissions on reads, writes and live
       subscriptions. A denied edit must leave both the issue and event log unchanged.

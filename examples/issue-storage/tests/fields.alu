@@ -1,0 +1,29 @@
+use issue_storage::{StoreError, parseNumber, parseOpen};
+
+fn invalidNumber(data: Bytes) -> Bool {
+    match parseNumber(data) { Err(StoreError.Invalid) => true, Err(_) => false, Ok(_) => false, }
+}
+
+fn testPositiveSqliteIntegers() -> Bool {
+    let Ok(one) = parseNumber(b"1") else { return false; };
+    let Ok(last) = parseNumber(b"9223372036854775807") else { return false; };
+    one == 1 && last == 9223372036854775807u64 &&
+        invalidNumber(b"0") && invalidNumber(b"9223372036854775808") &&
+        invalidNumber(b"9999999999999999999") && invalidNumber(b"18446744073709551617")
+}
+
+fn testRejectNoncanonicalNumbers() -> Bool {
+    invalidNumber(b"") && invalidNumber(b"01") && invalidNumber(b"+1") &&
+        invalidNumber(b"-1") && invalidNumber(b"1 ") && invalidNumber(b"1\x00")
+}
+
+fn invalidOpen(data: Bytes) -> Bool {
+    match parseOpen(data) { Err(StoreError.Invalid) => true, Err(_) => false, Ok(_) => false, }
+}
+
+fn testOpenIsOneAsciiDigit() -> Bool {
+    let Ok(closed) = parseOpen(b"0") else { return false; };
+    let Ok(open) = parseOpen(b"1") else { return false; };
+    !closed && open && invalidOpen(b"") && invalidOpen(b"01") &&
+        invalidOpen(b"2") && invalidOpen(b"true") && invalidOpen(b"1\r")
+}

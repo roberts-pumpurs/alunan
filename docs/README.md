@@ -377,6 +377,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0640. Check recovery against the running log reader](adr/0640-store-recovery.md) | Proved for accepted traces | Compare the decoded operations with the acknowledged prefix after a cut. |
 | [0650. Publish one checked store generation](adr/0650-store-publication.md) | Implemented for a managed file | Distinguish a failed rename from a visible replacement awaiting directory sync. |
 | [0700. Report compiler errors at original source ranges](adr/0700-check-diagnostics.md) | Implemented for check | Find the source bytes for a compiler error after a module rewrite. |
+| [0710. Commit each issue edit and its event together](adr/0710-issue-storage.md) | Implemented for native tools | One of two edits with the same prior version succeeds. A failed event insert rolls back the edit. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

@@ -1,0 +1,179 @@
+use core::bytes::{copyBytes, equal, fieldEnd, find, validUtf8};
+use core::fmt::formatInto;
+use std::process::{appendToolEntry, runTool, ChildWait, SignalSend, Spawn, ToolError};
+
+pub struct Issue {
+    pub id: u64,
+    pub version: u64,
+    pub open: Bool,
+    pub eventId: u64,
+    pub titleLen: usize,
+}
+
+pub enum StoreError { Invalid, Missing, Stale, Storage, Denied, Tool, Truncated, Protocol, Full }
+
+pub fn parseNumber(data: Bytes) -> Result<u64, StoreError> {
+    if data.len() == 0 || data.len() > 19 || data[0] == b'0' { return Err(StoreError.Invalid); }
+    let mut value = 0u64;
+    let mut i = 0;
+    while i < data.len() {
+        let c = data[i];
+        if c < b'0' || c > b'9' || value > 922337203685477580u64 { return Err(StoreError.Invalid); }
+        value = value * 10 + (widenU64(c) - 48);
+        i += 1;
+    }
+    if value > 9223372036854775807u64 { return Err(StoreError.Invalid); }
+    Ok(value)
+}
+
+pub fn parseOpen(data: Bytes) -> Result<Bool, StoreError> {
+    if equal(data, b"0") { return Ok(false); }
+    if equal(data, b"1") { return Ok(true); }
+    Err(StoreError.Invalid)
+}
+
+fn header(data: Bytes, titleLen: usize) -> Result<Issue, StoreError> {
+    if data.len() < 3 || !equal(&data[0..3], b"v1 ") { return Err(StoreError.Invalid); }
+    let idEnd = fieldEnd(data, 3, b' ');
+    if idEnd == data.len() { return Err(StoreError.Invalid); }
+    let id = parseNumber(&data[3..idEnd])?;
+    let versionEnd = fieldEnd(data, idEnd + 1, b' ');
+    if versionEnd == data.len() { return Err(StoreError.Invalid); }
+    let version = parseNumber(&data[idEnd + 1..versionEnd])?;
+    let openEnd = fieldEnd(data, versionEnd + 1, b' ');
+    if openEnd == data.len() { return Err(StoreError.Invalid); }
+    let open = parseOpen(&data[versionEnd + 1..openEnd])?;
+    let last = &data[openEnd + 1..data.len()];
+    let eventId = if equal(last, b"0") { 0u64 } else { parseNumber(last)? };
+    Ok(Issue { id, version, open, eventId, titleLen })
+}
+
+enum Operation { Create, Fetch, Edit, Event }
+struct Request { operation: Operation, id: u64, expectedVersion: u64, open: Bool, title: Bytes }
+
+fn entry(args: &mut [u8], at: usize, value: Bytes) -> Result<{ n: usize | n <= args.len() }, StoreError> {
+    let Ok(n) = appendToolEntry(&mut args, at, value) else { return Err(StoreError.Invalid); };
+    Ok(n)
+}
+
+fn number(args: &mut [u8], at: usize, value: u64) -> Result<{ n: usize | n <= args.len() }, StoreError> {
+    if value == 0 || value > 9223372036854775807u64 { return Err(StoreError.Invalid); }
+    let mut digits = [0u8; 19];
+    let Ok(n) = formatInto(value, &mut digits) else { return Err(StoreError.Invalid); };
+    entry(&mut args, at, &digits[0..n])
+}
+
+fn appendFields(args: &mut [u8], at: usize, open: Bool, title: Bytes)
+    -> Result<{ n: usize | n <= args.len() }, StoreError> {
+    if title.len() > 1024 || !validUtf8(title) { return Err(StoreError.Invalid); }
+    let flag = if open { b"1" } else { b"0" };
+    let next = entry(&mut args, at, flag)?;
+    let digits = b"0123456789abcdef";
+    let mut hex = [0u8; 2048];
+    let mut i = 0;
+    while i < title.len() {
+        let c = widenUsize(title[i]);
+        hex[i * 2] = digits[c / 16];
+        hex[i * 2 + 1] = digits[c % 16];
+        i += 1;
+    }
+    entry(&mut args, next, &hex[0..title.len() * 2])
+}
+
+fn encode(request: &Request, args: &mut [u8]) -> Result<{ n: usize | n <= args.len() }, StoreError> {
+    let start = entry(&mut args, 0, b"v1")?;
+    match request.operation {
+        Operation.Create => {
+            let at = entry(&mut args, start, b"create")?;
+            appendFields(&mut args, at, request.open, request.title)
+        },
+        Operation.Fetch => {
+            let at = entry(&mut args, start, b"fetch")?;
+            number(&mut args, at, request.id)
+        },
+        Operation.Edit => {
+            let at = entry(&mut args, start, b"edit")?;
+            let afterId = number(&mut args, at, request.id)?;
+            let afterVersion = number(&mut args, afterId, request.expectedVersion)?;
+            appendFields(&mut args, afterVersion, request.open, request.title)
+        },
+        Operation.Event => {
+            let at = entry(&mut args, start, b"event")?;
+            number(&mut args, at, request.id)
+        },
+    }
+}
+
+fn matches(request: &Request, issue: &Issue, title: Bytes) -> Bool {
+    match request.operation {
+        Operation.Create => issue.version == 1 && issue.eventId == 0 &&
+            issue.open == request.open && equal(title, request.title),
+        Operation.Fetch => issue.id == request.id && issue.eventId == 0,
+        Operation.Edit => issue.id == request.id && issue.eventId > 0 &&
+            issue.version > 1 && issue.version - 1 == request.expectedVersion &&
+            issue.open == request.open && equal(title, request.title),
+        Operation.Event => issue.eventId == request.id && issue.version > 1,
+    }
+}
+
+fn decode(request: &Request, data: Bytes, dest: &mut [u8]) -> Result<Issue, StoreError> {
+    let end = find(data, b'\n');
+    if end == data.len() { return Err(StoreError.Protocol); }
+    let title = &data[end + 1..data.len()];
+    let Ok(issue) = header(&data[0..end], title.len()) else { return Err(StoreError.Protocol); };
+    if title.len() > 1024 || !validUtf8(title) || !matches(&request, &issue, title) {
+        return Err(StoreError.Protocol);
+    }
+    if title.len() > dest.len() { return Err(StoreError.Full); }
+    copyBytes(title, &mut dest);
+    Ok(move issue)
+}
+
+fn execute(request: &Request, dest: &mut [u8]) -> Result<Issue, StoreError>
+    needs Spawn, ChildWait, SignalSend, Stall {
+    let mut args = [0u8; 2105];
+    let used = encode(&request, &mut args)?;
+    if request.title.len() > dest.len() { return Err(StoreError.Full); }
+    let mut out = [0u8; 1089];
+    let mut err = [0u8; 1024];
+    let result = match runTool(b"issue_store", &args[0..used], b"", &mut out, &mut err) {
+        Ok(result) => move result,
+        Err(ToolError.Denied) => { return Err(StoreError.Denied); },
+        Err(_) => { return Err(StoreError.Tool); },
+    };
+    if result.outTruncated || result.errTruncated { return Err(StoreError.Truncated); }
+    let n = result.outLen;
+    if n > out.len() || result.errLen > err.len() { return Err(StoreError.Protocol); }
+    match result.status {
+        0 => decode(&request, &out[0..n], &mut dest),
+        2 => Err(StoreError.Invalid),
+        3 => Err(StoreError.Missing),
+        4 => Err(StoreError.Stale),
+        5 => Err(StoreError.Storage),
+        _ => Err(StoreError.Tool),
+    }
+}
+
+pub fn create(open: Bool, title: Bytes, dest: &mut [u8]) -> Result<Issue, StoreError>
+    needs Spawn, ChildWait, SignalSend, Stall {
+    let request = Request { operation: Operation.Create, id: 0, expectedVersion: 0, open, title };
+    execute(&request, &mut dest)
+}
+
+pub fn fetch(id: u64, dest: &mut [u8]) -> Result<Issue, StoreError>
+    needs Spawn, ChildWait, SignalSend, Stall {
+    let request = Request { operation: Operation.Fetch, id, expectedVersion: 0, open: false, title: b"" };
+    execute(&request, &mut dest)
+}
+
+pub fn edit(id: u64, expectedVersion: u64, open: Bool, title: Bytes, dest: &mut [u8]) -> Result<Issue, StoreError>
+    needs Spawn, ChildWait, SignalSend, Stall {
+    let request = Request { operation: Operation.Edit, id, expectedVersion, open, title };
+    execute(&request, &mut dest)
+}
+
+pub fn event(eventId: u64, dest: &mut [u8]) -> Result<Issue, StoreError>
+    needs Spawn, ChildWait, SignalSend, Stall {
+    let request = Request { operation: Operation.Event, id: eventId, expectedVersion: 0, open: false, title: b"" };
+    execute(&request, &mut dest)
+}
