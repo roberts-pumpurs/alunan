@@ -120,6 +120,12 @@ fn package_selection_follows_declared_modules_and_leaves_dependencies_alone() {
     write(dir, "other/src/lib.alu", dirty);
     write(dir, "util/src/lib.alu", dirty);
     write(dir, "app/src/unrelated.alu", dirty);
+    write(
+        dir,
+        "app/tests/matcher.alu",
+        "fn    testHit() -> Bool { true }",
+    );
+    write(dir, "app/tests/data/input.alu", dirty);
 
     let app = dir.join("app").canonicalize().unwrap();
     let out = invoke(&app, &["fmt", "--check"], 1);
@@ -134,7 +140,8 @@ fn package_selection_follows_declared_modules_and_leaves_dependencies_alone() {
             "src/bin/tool.alu",
             "src/lib.alu",
             "src/main.alu",
-            "src/shared/mod.alu"
+            "src/shared/mod.alu",
+            "tests/matcher.alu"
         ]
         .map(Path::new)
     );
@@ -142,6 +149,11 @@ fn package_selection_follows_declared_modules_and_leaves_dependencies_alone() {
     invoke(&app, &["fmt", "src/main.alu"], 0);
     assert_eq!(read(&app, "src/shared/mod.alu"), dirty);
     invoke(&app.join("src"), &["fmt"], 0);
+    assert_eq!(
+        read(&app, "tests/matcher.alu"),
+        "fn testHit() -> Bool { true }"
+    );
+    assert_eq!(read(&app, "tests/data/input.alu"), dirty);
     invoke(dir, &["fmt", "-p", "app", "--check"], 0);
     assert_eq!(read(dir, "other/src/lib.alu"), dirty);
     assert!(!dir.join("alunan.lock").exists());

@@ -73,7 +73,11 @@ fn failure_reports_the_original_expression_and_continues_with_the_next_suite() {
 fn workspace_and_package_selection_only_run_root_assertions() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    write(dir, "alunan.toml", "[workspace]\nmembers=['client','bounds']");
+    write(
+        dir,
+        "alunan.toml",
+        "[workspace]\nmembers=['client','bounds']",
+    );
     package(&dir.join("bounds"));
     write(
         dir,
@@ -100,7 +104,10 @@ fn workspace_and_package_selection_only_run_root_assertions() {
     );
     let (selected, _) = run(alunan(dir).args(["test", "-p", "client", "--locked"]), 0);
     assert_eq!(selected, "ok client::range::testLast\n");
-    let (member, _) = run(alunan(&dir.join("client/src")).args(["test", "--locked"]), 0);
+    let (member, _) = run(
+        alunan(&dir.join("client/src")).args(["test", "--locked"]),
+        0,
+    );
     assert_eq!(member, selected);
     let (filtered, _) = run(
         alunan(dir).args(["test", "--workspace", "--filter", "client::range"]),
@@ -197,7 +204,11 @@ fn locked_tests_leave_a_stale_lock_untouched() {
     run(alunan(dir).arg("check"), 0);
     let lock = dir.join("alunan.lock");
     let original = fs::read(&lock).unwrap();
-    write(dir, "alunan.toml", "[package]\nname='bounds'\nversion='2.0.0'");
+    write(
+        dir,
+        "alunan.toml",
+        "[package]\nname='bounds'\nversion='2.0.0'",
+    );
     blocked(dir, &["--locked"], "stale");
     assert_eq!(fs::read(lock).unwrap(), original);
 }

@@ -326,7 +326,12 @@ driver and interrupt APIs to the rules they depend on.
 | [0287. Defer a record release with two allocators](adr/0287-deferred-record-release.md) | Accepted for two live allocator parameters | Follow a field replacement from the scheduled release to the block freed at exit. |
 | [0288. Import a Rust function that returns an optional byte](adr/0288-rust-optional-byte.md) | Accepted for foreign functions | Distinguish an empty slice from one starting with 0 or 255. |
 | [0289. Count releases across finite buffer histories](adr/0289-buffer-histories.md) | Accepted for the Lean machine | Check one release per successful allocation after any finite sequence of growth and clear operations. |
+| [0310. Borrow search fields and render matches into caller storage](adr/0310-search-bytes.md) | Implemented in core | Split adjacent fields and reuse the output buffer after the last read. |
+| [0320. Visit one path at a time under a directory grant](adr/0320-recursive-directory-walk.md) | Accepted for macOS and Linux | Cancel a deep walk and close every active directory cursor. |
 | [0330. Search explicit files and stdin for literal bytes](adr/0330-literal-search.md) | Implemented for native commands | Check the status when one file matches and the next open fails. |
+| [0340. Run named Boolean assertions in Alunan packages](adr/0340-package-tests.md) | Accepted for packages | Select one assertion and report a failing return at its source location. |
+| [0350. Format Alunan source without changing tokens](adr/0350-source-formatting.md) | Implemented for files and packages | Check a workspace for formatting changes without touching the source. |
+| [0360. Compile a caller's byte regex once](adr/0360-rust-byte-patterns.md) | Implemented for the native Rust bridge | Compile once and release the matcher after a hit, miss or offset error. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

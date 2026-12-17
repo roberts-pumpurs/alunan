@@ -25,6 +25,17 @@ drivers, components and virtual firmware.
 - [ ] Search the [entire snapshot](general-purpose.md#literal-search-baseline)
       under a single root. Require separate listing and reading authority.
       Compare output order as well as matched bytes and status.
+- [x] Run `alunan test --locked` and `alunan test --locked --filter testLiteralMatch`
+      in `examples/search`. Check that [package tests](adr/0340-package-tests.md)
+      run and [formatting](adr/0350-source-formatting.md) includes their source.
+- [x] Run `cargo test --locked --test packages search_text::` for
+      [field and rendering checks](adr/0310-search-bytes.md).
+- [x] Run `cargo test --locked --test packages directory_tree` and
+      `sh tests/library/tree-provider.sh` for [recursive reads](adr/0320-recursive-directory-walk.md).
+      Check missing grants and close all live cursors on cancellation.
+- [x] Exercise [a caller-supplied byte pattern](adr/0360-rust-byte-patterns.md)
+      with `cargo test --locked --test packages rust_pattern`. The Rust
+      package has a separate lock and authority from literal search.
 
 ## Check and run grep
 

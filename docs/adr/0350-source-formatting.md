@@ -49,7 +49,10 @@ change to import syntax must also update this parser.
 the current package or the members at a workspace root. Select one
 member with `-p NAME` or `--package NAME`, or all with `--workspace`.
 
-Follow `mod` declarations from each selected library and binary root.
+Follow `mod` declarations from each selected library, binary and
+[test suite](0340-package-tests.md). A direct `tests/matcher.alu`
+belongs to the package. A fixture in `tests/data/` stays untouched
+unless a module declaration selects it.
 For example, `rg -n 'mod frames' examples/websocket/src/lib.alu` explains
 why formatting the WebSocket package includes
 [`frames.alu`](../../examples/websocket/src/frames.alu).

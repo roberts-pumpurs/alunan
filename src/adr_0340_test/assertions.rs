@@ -50,17 +50,21 @@ pub(super) fn collect(unit: &Checked) -> Result<Vec<Assertion>, String> {
             .render_files(&unit.sources));
         }
         if !program.aliases.visibility.rust.calls.is_empty()
-            && crate::host::reachable(program, function).into_iter().any(|id| {
-                program.bodies[id].blocks.values().any(|block| {
-                    block.instructions.iter().any(|i| matches!(i.op, Op::Rust(..)))
+            && crate::host::reachable(program, function)
+                .into_iter()
+                .any(|id| {
+                    program.bodies[id].blocks.values().any(|block| {
+                        block
+                            .instructions
+                            .iter()
+                            .any(|i| matches!(i.op, Op::Rust(..)))
+                    })
                 })
-            })
         {
-            return Err(Error::new(
-                sig.span.clone(),
-                "interpreted tests cannot call Rust",
-            )
-            .render_files(&unit.sources));
+            return Err(
+                Error::new(sig.span.clone(), "interpreted tests cannot call Rust")
+                    .render_files(&unit.sources),
+            );
         }
         assertions.push(Assertion {
             name: name.to_owned(),

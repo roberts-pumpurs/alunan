@@ -512,6 +512,9 @@ pub fn command() -> Result<u8, String> {
         (Some(graph), roots)
     };
     if cmd == "fmt" {
+        if let Some(graph) = &graph {
+            roots.extend(crate::adr_0340_test::discover(graph, &roots)?);
+        }
         return crate::adr_0350_source_formatting::run(graph.as_ref(), &roots, opts.check);
     }
     if (opts.output.is_some() || cmd.starts_with("dump-") || cmd == "prove-lean")

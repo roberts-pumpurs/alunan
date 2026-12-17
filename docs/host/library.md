@@ -17,6 +17,8 @@ The table includes proposed helpers. Declare effects on
 | --- | --- | --- |
 | core.bytes.find, splitAt, checkedAdd | index, borrowed views or checked value | None |
 | [core::fmt::formatInto](../adr/0156-unsigned-division.md#decimal-output) | decimal byte count bounded by the destination length | None |
+| [core::bytes::splitField, fieldEnd and trimAscii](../adr/0310-search-bytes.md) | borrowed fields or offsets into the original bytes | None |
+| [core::fmt::formatMatchInto](../../src/library/formatMatchInto.alu) | byte count for `path:line:text` including the final LF | None |
 | [core::uri](../adr/0167-websocket-upgrades.md) functions validHttpHost, validOriginForm and validHttpTarget | whether the borrowed bytes satisfy the selected grammar | None |
 | io.writeAll and io.line on stdout | Unit | Stdout, Stall |
 | io.writeAllWhenReady on native stdout | Unit | Stdout, Stall, Suspend |
@@ -28,6 +30,7 @@ The table includes proposed helpers. Declare effects on
 | [fs.visitDir](../../src/library/visitDir.alu) | whether every visitor call returned true | FsList, Stall and callback effects |
 | [fs.walk.walkEntries](../adr/0189-directory-walk.md) | bytes used for tagged relative names at two levels | FsList, FsInspect, FsOpenRead, Stall |
 | [fs.walk.walkDir](../../src/library/walkDir.alu) | whether every visitor call returned true | FsList, FsInspect, FsOpenRead, Stall and callback effects |
+| [fs.walk.walkTree](../adr/0320-recursive-directory-walk.md) | whether the visitor completed a recursive traversal in host order | FsList, FsInspect, FsOpenRead, Stall and callback effects |
 | [shared.readShared](../adr/0219-read-only-shared-memory.md) | one byte at an offset within the granted range | SharedInspect, SharedAttach, SharedRead, SharedDetach |
 | [process.runChild](../adr/0173-supervised-child.md) | exit status | Spawn, ChildWait, SignalSend, Stall |
 | [fs.transfer.readTransferred](../adr/0205-read-only-descriptor-transfer.md) | bytes read into the destination through one received file | HandleExport, HandleImport, SocketPair, NetSend, NetReceive, HandleClose, FsRead, FsClose, Stall |
