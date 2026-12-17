@@ -730,6 +730,14 @@ fn statement(
         Op::ByteRef(x, ByteIndex::At(i)) => format!("{}.data + {}", local(*x), local(*i)),
         Op::LoadRef(x) => format!("*{}", local(*x)),
         Op::StoreRef(x, byte) => return format!("*{} = {};", local(*x), local(*byte)),
+        Op::Store(x, i, value) if matches!(body.locals[*value].0, Ty::Record(_)) => {
+            let item = local(*value);
+            return format!(
+                "memcpy({}->data + {} * sizeof({item}), &{item}, sizeof({item}));",
+                local(*x),
+                local(*i)
+            );
+        }
         Op::Store(x, i, b) => {
             return format!("{}.data[{}] = {};", local(*x), local(*i), local(*b));
         }
