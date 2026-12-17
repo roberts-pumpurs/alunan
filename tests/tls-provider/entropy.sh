@@ -1,14 +1,11 @@
 #!/bin/sh
 set -eu
 umask 077
-lib=$(cd "${1:?expected the OpenSSL build tree}" && pwd -P)
 if [ "$(uname -sm)" != "Darwin arm64" ]; then
     echo "requires arm64 macOS" >&2
     exit 1
 fi
-cd "$(dirname "$0")"
-pin=$PWD/openssl-3.5.10-darwin64-arm64-cc.sha256
-(cd "$lib" && shasum -a 256 -c "$pin")
+. "$(dirname "$0")/check-archives.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/entropy.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cc=$(xcrun --find clang)

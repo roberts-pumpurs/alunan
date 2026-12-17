@@ -2,8 +2,8 @@
 set -eu
 umask 077
 export LC_ALL=C
-lib=$(cd "${1:?expected the OpenSSL build tree}" && pwd -P)
-cd "$(dirname "$0")"
+. "$(dirname "$0")/check-archives.sh"
+memory_imports=$PWD/memory-client.allowed-imports
 grep -Fx 'PLATFORM=darwin64-arm64-cc' "$lib/Makefile"
 grep -Fx 'VERSION=3.5.10' "$lib/Makefile"
 grep -Fx 'SHLIBS=' "$lib/Makefile"
@@ -16,8 +16,6 @@ done
 seed=$(grep '^#  define OPENSSL_RAND_SEED_' "$header")
 echo "$seed"
 [ "$seed" = '#  define OPENSSL_RAND_SEED_GETRANDOM' ]
-pin=$PWD/openssl-3.5.10-darwin64-arm64-cc.sha256
-(cd "$lib" && shasum -a 256 -c "$pin")
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/tls-inspect.XXXXXXXX")
 echo "Inspection files in $work"
@@ -63,6 +61,15 @@ cat client.dependencies
 nm -guj client > client.imports
 grep -Fx _CCRandomGenerateBytes client.imports
 if grep -E '^_(open|fopen|openat|read|tcgetattr|pthread_create)$' client.imports; then exit 1; fi
+if [ "${2-}" = memory ]; then
+    # Compare complete Mach-O names, including Darwin suffixes such as $INODE64.
+    comm -23 client.imports "$memory_imports" > unexpected
+    if [ -s unexpected ]; then
+        echo "Unexpected memory client imports" >&2
+        cat unexpected >&2
+        exit 1
+    fi
+fi
 
 # Exclude references that either archive can satisfy.
 nm -AgU "$lib/libssl.a" "$lib/libcrypto.a" > symbols
