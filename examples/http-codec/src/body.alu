@@ -1,0 +1,187 @@
+use crate::head::Framing;
+use core::bytes::{equalAscii, find};
+
+pub enum BodyError { InvalidChunk, InvalidTrailer, ForbiddenTrailer, SizeOverflow, LineTooLong, UnexpectedEof, Failed }
+
+pub struct BodyStep {
+    pub consumed: usize,
+    pub start: usize,
+    pub end: usize,
+    pub done: Bool,
+}
+
+enum Phase { Fixed, UntilClose, Size, Chunk, Delimiter, Trailers, Done, Failed }
+
+pub struct Body {
+    phase: Phase,
+    remaining: usize,
+    used: usize,
+    afterCr: Bool,
+}
+
+pub fn startBody(framing: Framing, length: usize) -> Body {
+    let fixed = if length == 0 { Phase.Done } else { Phase.Fixed };
+    let phase = match framing {
+        Framing.Empty => Phase.Done,
+        Framing.Fixed => fixed,
+        Framing.UntilClose => Phase.UntilClose,
+        Framing.Chunked => Phase.Size,
+    };
+    Body { phase: phase, remaining: length, used: 0, afterCr: false }
+}
+
+fn spaces(line: Bytes, at: usize) -> { end: usize | end >= at } {
+    let mut i = at;
+    while i < line.len() && (line[i] == b' ' || line[i] == b'\t') { i += 1; }
+    i
+}
+
+fn tokenByte(c: u8) -> Bool {
+    if (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') {
+        return true;
+    }
+    let punctuation = b"!#$%&'*+-.^_\x60|~";
+    find(punctuation, c) < punctuation.len()
+}
+
+fn tokenEnd(line: Bytes, at: usize) -> { end: usize | end >= at } {
+    let mut i = at;
+    while i < line.len() && tokenByte(line[i]) { i += 1; }
+    i
+}
+
+fn extensionValue(line: Bytes, at: usize) -> Result<{ end: usize | end > at }, BodyError> {
+    if at >= line.len() { return Err(BodyError.InvalidChunk); }
+    if line[at] != b'"' {
+        let end = tokenEnd(line, at);
+        if end == at { return Err(BodyError.InvalidChunk); }
+        return Ok(end);
+    }
+    let mut i = at + 1;
+    while i < line.len() {
+        let c = line[i];
+        if c == b'"' { return Ok(i + 1); }
+        if c == b'\\' {
+            i += 1;
+            if i == line.len() { return Err(BodyError.InvalidChunk); }
+        }
+        i += 1;
+    }
+    Err(BodyError.InvalidChunk)
+}
+
+fn chunkSize(line: Bytes) -> Result<usize, BodyError> {
+    let digits = b"0123456789abcdef";
+    let mut size = 0;
+    let mut i = 0;
+    while i < line.len() {
+        let digit = find(digits, bitOr(line[i], 0x20u8));
+        if digit == digits.len() { break; }
+        let shifted = shiftLeft(size, 4);
+        if shiftRight(shifted, 4) != size { return Err(BodyError.SizeOverflow); }
+        size = bitOr(shifted, digit);
+        i += 1;
+    }
+    if i == 0 { return Err(BodyError.InvalidChunk); }
+    while i < line.len() {
+        let semi = spaces(line, i);
+        if semi >= line.len() || line[semi] != b';' { return Err(BodyError.InvalidChunk); }
+        let name = spaces(line, semi + 1);
+        i = tokenEnd(line, name);
+        if i == name { return Err(BodyError.InvalidChunk); }
+        let eq = spaces(line, i);
+        if eq < line.len() && line[eq] == b'=' {
+            i = extensionValue(line, spaces(line, eq + 1))?;
+        }
+    }
+    Ok(size)
+}
+
+fn checkTrailer(line: Bytes) -> Result<Unit, BodyError> {
+    let colon = tokenEnd(line, 0);
+    if colon == 0 || colon >= line.len() || line[colon] != b':' {
+        return Err(BodyError.InvalidTrailer);
+    }
+    let name = &line[0..colon];
+    if equalAscii(name, b"Content-Length") || equalAscii(name, b"Transfer-Encoding") {
+        return Err(BodyError.ForbiddenTrailer);
+    }
+    Ok(())
+}
+
+impl Body {
+    fn finishLine(&mut self, line: Bytes) -> Result<Unit, BodyError> {
+        if self.phase == Phase.Size {
+            let size = chunkSize(line)?;
+            self.remaining = size;
+            if size == 0 { self.phase = Phase.Trailers; } else { self.phase = Phase.Chunk; }
+        } else if self.phase == Phase.Delimiter {
+            self.phase = Phase.Size;
+        } else if line.len() == 0 {
+            self.phase = Phase.Done;
+        } else {
+            checkTrailer(line)?;
+        }
+        Ok(())
+    }
+
+    fn metadata(&mut self, scratch: &mut [u8], c: u8) -> Result<Unit, BodyError> {
+        let used = self.used;
+        let invalid = if self.phase == Phase.Trailers { BodyError.InvalidTrailer } else { BodyError.InvalidChunk };
+        if self.afterCr {
+            if c != b'\n' { return Err(invalid); }
+            if used > scratch.len() { return Err(BodyError.LineTooLong); }
+            self.finishLine(&scratch[0..used])?;
+            self.afterCr = false;
+            self.used = 0;
+        } else if c == b'\r' {
+            self.afterCr = true;
+        } else {
+            if self.phase == Phase.Delimiter { return Err(BodyError.InvalidChunk); }
+            if (c < 32u8 && c != b'\t') || c == 127u8 {
+                return Err(invalid);
+            }
+            if used >= scratch.len() { return Err(BodyError.LineTooLong); }
+            scratch[used] = c;
+            self.used = used + 1;
+        }
+        Ok(())
+    }
+}
+
+pub fn readBody(body: &mut Body, scratch: &mut [u8], input: Bytes, eof: Bool)
+    -> Result<BodyStep, BodyError> {
+    if body.phase == Phase.Failed { return Err(BodyError.Failed); }
+    if body.phase == Phase.UntilClose {
+        if eof { body.phase = Phase.Done; }
+        return Ok(BodyStep { consumed: input.len(), start: 0, end: input.len(), done: eof });
+    }
+    let mut i = 0;
+    while i < input.len() && body.phase != Phase.Done {
+        if body.phase == Phase.Fixed || body.phase == Phase.Chunk {
+            let left = body.remaining;
+            let available = input.len() - i;
+            let count = if left < available { left } else { available };
+            let end = i + count;
+            body.remaining = left - count;
+            if count == left {
+                if body.phase == Phase.Fixed { body.phase = Phase.Done; } else { body.phase = Phase.Delimiter; }
+            }
+            return Ok(BodyStep { consumed: end, start: i, end: end, done: body.phase == Phase.Done });
+        }
+        match body.metadata(&mut scratch, input[i]) {
+            Ok(_) => {},
+            Err(e) => {
+                body.phase = Phase.Failed;
+                return Err(move e);
+            },
+        };
+        i += 1;
+    }
+    let done = body.phase == Phase.Done;
+    if eof && !done {
+        body.phase = Phase.Failed;
+        return Err(BodyError.UnexpectedEof);
+    }
+    Ok(BodyStep { consumed: i, start: i, end: i, done: done })
+}
