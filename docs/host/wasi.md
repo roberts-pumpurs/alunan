@@ -47,7 +47,7 @@ Use a minimal world when the larger world would require unrelated grants.
 | WallNow | clocks/wall-clock.now, checked unsigned seconds | clocks/system-clock.now, signed seconds |
 | Entropy | random/random.get-random-bytes, exact length | random/random.get-random-bytes, accumulate short reads |
 | readPreopened | get-directories, open-at, read with EOF flag | get-directories, async open-at, read-via-stream and terminal future |
-| [exchangeLoopback](../adr/0221-wasi-loopback.md) | get-environment for one peer grant, instance-network, create-tcp-socket, start-connect, finish-connect, subscribe, block, blocking-write-and-flush and blocking-read | Unsupported |
+| [exchangeLoopback](../adr/0221-wasi-loopback.md) | get-environment for one peer grant, instance-network, create-tcp-socket, start-connect, finish-connect, subscribe, block, blocking-write-and-flush and blocking-read | [One peer grant](../adr/0238-wasi-loopback-streams.md) via get-environment, tcp-socket.create, connect, send and receive |
 | Native scoped files | Unsupported in the stock profile | Unsupported in the stock profile |
 
 Reserve bounded adapter storage when instantiating the component.
