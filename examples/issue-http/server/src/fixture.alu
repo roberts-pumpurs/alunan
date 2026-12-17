@@ -1,0 +1,24 @@
+use issue_api::{JsonError, RequestError, Route, editJson, issueJson};
+use issue_http::Status;
+
+pub struct Response { pub status: Status, pub size: usize }
+
+// These stand-in results never change. An edit does not affect a later fetch.
+pub fn reply(decoded: Result<Route, RequestError>, title: Bytes, dest: &mut [u8])
+    -> Result<Response, RequestError | JsonError> {
+    let route = move decoded?;
+    match move route {
+        Route.Create(open) => {
+            let size = issueJson(41, 1, title, open, &mut dest)?;
+            Ok(Response { status: Status.Created, size })
+        },
+        Route.Fetch(id) => {
+            let size = issueJson(id, 17, b"saved", false, &mut dest)?;
+            Ok(Response { status: Status.Ok, size })
+        },
+        Route.Edit(edit) => {
+            let size = editJson(edit.id, 9223372036854775807, title, edit.open, 7000000000000000051, &mut dest)?;
+            Ok(Response { status: Status.Ok, size })
+        },
+    }
+}
