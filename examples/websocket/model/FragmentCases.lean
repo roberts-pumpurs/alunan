@@ -43,6 +43,8 @@ private def masked (header : Nat) (payload : List Nat) : List Nat :=
   let mask := [37, 83, 91, 17]
   [header, 128 + payload.length] ++ mask ++ payload.zipWith (· ^^^ ·) mask
 
+private def goingAway := [136, 2, 3, 233]
+
 private def session : StreamPlan := {
   setup := {
     input := ascii ("GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n" ++
@@ -50,18 +52,22 @@ private def session : StreamPlan := {
       "Sec-WebSocket-Version: 13\r\n\r\n")
     output := ascii ("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n" ++
       "Upgrade: websocket\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n")
+    interruptions := [⟨.cancelRead, 5, []⟩, ⟨.eof, 8, []⟩, ⟨.timeoutWrite, 12, []⟩]
   }
-  finish := ⟨masked 136 [3, 232], [136, 2, 3, 232]⟩
+  finish := ⟨masked 136 [3, 232], [136, 2, 3, 232],
+    [⟨.cancelWait, 0, goingAway⟩, ⟨.cancelWrite, 2, []⟩]⟩
   schedules := [⟨4096, 4096⟩, ⟨2, 3⟩, ⟨1, 1⟩]
 }
 
 private def wire (_ : Snapshot) (frame : Frame) (s : Snapshot) : Exchange :=
   match frame with
-  | .StartText => ⟨masked 1 [97], []⟩
-  | .StartBinary => ⟨masked 2 [97], []⟩
-  | .Ping => ⟨masked 137 [63], [138, 1, 63]⟩
-  | .Continue => ⟨masked 0 [], []⟩
-  | .Finish => ⟨masked 128 [98], [if s.delivered == .Text then 129 else 130, 2, 97, 98]⟩
+  | .StartText => ⟨masked 1 [97], [], [⟨.cancelRead, 1, goingAway⟩]⟩
+  | .StartBinary => ⟨masked 2 [97], [], [⟨.cancelRead, 1, goingAway⟩]⟩
+  | .Ping => ⟨masked 137 [63], [138, 1, 63], [⟨.cancelWrite, 1, []⟩]⟩
+  | .Continue => ⟨masked 0 [], [], [⟨.timeoutRead, 3, []⟩, ⟨.eof, 2, []⟩]⟩
+  | .Finish => ⟨masked 128 [98], [if s.delivered == .Text then 129 else 130, 2, 97, 98],
+    [⟨.cancelRead, 6, goingAway⟩, ⟨.cancelWrite, 3, []⟩, ⟨.timeoutWrite, 3, []⟩,
+      ⟨.writeZero, 3, []⟩]⟩
 
 private def scenario (th : Config) : Case Snapshot Frame th := {
   spec := ``Fragments.sameType

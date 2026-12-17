@@ -30,8 +30,9 @@ interpret its checked Alunan root during `verify replay`. The
 the toolchain's `TcpStream`, returns `Unit` and may require only
 `NetReceive`, `NetSend`, `Stall` and `Suspend`. Reject an incompatible
 root at lock time. Ordinary WebSocket builds have no verification job.
-For packages that declare this job, check, build and run require the
-finite claim. Only the replay command runs the selected trace.
+[ADR 0143](0143-stream-interruptions.md) extends the original replay
+command to check interrupted transfers and requires replay for packages
+that declare this job.
 
 The [Lean adapter](../../verification/AlunanFinite.lean) attaches input
 and expected output bytes to each transition. The model supplies setup,
@@ -61,8 +62,8 @@ supplies no host grants.
 
 A read stops at the phase boundary. A wait succeeds while input is
 available. The program must consume the phase input before writing and
-finish its reply before reading the next phase. Compare each accepted
-prefix and reject the first wrong byte, extra request or early return.
+finish its reply before reading the next phase. Compare each requested
+write and reject the first wrong byte, extra request or early return.
 This order rules out pipelined exchanges.
 
 ## Evidence
@@ -81,7 +82,7 @@ identifies the model action even when every write points to
 | 1 | 1 | 325 | Matched |
 
 The [tests](../../tests/finite.py) change the handler to echo binary.
-The finite claim still holds. Each replay reports step 4, output byte
+The finite claim still holds. Each uninterrupted replay reports step 4, output byte
 zero, expected `0x81` and received `0x82`. Changing only the model to
 lose the fragment type reverses the mismatch and preserves the model
 violation. A mismatch or a model violation returns one.
@@ -91,5 +92,5 @@ work units. The interpreter charges local slots, blocks, instructions,
 array bytes and path matching inputs. A limit returns unknown.
 Unsupported operations and unknown results return two. The model
 outcome stays separate. Matching all schedules demonstrates this
-exchange under these transfer limits. General refinement, failure
-injection and concurrent connection scheduling remain open.
+exchange under these transfer limits. General refinement and
+concurrent connection scheduling remain open.

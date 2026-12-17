@@ -11,12 +11,80 @@ use serde::{Deserialize, Serialize};
 const WORK: usize = 8 * 1024 * 1024;
 const REQUESTS: usize = 4096;
 const DEPTH: usize = 32;
+const MAX_RUNS: usize = 64;
+
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+enum Stop {
+    CancelWait,
+    CancelRead,
+    TimeoutRead,
+    Eof,
+    CancelWrite,
+    TimeoutWrite,
+    WriteZero,
+}
+
+impl Stop {
+    fn writing(self) -> bool {
+        matches!(
+            self,
+            Self::CancelWrite | Self::TimeoutWrite | Self::WriteZero
+        )
+    }
+
+    fn result(self) -> Result<usize, Failure> {
+        match self {
+            Self::CancelRead | Self::CancelWait => Err(Failure::ReadCancelled),
+            Self::TimeoutRead => Err(Failure::Read(io::ErrorKind::TimedOut)),
+            Self::CancelWrite => Err(Failure::WriteCancelled),
+            Self::TimeoutWrite => Err(Failure::Write(io::ErrorKind::TimedOut)),
+            Self::Eof | Self::WriteZero => Ok(0),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Interruption {
+    stop: Stop,
+    after: usize,
+    reply: Vec<u8>,
+}
 
 #[derive(Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Exchange {
     input: Vec<u8>,
     output: Vec<u8>,
+    interruptions: Vec<Interruption>,
+}
+
+impl Exchange {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.interruptions.len() >= MAX_RUNS {
+            return Err("too many TCP interruptions in one phase".into());
+        }
+        for (i, alternative) in self.interruptions.iter().enumerate() {
+            let Interruption { stop, after, reply } = alternative;
+            let len = if stop.writing() {
+                self.output.len()
+            } else {
+                self.input.len()
+            };
+            if *after >= len
+                || stop.writing() && !reply.is_empty()
+                || self.interruptions[..i]
+                    .iter()
+                    .any(|a| a.stop == *stop && a.after == *after)
+            {
+                return Err(format!(
+                    "invalid or repeated TCP interruption {stop:?} after {after} bytes"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
@@ -31,7 +99,7 @@ pub(crate) struct Schedule {
 pub(crate) struct StreamPlan {
     pub setup: Exchange,
     pub finish: Exchange,
-    pub schedules: Vec<Schedule>,
+    schedules: Vec<Schedule>,
 }
 
 impl StreamPlan {
@@ -41,12 +109,29 @@ impl StreamPlan {
         {
             return Err("TCP replay needs 1 to 16 positive read/write limits".into());
         }
+        self.setup.validate()?;
+        self.finish.validate()
+    }
+
+    pub fn validate_path(&self, phases: &[&Exchange]) -> Result<(), String> {
+        let cases = 1 + phases.iter().map(|p| p.interruptions.len()).sum::<usize>();
+        if cases > MAX_RUNS / self.schedules.len() {
+            return Err(format!("TCP replay exceeds {MAX_RUNS} runs per trace"));
+        }
         Ok(())
     }
 }
 
 #[derive(Serialize, PartialEq)]
+struct Injection {
+    phase: usize,
+    stop: Stop,
+    after: usize,
+}
+
+#[derive(Serialize, PartialEq)]
 pub(crate) struct Run {
+    interruption: Option<Injection>,
     schedule: Schedule,
     outcome: Outcome,
     work: usize,
@@ -73,6 +158,8 @@ struct Event {
     operation: String,
     requested: usize,
     transferred: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stop: Option<Stop>,
     site: String,
 }
 
@@ -86,6 +173,9 @@ impl Run {
     }
 
     pub fn emit(&self) {
+        if let Some(i) = &self.interruption {
+            eprint!("Phase {} {:?} after {} bytes. ", i.phase, i.stop, i.after);
+        }
         eprintln!(
             "TCP replay {:?} (read {}, write {}, {} requests)",
             self.outcome,
@@ -109,6 +199,10 @@ pub(super) struct Tcp<'a> {
     services: Vec<&'a Service>,
     sources: &'a Sources,
     phases: &'a [&'a Exchange],
+    // An interrupted run ends in its selected phase. The preceding phases
+    // always use the ordinary stream contract.
+    terminal: Option<(usize, &'a Interruption)>,
+    injected: bool,
     phase: usize,
     read: usize,
     written: usize,
@@ -116,13 +210,22 @@ pub(super) struct Tcp<'a> {
 }
 
 impl Tcp<'_> {
+    fn interruption(&self) -> Option<&Interruption> {
+        let (index, stop) = self.terminal?;
+        (self.phase == index).then_some(stop)
+    }
+
     fn complete(&self) -> bool {
+        if let Some(i) = self.interruption() {
+            return self.injected && (i.stop.writing() || self.written == i.reply.len());
+        }
         let phase = self.phases[self.phase];
         self.read == phase.input.len() && self.written == phase.output.len()
     }
 
     fn advance(&mut self) {
-        while self.complete() && self.phase + 1 < self.phases.len() {
+        while self.interruption().is_none() && self.complete() && self.phase + 1 < self.phases.len()
+        {
             self.phase += 1;
             self.read = 0;
             self.written = 0;
@@ -151,7 +254,7 @@ impl Tcp<'_> {
         scope: &Scope<'_>,
         stack: &mut [Value<'_>],
         span: &Span,
-    ) -> Result<usize, Aborted> {
+    ) -> Result<Result<usize, Failure>, Aborted> {
         if self.run.events.len() >= REQUESTS {
             self.run.outcome = Outcome::Unknown;
             return Err(Aborted);
@@ -184,60 +287,110 @@ impl Tcp<'_> {
             operation: format!("{}.{op}", host::name(&service.name)),
             requested: 0,
             transferred: 0,
+            stop: None,
             site,
         };
-        let phase = self.phases[self.phase];
         let result = match (op, args) {
             ("read", [_, dest]) => {
                 let dest = writable(stack, scope.slot(*dest));
                 event.requested = dest.len();
-                let n = dest
-                    .len()
-                    .min(self.run.schedule.read)
-                    .min(phase.input.len() - self.read);
-                if n == 0 && !dest.is_empty() {
-                    Err(self.mismatch("read before the expected reply or past the final input"))
+                if dest.is_empty() {
+                    Ok(Ok(0))
                 } else {
-                    dest[..n].copy_from_slice(&phase.input[self.read..self.read + n]);
-                    self.read += n;
-                    Ok(n)
+                    self.receive(Some(dest), &mut event)
                 }
             }
-            ("wait", [_]) if self.read == phase.input.len() => {
-                Err(self.mismatch("wait without available input"))
-            }
-            ("wait", [_]) => Ok(0),
+            ("wait", [_]) => self.receive(None, &mut event),
             ("write", [_, data]) => {
                 let bytes = stack[scope.slot(*data)].bytes(stack);
                 event.requested = bytes.len();
-                let n = bytes.len().min(self.run.schedule.write);
-                if self.read != phase.input.len() {
-                    Err(self.mismatch("write before consuming the input"))
-                } else if let Some((i, actual)) = bytes[..n]
-                    .iter()
-                    .enumerate()
-                    .find(|(i, b)| phase.output.get(self.written + i) != Some(*b))
-                {
-                    let offset = self.written + i;
-                    let expected = phase
-                        .output
-                        .get(offset)
-                        .map_or_else(|| "end of reply".into(), |b| format!("0x{b:02x}"));
-                    Err(self.mismatch(&format!(
-                        "output byte {offset}: expected {expected}, got 0x{actual:02x}"
-                    )))
+                if bytes.is_empty() {
+                    Ok(Ok(0))
                 } else {
-                    self.written += n;
-                    Ok(n)
+                    self.send(bytes, &mut event)
                 }
             }
             _ => Err(Aborted),
         };
-        if let Ok(n) = result {
+        if let Ok(Ok(n)) = result {
             event.transferred = n;
         }
         self.run.events.push(event);
         result
+    }
+
+    fn inject(&mut self, stop: Stop, event: &mut Event) -> Result<usize, Failure> {
+        self.injected = true;
+        event.stop = Some(stop);
+        stop.result()
+    }
+
+    fn receive(
+        &mut self,
+        dest: Option<&mut [u8]>,
+        event: &mut Event,
+    ) -> Result<Result<usize, Failure>, Aborted> {
+        if self.injected {
+            return Err(self.mismatch("receive after terminal interruption"));
+        }
+        let input = &self.phases[self.phase].input;
+        let mut end = input.len();
+        if let Some(i) = self.interruption().filter(|i| !i.stop.writing()) {
+            end = i.after;
+            if self.read == end {
+                return match (i.stop, dest) {
+                    (Stop::CancelWait, Some(_)) => Err(self.mismatch("expected wait before read")),
+                    (Stop::CancelWait, None) | (_, Some(_)) => Ok(self.inject(i.stop, event)),
+                    // Readiness does not guarantee that the following read succeeds.
+                    (_, None) => Ok(Ok(0)),
+                };
+            }
+        }
+        if self.read == end {
+            return Err(self.mismatch("receive before the expected reply or past the final input"));
+        }
+        let Some(dest) = dest else { return Ok(Ok(0)) };
+        let n = dest.len().min(self.run.schedule.read).min(end - self.read);
+        dest[..n].copy_from_slice(&input[self.read..self.read + n]);
+        self.read += n;
+        Ok(Ok(n))
+    }
+
+    fn send(&mut self, bytes: &[u8], event: &mut Event) -> Result<Result<usize, Failure>, Aborted> {
+        let phase = self.phases[self.phase];
+        let output = match self.interruption() {
+            Some(i) if self.injected && !i.stop.writing() => &i.reply,
+            Some(_) if self.injected => {
+                return Err(self.mismatch("write after terminal write failure"));
+            }
+            _ if self.read != phase.input.len() => {
+                return Err(self.mismatch("write before consuming the input"));
+            }
+            _ => &phase.output,
+        };
+        // Compare the request even when only a prefix succeeds.
+        if let Some((i, actual)) = bytes
+            .iter()
+            .enumerate()
+            .find(|(i, b)| output.get(self.written + i) != Some(*b))
+        {
+            let offset = self.written + i;
+            let expected = output
+                .get(offset)
+                .map_or_else(|| "end of reply".into(), |b| format!("0x{b:02x}"));
+            return Err(self.mismatch(&format!(
+                "output byte {offset}: expected {expected}, got 0x{actual:02x}"
+            )));
+        }
+        let mut n = bytes.len().min(self.run.schedule.write);
+        if let Some(i) = self.interruption().filter(|i| i.stop.writing()) {
+            if self.written == i.after {
+                return Ok(self.inject(i.stop, event));
+            }
+            n = n.min(i.after - self.written);
+        }
+        self.written += n;
+        Ok(Ok(n))
     }
 }
 
@@ -286,17 +439,50 @@ impl Program {
         entry: usize,
         sources: &Sources,
         phases: &[&Exchange],
+        plan: &StreamPlan,
+    ) -> Result<Vec<Run>, String> {
+        let mut runs = vec![];
+        for &schedule in &plan.schedules {
+            runs.push(self.run_tcp(entry, sources, phases, schedule, None)?);
+            for (index, phase) in phases.iter().enumerate() {
+                for interruption in &phase.interruptions {
+                    runs.push(self.run_tcp(
+                        entry,
+                        sources,
+                        phases,
+                        schedule,
+                        Some((index, interruption)),
+                    )?);
+                }
+            }
+        }
+        Ok(runs)
+    }
+
+    fn run_tcp(
+        &self,
+        entry: usize,
+        sources: &Sources,
+        phases: &[&Exchange],
         schedule: Schedule,
+        terminal: Option<(usize, &Interruption)>,
     ) -> Result<Run, String> {
         let tcp = Tcp {
             services: self.stream_services(entry)?,
             sources,
             phases,
+            terminal,
+            injected: false,
             phase: 0,
             read: 0,
             written: 0,
             run: Run {
                 schedule,
+                interruption: terminal.map(|(phase, i)| Injection {
+                    phase,
+                    stop: i.stop,
+                    after: i.after,
+                }),
                 outcome: Outcome::Unsupported,
                 work: 0,
                 work_limit: WORK,

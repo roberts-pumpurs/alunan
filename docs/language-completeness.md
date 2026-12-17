@@ -47,6 +47,7 @@ subset leaves the rest of a proposal open.
 | 0110, 0111, 0140 | [Required Lean proofs](adr/0140-required-lean-proofs.md) check the selected packages before installation or launch. The [WebSocket test](../tests/verification.py) changes a parser guard and proof imports and checks the resulting failures. | Dependency-free Lean projects on macOS. No evidence reuse. |
 | 0107, 0110, 0111, 0112, 0141 | [Finite Veil jobs](adr/0141-finite-models.md) check nine WebSocket fragment states and replay two charges after a lost reply. Protocol and trace views preserve repeated actions. | Deterministic action labels on macOS. Temporal checks and proof dependency views remain open. |
 | 0106, 0111, 0142 | [TCP replay](adr/0142-stream-replay.md) runs the checked WebSocket server through upgrade, fragments, ping and close. A changed echo opcode fails at step 4. | One simulated connection with successful transfers. No general refinement proof. |
+| 0106, 0110, 0111, 0143 | [Interrupted TCP transfers](adr/0143-stream-interruptions.md) exercise 42 cases in the interpreter and native server. A close after a partial echo blocks check, build and run. | One fault per run at a declared byte offset. The native comparison runs outside the verifier. |
 
 ### What changed after writing the WebSocket pair
 

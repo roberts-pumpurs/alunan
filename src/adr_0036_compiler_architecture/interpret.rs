@@ -1228,14 +1228,21 @@ impl Program {
                                     Ok(method) => method,
                                     Err(index) => {
                                         let result = if REPLAY {
-                                            Ok(work.tcp.as_mut().unwrap().request(
+                                            // Replay compares the entire requested write even
+                                            // if the provider accepts only one byte.
+                                            if let [_, data] = args.as_slice()
+                                                && body.locals[*data].0 == Ty::Bytes
+                                            {
+                                                work.charge(get(*data).bytes(stack).len())?;
+                                            }
+                                            work.tcp.as_mut().unwrap().request(
                                                 index,
                                                 *slot,
                                                 args,
                                                 &scope,
                                                 stack,
                                                 &body.sites[instr.site],
-                                            )?)
+                                            )?
                                         } else {
                                             self.services[index].request(args, &scope, stack)
                                         };

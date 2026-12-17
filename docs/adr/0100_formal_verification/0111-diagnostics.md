@@ -6,7 +6,9 @@ Status: Proposed
 the dependency-free Lean subset on macOS. Proof runs start clean.
 [ADR 0141](../0141-finite-models.md) adds finite Veil jobs and model
 replay. [ADR 0142](../0142-stream-replay.md) replays one concrete
-WebSocket connection. General provider replay and evidence reuse remain open.
+WebSocket connection. [ADR 0143](../0143-stream-interruptions.md)
+adds interrupted transfers and checks declared replays before launch.
+General provider replay and evidence reuse remain open.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

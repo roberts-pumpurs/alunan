@@ -589,7 +589,16 @@ impl Plan<'_> {
                         Ok(graph) => {
                             if let Err(message) = report.check(&graph, replay) {
                                 report.failed(message);
-                            } else if report.completed() && replay.is_some() && job.tcp() {
+                            } else if report.completed()
+                                && job.tcp()
+                                && matches!(
+                                    self.command,
+                                    Command::Required
+                                        | Command::Suite
+                                        | Command::Explain(_)
+                                        | Command::Replay(_)
+                                )
+                            {
                                 let (unit, entry) = checked.ok_or("missing TCP replay root")?;
                                 report.replay_tcp(unit, entry)?;
                             } else if report.completed()

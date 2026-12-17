@@ -11,9 +11,21 @@ structure Event where
   site : String
   deriving ToJson
 
+inductive Stop where
+  | cancelWait | cancelRead | timeoutRead | eof | cancelWrite | timeoutWrite | writeZero
+  deriving ToJson
+
+-- A terminal alternative at a byte boundary within one exchange.
+structure Interruption where
+  stop : Stop
+  after : Nat
+  reply : List Nat
+  deriving ToJson
+
 structure Exchange where
   input : List Nat
   output : List Nat
+  interruptions : List Interruption := []
   deriving ToJson
 
 structure Schedule where

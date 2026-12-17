@@ -156,6 +156,9 @@ impl Graph {
                 {
                     return Err(format!("invalid or ambiguous transition at state {index}"));
                 }
+                if let Some(wire) = &edge.wire {
+                    wire.validate()?;
+                }
                 sites.insert(e.site.clone());
                 if seen.insert(edge.destination) {
                     work.push_back(edge.destination);
@@ -364,23 +367,28 @@ impl Report {
             self.evidence = Kind::Replay;
             self.trace = Some(path);
         }
+        if let Some(stream) = &self.stream {
+            stream.validate_path(&self.phases(stream)?)?;
+        }
         Ok(())
     }
 
-    pub fn replay_tcp(&mut self, unit: &Checked, entry: usize) -> Result<(), String> {
-        let stream = self.stream.as_ref().ok_or("missing stream plan")?;
+    fn phases<'a>(&'a self, stream: &'a StreamPlan) -> Result<Vec<&'a Exchange>, String> {
         let path = self.trace.as_ref().ok_or("missing replay trace")?;
         let mut phases = vec![&stream.setup];
         for step in &path.steps {
             phases.push(step.edge.wire.as_ref().ok_or("missing stream exchange")?);
         }
         phases.push(&stream.finish);
-        for &schedule in &stream.schedules {
-            self.concrete.push(
-                unit.program
-                    .replay_tcp(entry, &unit.sources, &phases, schedule)?,
-            );
-        }
+        Ok(phases)
+    }
+
+    pub fn replay_tcp(&mut self, unit: &Checked, entry: usize) -> Result<(), String> {
+        let stream = self.stream.as_ref().ok_or("missing stream plan")?;
+        self.concrete =
+            unit.program
+                .replay_tcp(entry, &unit.sources, &self.phases(stream)?, stream)?;
+        self.evidence = Kind::Replay;
         Ok(())
     }
 
@@ -403,7 +411,7 @@ impl Report {
                 serde_json::to_string(self).map_err(|e| e.to_string())?
             );
         } else if command != Command::Required || code != 0 {
-            let task = if self.evidence == Kind::Replay {
+            let task = if matches!(command, Command::Replay(_)) && self.evidence == Kind::Replay {
                 "replayed"
             } else {
                 "finite model"
@@ -423,8 +431,15 @@ impl Report {
             if let Some(root) = &self.coverage_intent {
                 eprintln!("Coverage intent {root}. No implementation proof.");
             }
-            for run in &self.concrete {
-                run.emit();
+            if !self.concrete.is_empty() {
+                let matched = self.concrete.iter().filter(|r| r.status() == 0).count();
+                eprintln!(
+                    "TCP replay matched {matched} of {} runs",
+                    self.concrete.len()
+                );
+                for run in self.concrete.iter().filter(|r| r.status() != 0) {
+                    run.emit();
+                }
             }
             if matches!(command, Command::Explain(_)) {
                 println!(

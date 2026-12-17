@@ -54,7 +54,12 @@ the four steps and render the full nine-state graph.
 [ADR 0142](../../docs/adr/0142-stream-replay.md) explains how replay
 calls [connection](src/bin/server.alu) with a simulated stream.
 The one-byte schedule checks the upgrade, pong, text echo and close
-in 325 requests.
+in 325 requests. The [interruption tests](../../docs/adr/0143-stream-interruptions.md)
+repeat the exchange with cancellation, timeouts, EOF and zero writes.
+Run `python3 tests/finite.py` from the repository root after the
+[Veil setup](../../docs/adr/0141-finite-models.md#running-the-checks).
+The test builds a native server with a socket wrapper and compares
+all 42 exchanges through EOF on macOS.
 
 The upgrade calls [SHA-1](../../src/library/sha1.alu) and
 [Base64](../../src/library/base64.alu) in core. The client asks the

@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from stream_replay import compare_native
+
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "examples/websocket"
 VERIFY = ROOT / "verification"
@@ -93,6 +95,49 @@ class Package:
         return json.loads(result.stdout)
 
 
+def check_interruptions(runs, phases, schedules):
+    observed = []
+    for run in runs:
+        assert run["outcome"] == "matched", run["diagnostic"]
+        fault = run["interruption"]
+        events = run["events"]
+        if fault is None:
+            assert all("stop" not in e for e in events)
+            continue
+        index = fault["phase"]
+        cause = fault["stop"]
+        observed.append((run["schedule"], index, cause, fault["after"]))
+        (failed,) = (e for e in events if "stop" in e)
+        assert failed["phase"] == index and failed["stop"] == cause
+        assert failed["transferred"] == 0
+        before = events[: failed["occurrence"] - 1]
+        after = events[failed["occurrence"] :]
+        assert all(e["phase"] == index for e in after)
+        writing = cause in ("cancelWrite", "writeZero", "timeoutWrite")
+        operation = "NetSend.write" if writing else "NetReceive.read"
+        assert failed["operation"] == (
+            "NetReceive.wait" if cause == "cancelWait" else operation
+        )
+        accepted = sum(
+            e["transferred"]
+            for e in before
+            if e["phase"] == index and e["operation"] == operation
+        )
+        assert accepted == fault["after"]
+        if index and cause in ("cancelWait", "cancelRead"):
+            assert all(e["operation"] == "NetSend.write" for e in after)
+            assert sum(e["transferred"] for e in after) == 4
+        else:
+            assert not after, (fault, after)
+    assert observed == [
+        (schedule, i, fault["stop"], fault["after"])
+        for schedule in schedules
+        for i, phase in enumerate(phases)
+        for fault in phase["interruptions"]
+    ]
+    assert len(observed) == 39
+
+
 def fragments(work):
     shutil.copytree(APP / "src", work / "src")
     shutil.copy(APP / "alunan.toml", work)
@@ -114,7 +159,7 @@ def fragments(work):
     assert "concrete" not in record
     replayed = pkg.replay_json()
     assert replayed["outcome"] == "established" and replayed["evidence"] == "replay"
-    runs = replayed["concrete"]
+    runs = [r for r in replayed["concrete"] if r["interruption"] is None]
     assert [r["schedule"] for r in runs] == record["stream"]["schedules"]
     steps = record["trace"]["steps"]
     phases = [
@@ -122,6 +167,7 @@ def fragments(work):
         *(step["edge"]["wire"] for step in steps),
         record["stream"]["finish"],
     ]
+    check_interruptions(replayed["concrete"], phases, record["stream"]["schedules"])
     assert bytes(phases[2]["output"]) == b"\x8a\x01?"
     assert bytes(phases[4]["output"]) == b"\x81\x02ab"
     for run in runs:
@@ -142,6 +188,8 @@ def fragments(work):
                 )
     assert len(runs[0]["events"]) < len(runs[1]["events"]) < len(runs[2]["events"])
     print("Replayed upgrade, pong, fragmented echo and close with partial transfers")
+    source = pkg.run("dump-c", "--locked", "--bin", "server").stdout
+    compare_native(work, source, phases, replayed["concrete"])
     protocol = pkg.graph("protocol")
     assert protocol["evidence"] == record
     assert len(protocol["nodes"]) == 9 and len(protocol["edges"]) == 14
@@ -176,6 +224,12 @@ def fragments(work):
     mismatch = pkg.replay_json(1)
     assert mismatch["outcome"] == "established"
     for run in mismatch["concrete"]:
+        fault = run["interruption"]
+        if fault and (
+            fault["phase"] < 4 or fault["phase"] == 4 and fault["stop"] == "cancelRead"
+        ):
+            assert run["outcome"] == "matched"
+            continue
         assert run["outcome"] == "mismatch"
         assert (
             "step 4" in run["diagnostic"]
@@ -195,7 +249,9 @@ def fragments(work):
     divergent = pkg.replay_json(1)
     assert divergent["outcome"] == "violated"
     assert all(
-        "expected 0x82, got 0x81" in r["diagnostic"] for r in divergent["concrete"]
+        "expected 0x82, got 0x81" in r["diagnostic"]
+        for r in divergent["concrete"]
+        if r["interruption"] is None
     )
     for cmd in [
         ["check"],
@@ -210,6 +266,62 @@ def fragments(work):
     wrong = pkg.explore("error", 2)
     assert "wrong property" in wrong["diagnostic"] and not wrong["completed"]
     print("Rejected a different property from the same model")
+
+
+def shutdown(work):
+    shutil.copytree(APP / "src", work / "src")
+    shutil.copy(APP / "alunan.toml", work)
+    pkg = Package(work, APP / "model", APP / "fragments.toml")
+    pkg.select("interleaved")
+    binary = work / "client"
+    pkg.run("build", "--bin", "client", "--locked", "-o", binary)
+    old = binary.stat()
+    server = work / "src/bin/server.alu"
+    original = server.read_text()
+    before, deliver = original.split("fn deliver", 1)
+    server.write_text(
+        before
+        + "fn deliver"
+        + deliver.replace(
+            "Err(_) => false",
+            """Err(_) => {
+                discard sendServer(stream, Opcode.Close, CloseCode.Normal.payload());
+                false
+            }""",
+            1,
+        )
+    )
+    for cmd in [
+        ["check"],
+        ["run", "--bin", "client"],
+        ["build", "--bin", "client", "-o", binary],
+    ]:
+        failure = pkg.run(*cmd, "--locked", status=1)
+        assert "established on finite model" in failure.stderr
+        assert "matched 33 of 42 runs" in failure.stderr
+        assert "write after terminal write failure" in failure.stderr
+        assert binary.stat() == old
+    print("A close after a partial echo blocked check, client launch and installation")
+    server.write_text(
+        original.replace("CloseCode.GoingAway.payload()", "CloseCode.Normal.payload()")
+    )
+    result = json.loads(pkg.run("verify", "--locked", "--json", status=1).stdout)
+    assert result["outcome"] == "established"
+    mismatches = [r for r in result["concrete"] if r["outcome"] == "mismatch"]
+    assert len(mismatches) == 9
+    for run in mismatches:
+        assert run["interruption"]["stop"] in ("cancelRead", "cancelWait")
+        assert "expected 0xe9, got 0xe8" in run["diagnostic"]
+    print("Caught a wrong shutdown code after cancelled reads and waits")
+    server.write_text(
+        original.replace(
+            "discard sendServer(stream, Opcode.Close, CloseCode.GoingAway.payload());",
+            "return ();",
+        )
+    )
+    explained = pkg.run("verify", "explain", pkg.claim, "--locked", status=1)
+    assert "returned before finishing the exchange" in explained.stderr
+    print("Caught an omitted shutdown close")
 
 
 def stream_limits(work):
@@ -305,6 +417,8 @@ def retry(work):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         fragments(Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
+        shutdown(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         stream_limits(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
