@@ -1,0 +1,137 @@
+use alloc::*;
+use core::bytes::find;
+use core::fmt::formatInto;
+use crate::matches;
+use std::fs::*;
+use std::io::*;
+
+type ScanError = ReadError | WriteFailure | OutOfMemory | Full | Overflow;
+
+effect Input {
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError>;
+}
+
+handler StandardInput implements Input {
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError> needs Stdin {
+        Stdin.read(&mut into)
+    }
+}
+
+handler FileInput<S>(file: &mut ReadFile<S>) implements Input {
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError> needs FsRead<S> {
+        readInto(file, &mut into)
+    }
+}
+
+pub fn validPattern(pattern: Bytes) -> Bool {
+    pattern.len() > 0 && find(pattern, b'\n') == pattern.len()
+}
+
+pub fn searchStdin<A>(pattern: Bytes, alloc: &mut Allocator<A>) -> Int
+    needs Stdin, Stdout, Stderr, Alloc<A>, Free<A>, Stall {
+    let result = handle scan(b"", b"<stdin>", pattern, alloc) with StandardInput;
+    status(b"<stdin>", move result)
+}
+
+pub fn searchFile<S, A>(
+    root: &ReadDir<S>, path: Bytes, prefix: Bytes, pattern: Bytes, alloc: &mut Allocator<A>
+) -> Int needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Stdout, Stderr, Alloc<A>, Free<A>, Stall {
+    let mut file = match root.openRead(path) {
+        Ok(owner) => move owner,
+        Err(_) => { return failAt(path, b"cannot open file"); },
+    };
+    let result = scanFile(&mut file, prefix, path, pattern, alloc);
+    match ReadFile.close(move file) {
+        Ok(_) => {},
+        Err(_) => { return failAt(path, b"close failed"); },
+    };
+    status(path, move result)
+}
+
+fn scanFile<S, A>(
+    file: &mut ReadFile<S>, prefix: Bytes, path: Bytes, pattern: Bytes, alloc: &mut Allocator<A>
+) -> Result<Bool, ScanError> needs FsRead<S>, Stdout, Alloc<A>, Free<A>, Stall {
+    handle scan(prefix, path, pattern, alloc) with FileInput(&mut file)
+}
+
+fn status(path: Bytes, result: Result<Bool, ScanError>) -> Int needs Stderr {
+    match move result {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_: ReadError) => failAt(path, b"read failed"),
+        Err(_: WriteFailure) => fail(b"search: write failed"),
+        Err(_: OutOfMemory) => fail(b"search: out of memory"),
+        Err(_: Full) => failAt(path, b"line number too long"),
+        Err(_: Overflow) => failAt(path, b"too many lines"),
+    }
+}
+
+fn failAt(path: Bytes, message: Bytes) -> Int needs Stderr {
+    discard Stderr.write(b"search: ");
+    discard Stderr.write(path);
+    discard Stderr.write(b": ");
+    fail(message)
+}
+
+pub fn fail(message: Bytes) -> Int needs Stderr {
+    discard Stderr.line(message);
+    2
+}
+
+fn scan<A>(prefix: Bytes, path: Bytes, pattern: Bytes, alloc: &mut Allocator<A>)
+    -> Result<Bool, ScanError> needs Input, Stdout, Alloc<A>, Free<A>, Stall {
+    let mut chunk = [0u8; 8192];
+    let mut pending: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move pending, alloc);
+
+    let mut found = false;
+    let mut number = 1;
+    loop {
+        let n = Input.read(&mut chunk)?;
+        if n == 0 {
+            if pending.len() > 0 && report(prefix, path, number, pending.bytes(), pattern)? {
+                found = true;
+            }
+            return Ok(found);
+        }
+
+        let mut start = 0;
+        let mut end = 0;
+        while end < n {
+            if chunk[end] == b'\n' {
+                let part = &chunk[start..end];
+                let line = if pending.len() == 0 {
+                    part
+                } else {
+                    appendGrowing(&mut pending, part, alloc)?;
+                    pending.bytes()
+                };
+                if report(prefix, path, number, line, pattern)? { found = true; }
+                pending.clear();
+                number = checkedAdd(number, 1)?;
+                start = end + 1;
+            }
+            end += 1;
+        }
+        if start < n {
+            appendGrowing(&mut pending, &chunk[start..n], alloc)?;
+        }
+    }
+}
+
+fn report(prefix: Bytes, path: Bytes, number: usize, line: Bytes, pattern: Bytes)
+    -> Result<Bool, WriteFailure | Full> needs Stdout, Stall {
+    if !matches(line, pattern) { return Ok(false); }
+
+    let mut location = [b':'; 22];
+    let n = formatInto(number, &mut location[1..21])?;
+    writeAll(prefix)?;
+    writeAll(path)?;
+    writeAll(&location[0..n + 2])?;
+    writeAll(line)?;
+    writeAll(b"\n")?;
+    Ok(true)
+}
