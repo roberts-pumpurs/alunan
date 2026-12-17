@@ -348,7 +348,7 @@ impl Build<'_> {
             let contract = match call.mode {
                 Mode::Foreign => {
                     let mut needs = format!("needs {}, Abort, Stall", dep.effect);
-                    if matches!(signature.output.payload(), Payload::Owner(_)) {
+                    if signature.output.owner().is_some() {
                         needs.push_str(", Alloc<rust::system>");
                     }
                     if signature.consumes() {
@@ -642,11 +642,6 @@ fn write_entry(
         };
         writeln!(prepare, "    let owner = unsafe {{ {expression} }};").unwrap();
     }
-    let slot = match signature.output.payload() {
-        Payload::U32 => "u32",
-        Payload::Array(_) => "u8",
-        Payload::Owner(_) => "*mut c_void",
-    };
     let ret = match signature.output {
         Output::Value(Payload::U32) => " -> u32",
         Output::Value(Payload::Owner(_)) => " -> *mut c_void",
@@ -654,7 +649,16 @@ fn write_entry(
             params.push("ok: *mut u8".into());
             ""
         }
-        Output::Result(_) => {
+        Output::OptionU8 => {
+            params.push("out: *mut u8".into());
+            " -> u8"
+        }
+        Output::Result(payload) => {
+            let slot = match payload {
+                Payload::U32 => "u32",
+                Payload::Array(_) => "u8",
+                Payload::Owner(_) => "*mut c_void",
+            };
             params.push(format!("ok: *mut {slot}, err: *mut u32"));
             " -> u8"
         }
@@ -670,7 +674,7 @@ fn write_entry(
         "alunan_adapter_{adapter}::invoke_{index}({})",
         args.join(", ")
     );
-    let store = match signature.output.payload() {
+    let store = |payload| match payload {
         Payload::U32 => "unsafe { ok.write(value) };".into(),
         Payload::Owner(id) => format!("unsafe {{ ok.write(publish::<Owner{}>(value)) }};", id.0),
         Payload::Array(0) => "let _ = value;".into(),
@@ -681,15 +685,25 @@ fn write_entry(
         Output::Value(Payload::Owner(id)) => {
             writeln!(root, "    publish::<Owner{}>({call})", id.0).unwrap()
         }
-        Output::Value(Payload::Array(_)) => {
+        Output::Value(payload @ Payload::Array(_)) => {
+            let store = store(payload);
             writeln!(root, "    let value = {call};\n    {store}").unwrap()
         }
-        Output::Result(_) => writeln!(
+        Output::OptionU8 => writeln!(
             root,
             r#"    match {call} {{
-        Ok(value) => {{ {store} 0 }}
-        Err(code) => {{ unsafe {{ err.write(code) }}; 1 }}
+        None => 0,
+        Some(value) => {{ unsafe {{ out.write(value) }}; 1 }}
     }}"#
+        )
+        .unwrap(),
+        Output::Result(payload) => writeln!(
+            root,
+            r#"    match {call} {{
+        Ok(value) => {{ {} 0 }}
+        Err(code) => {{ unsafe {{ err.write(code) }}; 1 }}
+    }}"#,
+            store(payload)
         )
         .unwrap(),
     }

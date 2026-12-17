@@ -1311,7 +1311,7 @@ static uint8_t respond{index}(void *raw, uint32_t value, uint32_t *code) {{
                 args.join(", ")
             }
         };
-        if matches!(native.signature.output.payload(), RustPayload::Array(_)) {
+        if native.signature.output.array_len().is_some() {
             view.push("Array out");
             params.push("uint8_t *");
             args.push("out.data");
@@ -1327,6 +1327,26 @@ static uint8_t respond{index}(void *raw, uint32_t value, uint32_t *code) {{
                 let params = prototype(&params);
                 let args = args.join(", ");
                 writeln!(c,"extern {ret} {symbol}({params});\nstatic {wrapper} alu_rust_{index}({view}) {{ {before}{symbol}({args});{after} }}").unwrap();
+            }
+            Output::OptionU8 => {
+                params.push("uint8_t *");
+                args.push("&byte");
+                let params = params.join(", ");
+                let args = args.join(", ");
+                let none = OptionItem::NO_BYTE;
+                writeln!(
+                    c,
+                    r#"extern uint8_t {symbol}({params});
+static uint16_t alu_rust_{index}({view}) {{
+    uint8_t byte;
+    switch ({symbol}({args})) {{
+    case 0: return {none};
+    case 1: return byte;
+    default: abort();
+    }}
+}}"#
+                )
+                .unwrap();
             }
             Output::Result(payload) => {
                 let (result, value, slot) = match payload {

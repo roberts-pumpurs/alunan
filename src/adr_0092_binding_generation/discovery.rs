@@ -355,15 +355,22 @@ impl Document {
         let path = self.paths.get(&resolved_path.id)?;
         let params = &resolved_path.args.as_ref()?.angle_bracketed;
         if path.kind != "enum"
-            || path.path != ["core", "result", "Result"]
             || self.external_crates.get(&path.crate_id)?.name != "core"
             || !params.constraints.is_empty()
-            || params.args.len() != 2
-            || !params.args[1].r#type.primitive("u32")
         {
             return None;
         }
-        Some(Output::Result(payload(&params.args[0].r#type)?))
+        match params.args.as_slice() {
+            [item] if path.path == ["core", "option", "Option"] && item.r#type.primitive("u8") => {
+                Some(Output::OptionU8)
+            }
+            [ok, err]
+                if path.path == ["core", "result", "Result"] && err.r#type.primitive("u32") =>
+            {
+                Some(Output::Result(payload(&ok.r#type)?))
+            }
+            _ => None,
+        }
     }
 
     pub fn parse(json: &[u8], producer: &str) -> Result<Self, String> {
@@ -466,7 +473,7 @@ impl Document {
             .as_ref()
             .ok_or("expected a Rust function")?;
         let unsupported = || {
-            "expected a safe Rust fn taking an optional owner and optional byte input and returning u32, [u8; N] or a movable struct, optionally in Result<_, u32>"
+            "expected a safe Rust fn taking an optional owner and optional byte input and returning u32, [u8; N] or a movable struct, optionally in Result<_, u32>, or returning Option<u8>"
                 .to_string()
         };
         if f.header.is_unsafe
@@ -527,7 +534,7 @@ impl Document {
             (true, Output::Result(Payload::U32)) => Some(super::Visitor::Result),
             _ => return Err(unsupported()),
         };
-        if owner.is_some() && matches!(output.payload(), Payload::Owner(_)) {
+        if owner.is_some() && output.owner().is_some() {
             return Err(unsupported());
         }
         Ok(Resolved {

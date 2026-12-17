@@ -62,6 +62,68 @@ uint8_t {symbol}(uint8_t *data, size_t len, uint32_t *ok, uint32_t *err) {{
 }
 
 #[test]
+fn rust_option_u8_writes_only_some_and_rejects_a_forged_tag() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::create_dir_all(dir.join("codec/src")).unwrap();
+    std::fs::create_dir(dir.join("src")).unwrap();
+    for file in ["alunan.toml", "alunan.lock", "codec/Cargo.toml"] {
+        std::fs::copy(Path::new("examples/rust-hex").join(file), dir.join(file)).unwrap();
+    }
+    std::fs::write(
+        dir.join("codec/src/lib.rs"),
+        "#![no_std]\npub fn first(b: &[u8]) -> Option<u8> { b.first().copied() }",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/main.alu"),
+        r#"use foreign rust::hex::first;
+fn main() -> Int needs Foreign<rust::hex>, Abort, Stall {
+    let saved = first(b"");
+    let Some(value) = move saved else { return 0; };
+    1
+}"#,
+    )
+    .unwrap();
+    let unit = load(dir);
+    let program = compiler::compile_saved(unit.declarations, unit.visibility, false, None).unwrap();
+    let symbol = &program.aliases.visibility.rust.calls[0]
+        .native
+        .as_ref()
+        .unwrap()
+        .symbol;
+    let exe = dir.join("option");
+    let probe = format!(
+        r#"
+#include <stddef.h>
+#include <stdint.h>
+extern uint8_t {symbol}(const uint8_t *, size_t, uint8_t *);
+int main(void) {{
+    uint8_t out = 73;
+    if ({symbol}(NULL, 0, &out) != 0 || out != 73) return 1;
+    for (unsigned i = 0; i <= 255; ++i) {{
+        uint8_t byte = i;
+        if ({symbol}(&byte, 1, &out) != 1 || out != byte) return 2;
+    }}
+    return 0;
+}}"#
+    );
+    distribution::build(&probe, &exe, false, Some(&unit.bridge.unwrap().archive)).unwrap();
+    assert_eq!(Command::new(&exe).status().unwrap().code(), Some(0));
+
+    let mut caller = native::emit(&program, &unit.sources.text).unwrap();
+    caller.push_str(&format!(
+        r#"
+uint8_t {symbol}(const uint8_t *data, size_t len, uint8_t *out) {{
+    return 2;
+}}"#
+    ));
+    distribution::build(&caller, &exe, false, None).unwrap();
+    let status = Command::new(&exe).current_dir(dir).status().unwrap();
+    assert_eq!(status.signal(), Some(6));
+}
+
+#[test]
 fn rust_vec_releases_its_allocation_and_reports_a_failed_reservation() {
     let unit = load("examples/rust-median");
     let bridge = unit.bridge.unwrap();

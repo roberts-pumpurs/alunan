@@ -85,10 +85,10 @@ impl Builder<'_> {
             .as_ref()
             .ok_or_else(|| Error::new(span.clone(), "missing checked Rust binding"))?
             .signature;
-        let payload = signature.output.payload();
+        let array_len = signature.output.array_len();
         let arity = usize::from(signature.owner.is_some())
             + usize::from(signature.bytes.is_some())
-            + usize::from(matches!(payload, Payload::Array(_)));
+            + usize::from(array_len.is_some());
         if args.len() != arity {
             return Err(Error::new(
                 span.clone(),
@@ -102,7 +102,7 @@ impl Builder<'_> {
                 &path,
             )?;
         }
-        if matches!(payload, Payload::Owner(_)) {
+        if signature.output.owner().is_some() {
             self.require(&[Effect::RustAlloc], span, &path)?;
         }
         if signature.consumes() {
@@ -177,31 +177,29 @@ impl Builder<'_> {
             }
             values.push(input);
         }
-        let value = match payload {
-            Payload::Owner(id) => Ty::RustOwner(id),
-            Payload::U32 => Ty::U32,
-            Payload::Array(n) => {
-                let dest = &args[values.len()];
-                let output = self.argument(dest, Ty::ByteArray)?;
-                self.prove_rust_length(
-                    output,
-                    n,
-                    span,
-                    dest,
-                    format!("{path} returns [u8; {n}] and requires exactly {n} destination bytes"),
-                );
-                values.push(output);
-                Ty::Unit
-            }
-        };
+        if let Some(n) = array_len {
+            let dest = &args[values.len()];
+            let output = self.argument(dest, Ty::ByteArray)?;
+            self.prove_rust_length(
+                output,
+                n,
+                span,
+                dest,
+                format!("{path} returns [u8; {n}] and requires exactly {n} destination bytes"),
+            );
+            values.push(output);
+        }
         self.loans.truncate(depth);
+        let shape = |payload| match payload {
+            Payload::Owner(id) => ResultShape::RustOwner(id),
+            Payload::U32 => ResultShape::Scalar(Scalar::U32),
+            Payload::Array(_) => ResultShape::UNIT,
+        };
         let result = match signature.output {
-            Output::Value(_) => value,
-            Output::Result(_) => Ty::Result(
-                match value {
-                    Ty::RustOwner(id) => ResultShape::RustOwner(id),
-                    _ => ResultShape::from_value(value).unwrap(),
-                },
+            Output::OptionU8 => Ty::Optional(OptionItem::U8),
+            Output::Value(payload) => shape(payload).ty(),
+            Output::Result(payload) => Ty::Result(
+                shape(payload),
                 self.defs
                     .aliases
                     .errors(RUST_ERROR)

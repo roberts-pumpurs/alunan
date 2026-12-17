@@ -752,6 +752,93 @@ fn hex_command() -> tempfile::TempDir {
 }
 
 #[test]
+fn rust_option_u8_keeps_every_byte_distinct_from_none_and_requires_foreign_authority() {
+    let tmp = hex_command();
+    let dir = tmp.path();
+    let lib = r#"#![no_std]
+pub fn first(b: &[u8]) -> Option<u8> { b.first().copied() }"#;
+    let source = r#"use foreign rust::hex::first;
+
+fn check(data: Bytes) -> Bool needs Foreign<rust::hex>, Abort, Stall {
+    let saved = first(data);
+    let present = if let Some(byte) = &saved {
+        if data.len() == 0 { return false; }
+        byte == data[0]
+    } else { false };
+    let Some(value) = move saved else { return data.len() == 0 && !present; };
+    if data.len() == 0 { return false; }
+    present && value == data[0]
+}
+
+fn main() -> Int needs Foreign<rust::hex>, Abort, Stall {
+    if !check(b"") { return 1; }
+    if !check(b"\0a") { return 2; }
+    if !check(b"\xff") { return 3; }
+    if !check(b"AZ") { return 4; }
+    0
+}"#;
+    write(dir, "codec/src/lib.rs", lib);
+    write(dir, "src/main.alu", source);
+    ok(dir, &["check", "--locked"]);
+    let host = report(dir, &["--locked"]);
+    assert!(
+        host.contains(
+            "rust::hex::first as fn(Bytes) -> Option<u8> needs Foreign<rust::hex>, Abort, Stall"
+        ),
+        "{host}"
+    );
+    assert!(host.contains("Rust core runtime"), "{host}");
+    ok(dir, &["run", "--locked"]);
+    for (removed, reason) in [
+        ("Foreign<rust::hex>, ", "requires Foreign<rust::hex>"),
+        ("Abort, ", "requires Abort"),
+        (", Stall", "requires Stall"),
+    ] {
+        write(dir, "src/main.alu", &source.replacen(removed, "", 1));
+        err(dir, &["check", "--locked"], reason);
+    }
+    write(
+        dir,
+        "src/main.alu",
+        &source.replace("use foreign", "use reviewed"),
+    );
+    err(dir, &["check", "--locked"], "no matching admission");
+}
+
+#[test]
+fn rust_option_u8_checks_the_resolved_enum_and_compiled_signature() {
+    let tmp = hex_command();
+    let dir = tmp.path();
+    write(
+        dir,
+        "src/main.alu",
+        r#"use foreign rust::hex::first;
+fn main() -> Int needs Foreign<rust::hex>, Abort, Stall {
+    let saved = first(b"");
+    let Some(value) = move saved else { return 0; };
+    1
+}"#,
+    );
+    for (body, reason) in [
+        (
+            "pub enum Option<T> { Some(T), None } pub fn first(_: &[u8]) -> Option<u8> { Option::None }",
+            "safe Rust fn",
+        ),
+        (
+            "pub fn first(_: &[u8]) -> Option<u32> { None }",
+            "safe Rust fn",
+        ),
+        (
+            "#[cfg(doc)] pub fn first(_: &[u8]) -> Option<u8> { None }\n#[cfg(not(doc))] pub fn first(_: &[u8]) -> Option<u16> { None }",
+            "E0308",
+        ),
+    ] {
+        write(dir, "codec/src/lib.rs", &format!("#![no_std]\n{body}"));
+        err(dir, &["check", "--locked"], reason);
+    }
+}
+
+#[test]
 fn rust_decoder_preserves_the_mutated_prefix_and_propagates_the_bad_offset() {
     let tmp = hex_command();
     let dir = tmp.path();
