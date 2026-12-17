@@ -16,6 +16,9 @@ pub fn requirement(op: &Op, dest: Ty) -> Option<&'static str> {
         Op::ByteRef(_, ByteIndex::First) => {
             Some("cannot prove the view is nonempty for `.ptr`, guard the borrow with `.len() > 0`")
         }
+        Op::Index(..) if matches!(dest, Ty::Record(_)) => {
+            Some("cannot prove the record index is below the slice length")
+        }
         Op::Index(..) | Op::ByteRef(..) | Op::Store(..) => {
             Some("cannot prove the byte index is below the slice length")
         }

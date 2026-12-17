@@ -50,7 +50,7 @@ fn indexing_copies_the_specialized_record_before_growth() {
     check(SOURCE, None);
     check(
         &SOURCE.replace("items.len() > 0", "items.len() >= 0"),
-        Some("cannot prove"),
+        Some("cannot prove the record index"),
     );
     check(
         &SOURCE.replace("return Ok(hit.value);", "return Ok(items.len());"),
@@ -78,12 +78,13 @@ fn sequence_element_type_and_allocator_are_independent() {
         &SOURCE.replace("Hit<usize>, A", "Hit<usize>, Unknown"),
         Some("declared allocator identity"),
     );
-    check(
-        &SOURCE
-            .replace("collect<A>(", "collect<A, B>(other: &mut Allocator<B>, ")
-            .replace("copy hit, a", "copy hit, other"),
-        Some("allocator identity mismatch"),
-    );
+    let distinct = SOURCE.replace("collect<A>(", "collect<A, B>(other: &mut Allocator<B>, ");
+    for arg in ["copy hit, a", "move hits, a"] {
+        check(
+            &distinct.replace(arg, &arg.replace(", a", ", other")),
+            Some("allocator identity mismatch"),
+        );
+    }
     check(
         &SOURCE.replace("Alloc<X>, ", ""),
         Some("appendGrowing requires Alloc<X>"),
