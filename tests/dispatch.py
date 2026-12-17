@@ -1,4 +1,4 @@
-"""Check interleaved native server observations with verification/Dispatch.lean."""
+"""Check interleaved native server observations with verification/Scheduler.lean."""
 
 import os
 import re
@@ -174,11 +174,14 @@ def observe_admission(source, fail_first):
     ]:
         # Keep the actual fetch-add on each path. Its return is the old value.
         at = source.index(release, source.index(marker))
+        suffix, argument = (
+            (" %u", ", observed_id[i]") if event == "retire" else ("", "")
+        )
         source = (
             source[:at]
             + f"""{{
           long old = {release}
-          fprintf(stderr, "{event} %zu %td %ld\\n", (size_t)pthread_self(), {index}, old);
+          fprintf(stderr, "{event} %zu %td %ld{suffix}\\n", (size_t)pthread_self(), {index}, old{argument});
         }}"""
             + source[at + len(release) :]
         )
@@ -192,52 +195,65 @@ def observe_admission(source, fail_first):
     return source
 
 
-def accounting(log, records, failed):
-    (start, limit), *events, (stop, final) = log
+TASK_EVENTS = {"start", "frame", "park", "done", "free"}
+
+
+def event(line):
+    kind, *args = line
+    if kind in TASK_EVENTS:
+        actor, worker, slot, *rest = map(int, args)
+        if kind == "frame":
+            # The fragment replay checks the progress fields and wire bytes.
+            rest = rest[:6]
+        return kind, worker, slot, actor, *rest
+    assert kind in ("observe", "retry", "reserve", "rollback", "retire"), line
+    return kind, *map(int, args)
+
+
+def accounting(log, *, failed=False, parallel=False):
+    (start, limit), *lines, (stop, final) = log
     assert start == "limit" and stop == "final", log
+    events = tuple(event(line) for line in lines)
     if failed:
         assert [e[0] for e in events if e[0] not in ("observe", "retry")][:2] == [
             "reserve",
             "rollback",
         ], events
-    else:
+    if parallel:
         assert any(e[0] == "retry" and e[3] != e[4] for e in events), events
-    places = {row[0]: tuple(row[1][1:3]) for row in records}
-    assert sorted(places.values()) == sorted(
-        (int(w), int(s)) for kind, w, s, *_ in events if kind == "retire"
-    )
 
-    # A worker can be preempted between the atomic operation and fprintf.
-    # Find a merge of the per-worker logs consistent with every old value.
-    streams = {}
-    for kind, worker, slot, old, *extra in events:
-        if kind == "retry":
-            (expected,) = extra
-            action = f"(.retry {int(expected)})"
-        elif kind in ("rollback", "retire"):
-            action = ".release"
-        else:
-            assert kind in ("observe", "reserve")
-            action = "." + kind
-        streams.setdefault(worker, []).append((action, worker, slot, int(old)))
+    # A worker can pause between an atomic operation and fprintf. Propose
+    # an order by index, leaving the original observations intact for Lean.
+    streams, tasks = {}, []
+    for index, (kind, worker, *_) in enumerate(events):
+        streams.setdefault(worker, []).append(index)
+        if kind in TASK_EVENTS:
+            tasks.append(index)
 
-    def merge(free, remaining):
+    def merge(free, remaining, task):
         if not remaining:
             return []
         for stream in streams.values():
-            if not stream or stream[0][-1] != free:
+            if not stream:
                 continue
-            change = stream.pop(0)
-            delta = {".reserve": -1, ".release": 1}.get(change[0], 0)
-            tail = merge(free + delta, remaining - 1)
-            stream.insert(0, change)
+            index = stream[0]
+            kind, _, _, value, *_ = events[index]
+            if kind in TASK_EVENTS:
+                if index != tasks[task]:
+                    continue
+            elif value != free:
+                continue
+            stream.pop(0)
+            delta = {"reserve": -1, "rollback": 1, "retire": 1}.get(kind, 0)
+            tail = merge(free + delta, remaining - 1, task + (kind in TASK_EVENTS))
+            stream.insert(0, index)
             if tail is not None:
-                return [change, *tail]
+                return [events[index], *tail]
         return None
 
-    path = merge(int(limit), len(events))
+    path = merge(int(limit), len(events), 0)
     assert path is not None, log
-    return limit, final, path
+    return limit, final, events, path
 
 
 def masked(header, data):
@@ -275,17 +291,11 @@ def trace(binary, source, reuse=False, parallel=False, admission=None):
                 assert select.select([server.stderr], [], [], 5)[0], "no dispatch"
                 line = server.stderr.readline().decode().split()
                 assert line, server.poll()
-                if line[0] not in (
-                    "limit",
-                    "observe",
-                    "retry",
-                    "reserve",
-                    "rollback",
-                    "retire",
-                    "final",
-                ):
+                if admission is None:
                     return line
                 admission.append(line)
+                if line[0] in TASK_EVENTS:
+                    return line
 
         def sample(binding):
             row = read()
@@ -378,19 +388,108 @@ def samples(records):
     return f"[\n{rows}]"
 
 
-def witness(records):
+def witness(records, check="accepts"):
     a, b = [fields(row[1]) for row in records[:2]]
-    return f"accepts {a} {b} {samples(records)}"
+    return f"{check} {a} {b} {samples(records)}"
 
 
-def recycled(records):
+def recycled(records, check="reuse"):
     a, b, c = [fields(row[1]) for row in records[:3]]
-    return f"reuse {a} {b} {c} {samples(records[:2])} {samples(records[2:])}"
+    return f"{check} {a} {b} {c} {samples(records[:2])} {samples(records[2:])}"
+
+
+def lean_event(row):
+    kind, worker, slot, value, *extra = row
+    if kind == "frame":
+        return f".frame {fields([value, worker, slot, *extra])}"
+    if kind in TASK_EVENTS:
+        return f".{kind} ({worker}, {slot}) " + " ".join(map(str, [value, *extra]))
+    if kind in ("retry", "retire"):
+        (n,) = extra
+        action = f"(.{kind} {n})"
+    else:
+        assert not extra
+        action = "." + kind
+    return f".count ⟨{action}, ({worker}, {slot}), {value}⟩"
+
+
+def events(rows):
+    return "[\n  " + ",\n  ".join(map(lean_event, rows)) + "]"
+
+
+def history(name, run):
+    limit, final, log, order = run
+    return f"def {name} : History := ⟨{limit}, {final}, {events(log)}, {events(order)}⟩"
+
+
+def mutations(parallel, reuse):
+    changes, retried = parallel[-1], reuse[-1]
+    rollback = next(i for i, e in enumerate(retried) if e[0] == "rollback")
+    failed, rest = retried[: rollback + 1], retried[rollback + 1 :]
+    # The first failed attempt holds no task and has zero net effect.
+    # All five edits still satisfy both the counter and the slot machine.
+    substituted = [(kind, w, slot + 1, *args) for kind, w, slot, *args in failed]
+    foreign = [(kind, w + 1, slot, *args) for kind, w, slot, *args in failed]
+    examples = []
+    for order in [
+        rest,
+        failed + retried,
+        rest + failed,
+        substituted + rest,
+        foreign + retried,
+    ]:
+        examples.append(f"""
+example : let xs : List Event := {events(order)}
+          balanced reuseRun.limit reuseRun.final (xs.filterMap Event.change) = true ∧
+          lifetimes xs = true ∧ faithful reuseRun.log xs = false := by decide +kernel""")
+
+    # Insert a spurious failure, or replace the losing worker's load and
+    # failed attempts with a fresh load of the updated count.
+    i = next(i for i, e in enumerate(changes) if e[0] == "retry" and e[3] != e[4])
+    _, worker, slot, old, _ = changes[i]
+    extra = changes[: i + 1] + [("retry", worker, slot, old, old)] + changes[i + 1 :]
+    fresh = [e for e in changes[:i] if e[1] != worker]
+    fresh += [("observe", worker, slot, old), *changes[i + 1 :]]
+    for order in [extra, fresh]:
+        examples.append(f"""
+example : let xs : List Event := {events(order)}
+          balanced dualRun.limit dualRun.final (xs.filterMap Event.change) = true ∧
+          lifetimes xs = true ∧ faithful dualRun.log xs = false := by decide +kernel""")
+
+    # Keep every counter value. Change only the return path or occupant,
+    # or move a frame past the release of its slot.
+    retired = next(i for i, e in enumerate(retried) if e[0] == "retire")
+    wrong_path = retried.copy()
+    wrong_path[rollback] = ("retire", *retried[rollback][1:], 0)
+    wrong_id = retried.copy()
+    wrong_id[retired] = (*retried[retired][:-1], 2)
+    late_frame = retried.copy()
+    assert late_frame[retired - 3][0] == "frame"
+    late_frame.insert(retired, late_frame.pop(retired - 3))
+    for order in [wrong_path, wrong_id, late_frame]:
+        examples.append(f"""
+example : let xs : List Event := {events(order)}
+          balanced reuseRun.limit reuseRun.final (xs.filterMap Event.change) = true ∧
+          lifetimes xs = false ∧ faithful reuseRun.log xs = false := by decide +kernel""")
+
+    wrong_slot = retried.copy()
+    wrong_slot[rollback] = ("rollback", 0, 0, retried[rollback][-1])
+    for name, order in [
+        ("dualRun", changes[:-1]),
+        ("reuseRun", wrong_slot),
+        ("reuseRun", retried[:rollback] + rest),
+        ("dualRun", changes[:i] + changes[i + 1 :]),
+    ]:
+        examples.append(f"""
+example : balanced {name}.limit {name}.final
+    (({events(order)} : List Event).filterMap Event.change) = false := by decide +kernel""")
+    return "\n".join(examples)
 
 
 def check(work):
     source = instrument()
-    records = trace(work / "server", source)
+    single_log = []
+    records = trace(work / "server", source, admission=single_log)
     # Both tasks stay live until the last frame. Redirect only the second
     # message buffer. Identical payloads make this invisible on the wire.
     ((allocation, pointer),) = re.findall(
@@ -423,24 +522,16 @@ def check(work):
         for actor, place, *rest in dual
     ]
     recycled_run = trace(work / "reuse", source, reuse=True, admission=reuse_log)
-    limit, final, changes = accounting(parallel_log, dual, False)
-    capacity, end, retried = accounting(reuse_log, recycled_run, True)
-
-    def history(rows):
-        return (
-            "["
-            + ", ".join(
-                f"⟨{action}, ({worker}, {slot}), {old}⟩"
-                for action, worker, slot, old in rows
-            )
-            + "]"
-        )
-
-    rollback = next(i for i, e in enumerate(retried) if e[0] == ".release")
-    wrong_slot = retried.copy()
-    wrong_slot[rollback] = (".release", 0, 0, retried[rollback][-1])
-    missing = retried[:rollback] + retried[rollback + 1 :]
-    stale_load = [e for e in changes if not e[0].startswith("(.retry")]
+    # Rename one descriptor consistently across all model samples. Only
+    # the independent task history can distinguish this from a valid run.
+    fd = max(row[1][3] for row in records) + 1
+    renamed = [
+        (actor, [*place[:3], fd, *place[4:]] if actor == 0 else place, *rest)
+        for actor, place, *rest in records
+    ]
+    single = accounting(single_log)
+    parallel = accounting(parallel_log, parallel=True)
+    reuse = accounting(reuse_log, failed=True)
 
     # Carry the previous text validation offset into the new binary reader.
     # Binary echo ignores that offset, so the replies alone still agree.
@@ -458,31 +549,35 @@ def check(work):
     # Try attributing the final continuation to the retired admission.
     retired = recycled_run.copy()
     retired[4] = (0, retired[0][1], *retired[4][2:])
-    (work / "Observed.lean").write_text(f"""import Dispatch
-import Admission
-open Dispatch Admission
+    (work / "Observed.lean").write_text(f"""import Scheduler
+open Dispatch Admission Scheduler
 set_option maxHeartbeats 4000000
-theorem parallelBudget : balanced {limit} {final} {history(changes)} = true := by decide +kernel
-theorem retryBudget : balanced {capacity} {end} {history(retried)} = true := by decide +kernel
+{history("singleRun", single)}
+{history("dualRun", parallel)}
+{history("reuseRun", reuse)}
+
+theorem observed : {witness(records, "pair singleRun")} = true := by decide +kernel
+theorem execution : {witness(records, "Paired singleRun")} := pairRefines observed
+theorem parallelRun : {witness(dual, "pair dualRun")} = true := by decide +kernel
+theorem parallelExecution : {witness(dual, "Paired dualRun")} := pairRefines parallelRun
+theorem replacementRun : {recycled(recycled_run, "recycle reuseRun")} = true := by decide +kernel
+theorem continued : {recycled(recycled_run, "Recycled reuseRun")} := recycleRefines replacementRun
+
 #print axioms Admission.prefixes
 #print axioms Admission.restored
-#print axioms parallelBudget
-#print axioms retryBudget
-example : balanced {limit} {final} {history(changes[:-1])} = false := by decide +kernel
--- Returning the wrong slot preserves all the counter values.
-example : balanced {capacity} {end} {history(wrong_slot)} = false := by decide +kernel
-example : balanced {capacity} {end} {history(missing)} = false := by decide +kernel
-example : balanced {limit} {final} {history(stale_load)} = false := by decide +kernel
-theorem observed : {witness(records)} = true := by decide +kernel
-theorem execution : {witness(records).replace("accepts", "Verified")} := refines observed
+#print axioms Scheduler.preservesWorkers
+#print axioms Scheduler.everySlot
+#print axioms Scheduler.frameLive
+#print axioms Scheduler.certified
+#print axioms Scheduler.Certified.frameHeld
 #print axioms execution
-theorem parallelRun : {witness(dual)} = true := by decide +kernel
-theorem parallelExecution : {witness(dual).replace("accepts", "Verified")} := refines parallelRun
 #print axioms parallelExecution
-example : {witness(merged)} = false := by decide +kernel
-theorem replacement : {recycled(recycled_run)} = true := by decide +kernel
-theorem continued : {recycled(recycled_run).replace("reuse", "Reused")} := reused replacement
 #print axioms continued
+
+{mutations(parallel, reuse)}
+example : {witness(renamed)} = true ∧
+          {witness(renamed, "pair singleRun")} = false := by decide +kernel
+example : {witness(merged)} = false := by decide +kernel
 example : {recycled(leaked)} = false := by decide +kernel
 example : {recycled(retired)} = false := by decide +kernel
 example : {witness(alias)} = false := by decide +kernel
@@ -501,6 +596,7 @@ def main(work):
         APP / "model/FragmentCases.lean",
         VERIFY / "Dispatch.lean",
         VERIFY / "Admission.lean",
+        VERIFY / "Scheduler.lean",
     ]:
         shutil.copy(path, work)
         subprocess.run(
@@ -520,11 +616,11 @@ def main(work):
     print(result.stdout)
     result.check_returncode()
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 7
+    assert len(audits) == 10
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
-        "Checked eight frames each on one and two workers, six across slot reuse. Checked contention, capacity and rollback. Rejected nine mutations."
+        "Checked eight frames each on one and two workers, six across slot reuse. Checked worker traces, capacity and slot lifetimes. Rejected 20 mutations."
     )
 
 

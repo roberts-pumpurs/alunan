@@ -8,12 +8,15 @@ inductive Action where
   | observe
   | retry (expected : Nat)
   | reserve
-  | release
+  | rollback
+  | retire (admission : Nat)
+  deriving DecidableEq
 
 structure Change where
   action : Action
   slot : Slot
   old : Nat
+  deriving DecidableEq
 
 structure Budget where
   free : Nat
@@ -44,7 +47,7 @@ def update (s : Budget) (c : Change) : Option Budget :=
     if c.old = s.free ∧ attempt = some c.old ∧ s.free > 0 ∧ c.slot ∉ s.held then
       some ⟨s.free - 1, c.slot :: s.held, (expect s c.slot 0).pending⟩
     else none
-  | .release =>
+  | .rollback | .retire _ =>
     if c.old = s.free ∧ c.slot ∈ s.held then
       some ⟨s.free + 1, s.held.erase c.slot, s.pending⟩
     else none
@@ -59,7 +62,8 @@ theorem preserves {limit : Nat} {s t : Budget} {c : Change}
     exact ⟨total, unique⟩
   · obtain ⟨⟨_, _, pos, fresh⟩, rfl⟩ := step
     exact ⟨by simp; omega, List.nodup_cons.mpr ⟨fresh, unique⟩⟩
-  · obtain ⟨⟨_, mem⟩, rfl⟩ := step
+  all_goals
+    obtain ⟨⟨_, mem⟩, rfl⟩ := step
     refine ⟨?_, unique.erase _⟩
     simp only [List.length_erase_of_mem mem]
     have := List.length_pos_of_mem mem
