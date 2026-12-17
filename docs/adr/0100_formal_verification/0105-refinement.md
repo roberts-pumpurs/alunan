@@ -2,6 +2,9 @@
 
 Status: Proposed
 
+[The first refinement](../0139-report-refinement.md) transfers a
+request bound from a single report action to the checked program.
+
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
 ## Context

@@ -2,6 +2,9 @@
 
 Status: Proposed
 
+[The report prototype](../0139-report-refinement.md) observes requests
+and replies at distinct steps and keeps both sites of a repeated write.
+
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
 ## Context

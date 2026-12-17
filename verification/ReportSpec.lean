@@ -1,5 +1,5 @@
 import Alunan
-open Alunan.V2
+open Alunan.V3
 
 namespace Report
 
@@ -11,8 +11,8 @@ private def answer : Option WriteError → Value
   | some e => .error (.write e)
 
 private def expected (line pattern : List Nat) (hit : Bool) (reply : Option WriteError) : State :=
-  let check := Event.assumed matcher [.bytes line, .bytes pattern]
-  let write := Event.assumed output [.bytes line]
+  let check := Event.assumed matcher [.bytes line, .bytes pattern] (.scalar .bool (if hit then 1 else 0))
+  let write := Event.assumed output [.bytes line] (answer reply)
   if !hit then .returned (.ok (.scalar .bool 0)) [check]
   else match reply with
   | none => .returned (.ok (.scalar .bool 1)) [check, write]

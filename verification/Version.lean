@@ -1,5 +1,5 @@
 import Subject
-open Alunan.V2 Subject
+open Alunan.V3 Subject
 
 -- Every representable header value with at least four bytes fails the syntax check.
 theorem rejectLongVersion (a b c d : Nat) (rest : List Nat)

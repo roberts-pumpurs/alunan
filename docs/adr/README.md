@@ -215,6 +215,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0103. Proof obligations and automatic discharge](0100_formal_verification/0103-obligations.md)
 * [0104. State machine extraction](0100_formal_verification/0104-machines.md)
 * [0105. Abstraction and refinement proofs](0100_formal_verification/0105-refinement.md)
+* [0139. Report refinement](0139-report-refinement.md)
 * [0106. Formal models of effects and handlers](0100_formal_verification/0106-effects.md)
 * [0107. Veil protocol verification](0100_formal_verification/0107-veil.md)
 * [0108. Scheduling, crashes and recovery](0100_formal_verification/0108-concurrency.md)

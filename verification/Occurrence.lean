@@ -1,5 +1,5 @@
 import Alunan
-open Alunan.V2
+open Alunan.V3
 
 namespace Occurrence
 
@@ -30,21 +30,27 @@ def response (broken hit : Bool) : Value :=
   if broken && hit then .error (.write .BrokenPipe)
   else .ok (.scalar .bool (if hit then 1 else 0))
 
-def requests (line : List Nat) (hit : Bool) : List Event :=
-  if hit then [.request ("Output.line".toList.map Char.toNat) [.bytes line]] else []
+def site (broken : Bool) : Site :=
+  ⟨if broken then 1 else 2, 1, 0, "Output.line".toList.map Char.toNat, if broken then 4 else 5⟩
+
+def answer (broken : Bool) : Value :=
+  if broken then .error (.write .BrokenPipe) else .ok (.scalar .unit 0)
+
+def exchange (line : List Nat) (broken hit : Bool) : List Event :=
+  if hit then [.request (site broken) [.bytes line], .reply (site broken) (answer broken)] else []
 
 def installed (p : Program) : Prop :=
   p.wellFormed = true ∧ p.assumptions = [] ∧
   ∀ (line pat : List Nat) (broken : Bool), valid p line → valid p pat →
     ∃ (m : Machine) (hit : Bool),
       p.entry [.bytes line, .bytes pat, .scalar .bool (if broken then 1 else 0)] [] = some m ∧
-      (hit = true ↔ contains line pat) ∧ returns p m (response broken hit) (requests line hit)
+      (hit = true ↔ contains line pat) ∧ returns p m (response broken hit) (exchange line broken hit)
 
 def runs (p : Program) : Prop :=
   ∀ (line pat : List Nat) (broken : Bool), valid p line → valid p pat →
     ∃ (hit : Bool) (budget : Nat), (hit = true ↔ contains line pat) ∧
       ∀ n, budget ≤ n →
         p.run n [.bytes line, .bytes pat, .scalar .bool (if broken then 1 else 0)] =
-          some (.returned (response broken hit) (requests line hit))
+          some (.returned (response broken hit) (exchange line broken hit))
 
 end Occurrence

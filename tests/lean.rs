@@ -112,3 +112,34 @@ fn graph_identity_follows_reachable_helpers_and_ignores_function_indices() {
     );
     assert_ne!(original, key("fn helper() -> Bool { false }"));
 }
+
+#[test]
+fn handler_sites_distinguish_repeated_requests_and_shared_source() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("twice.alu");
+    let (reporter, _) = include_str!("../examples/line.alu")
+        .split_once("fn main<")
+        .unwrap();
+    let call = "Output.line(line)";
+    let source = reporter.replace(call, &format!("{call}?; {call}"))
+        + include_str!("../verification/handlers.alu.in");
+    fs::write(&file, &source).unwrap();
+    let data = export(&file, "installed").unwrap();
+    let sites = |function| {
+        let mut spans = Vec::new();
+        for block in [1, 3] {
+            let prefix = format!("-- inst {function} {block} 0 ");
+            let mut rows = data.lines().filter_map(|row| row.strip_prefix(&prefix));
+            let (start, end) = rows.next().unwrap().split_once(' ').unwrap();
+            assert!(rows.next().is_none());
+            let span = start.parse::<usize>().unwrap()..end.parse::<usize>().unwrap();
+            assert_eq!(&source[span.clone()], call);
+            spans.push(span);
+        }
+        spans
+    };
+    let broken_pipe = sites(1);
+    let sink = sites(2);
+    assert_eq!(broken_pipe, sink);
+    assert!(sink[0].end < sink[1].start);
+}

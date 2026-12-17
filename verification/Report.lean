@@ -1,6 +1,6 @@
 import ReportSpec
 import Subject
-open Alunan.V2 Subject
+open Alunan.V3 Subject
 
 theorem reportContract : Report.contract program := by
   intro line pattern hit reply hl hp

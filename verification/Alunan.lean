@@ -1,5 +1,5 @@
--- Semantics v2. Each step executes one instruction or exit.
-namespace Alunan.V2
+-- Semantics v3. Each step executes one instruction or exit.
+namespace Alunan.V3
 
 inductive Family where
   | write | overflow | bounds
@@ -75,6 +75,18 @@ inductive Target where
   | handler (operation : List Nat) (index : Nat)
   | assumed (index : Nat)
 
+inductive Pattern where
+  | ok
+  | boolean (value : Bool)
+  | error
+  | write (cause : WriteError)
+
+def Pattern.accepts (test : Pattern) (payload : Ty) (family : Family) : Bool :=
+  match test with
+  | .ok | .error => true
+  | .boolean _ => payload == .bool
+  | .write _ => family == .write
+
 inductive Op where
   | constant (n : Nat)
   | bytes (xs : List Nat)
@@ -86,6 +98,8 @@ inductive Op where
   | getByte (src i : Nat)
   | binary (op : Binary) (lhs rhs : Nat)
   | ok (src : Nat)
+  | isCase (src : Nat) (test : Pattern)
+  | payload (src : Nat)
   | error (cause : Fault)
   | call (target : Target) (args : List Nat)
 
@@ -137,6 +151,12 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
     | .ok x => match t with
       | .result ok _ => has x ok
       | _ => false
+    | .isCase x test => match d.locals[x]? with
+      | some (.result payload family) => t == .bool && test.accepts payload family
+      | _ => false
+    | .payload x => match d.locals[x]? with
+      | some (.result payload _) => t == payload
+      | _ => false
     | .error e => (Value.error e).valid p.bits t
     | .call target args => match target.signature p with
       | some (params, result) =>
@@ -182,14 +202,29 @@ def Frame.read (f : Frame) (i : Nat) : Option Value := f.slots[i]?.join
 def Definition.start (d : Definition) (index : Nat) (args : List Value) : Frame :=
   ⟨index, 0, 0, args.map some ++ List.replicate (d.locals.length - args.length) none⟩
 
+structure Site where
+  caller : Nat
+  block : Nat
+  offset : Nat
+  operation : List Nat
+  handler : Nat
+  deriving DecidableEq
+
 inductive Event where
-  | assumed (boundary : Boundary) (args : List Value)
-  | request (operation : List Nat) (args : List Value)
+  | assumed (boundary : Boundary) (args : List Value) (answer : Value)
+  | request (site : Site) (args : List Value)
+  | reply (site : Site) (answer : Value)
+  deriving DecidableEq
+
+structure Continuation where
+  frame : Frame
+  dest : Nat
+  site : Option Site
   deriving DecidableEq
 
 structure Machine where
   active : Frame
-  callers : List (Frame × Nat)
+  callers : List Continuation
   answers : List Value
   trace : List Event
   deriving DecidableEq
@@ -242,6 +277,16 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .scalar _ y ← f.read b | none
     op.eval p.bits t x y
   | .ok x => return .ok (← f.read x)
+  | .isCase x test => do
+    match (← f.read x), test with
+    | .ok _, .ok | .error _, .error => return boolean true
+    | .ok (.scalar .bool n), .boolean b => return boolean ((n == 1) == b)
+    | .error (.write e), .write cause => return boolean (decide (e = cause))
+    | .ok _, _ | .error _, _ => return boolean false
+    | _, _ => none
+  | .payload x => do
+    let .ok v ← f.read x | none
+    return v
   | .error e => some (.error e)
   | .call .. => none  -- Calls change the machine stack in advance.
 
@@ -254,12 +299,22 @@ inductive State where
 private def Frame.store (f : Frame) (dest : Nat) (v : Value) : Frame :=
   { f with slots := f.slots.set dest (some v) }
 
-private def Machine.finish (m : Machine) (v : Value) : State :=
-  match m.callers with
-  | [] => .returned v m.trace
-  | (f, dest) :: rest => .running {m with active := f.store dest v, callers := rest}
+-- Only apply can extend the history. An instruction emits at most one event.
+inductive Transition where
+  | resume (active : Frame) (callers : List Continuation) (event : Option Event := none)
+  | finish (value : Value)
 
-private def advance (p : Program) (m : Machine) : Option State := do
+def Transition.apply (answers : List Value) (trace : List Event) : Transition → State
+  | .resume f k none => .running ⟨f, k, answers, trace⟩
+  | .resume f k (some e) => .running ⟨f, k, answers, trace ++ [e]⟩
+  | .finish v => .returned v trace
+
+def leave (stack : List Continuation) (v : Value) : Transition :=
+  match stack with
+  | [] => .finish v
+  | c :: rest => .resume (c.frame.store c.dest v) rest (c.site.map fun site => .reply site v)
+
+private def advance (p : Program) (m : Machine) : Option Transition := do
   let f := m.active
   let d ← p.lookup f.function
   let block ← d.blocks[f.block]?
@@ -271,41 +326,58 @@ private def advance (p : Program) (m : Machine) : Option State := do
       | .assumed k =>
         let a ← p.assumptions[k]?
         let v ← m.answers[k]?
-        return .running {m with
-          active := next.store i.dest v
-          trace := m.trace ++ [.assumed a.boundary args]}
+        return .resume (next.store i.dest v) m.callers (some (.assumed a.boundary args v))
       | .body k | .handler _ k =>
         let child ← p.lookup k
-        let trace := match target with
-          | .handler name _ => m.trace ++ [.request name args]
-          | _ => m.trace
-        return .running {m with
-          active := child.start k args
-          callers := (next, i.dest) :: m.callers, trace}
+        let site : Option Site := match target with
+          | .handler name _ => some ⟨f.function, f.block, f.offset, name, k⟩
+          | _ => none
+        return .resume (child.start k args) (⟨next, i.dest, site⟩ :: m.callers)
+          (site.map fun s => .request s args)
     let value ← evaluate p f (← d.locals[i.dest]?) i.op
     let out := match i.op with
       | .take x => {next with slots := f.slots.set x none}
       | _ => next
-    return .running {m with active := out.store i.dest value}
+    return .resume (out.store i.dest value) m.callers
   guard (f.offset == block.code.length)
   let jump := fun b => {f with block := b, offset := 0}
   match block.exit with
-  | .ret x => return m.finish (← f.read x)
-  | .retUnit => return m.finish (.scalar .unit 0)
+  | .ret x => return leave m.callers (← f.read x)
+  | .retUnit => return leave m.callers (.scalar .unit 0)
   | .retError x =>
     let .error e ← f.read x | none
-    return m.finish (.error e)
-  | .jump b => return .running {m with active := jump b}
+    return leave m.callers (.error e)
+  | .jump b => return .resume (jump b) m.callers
   | .branch test yes no =>
     let .scalar .bool n ← f.read test | none
-    return .running {m with active := jump (if n == 1 then yes else no)}
+    return .resume (jump (if n == 1 then yes else no)) m.callers
   | .propagate src dest success failure =>
     match ← f.read src with
-    | .ok v => return .running {m with active := (jump success).store dest v}
-    | .error _ => return .running {m with active := jump failure}
+    | .ok v => return .resume ((jump success).store dest v) m.callers
+    | .error _ => return .resume (jump failure) m.callers
     | _ => none
 
-def step (p : Program) (m : Machine) : State := (advance p m).getD (.stuck m.trace)
+def step (p : Program) (m : Machine) : State :=
+  match advance p m with
+  | some t => t.apply m.answers m.trace
+  | none => .stuck m.trace
+
+def State.history : State → List Event
+  | .running m => m.trace
+  | .returned _ trace | .stuck trace => trace
+
+theorem step_history (p : Program) (m : Machine) :
+    (step p m).history = m.trace ∨ ∃ e, (step p m).history = m.trace ++ [e] := by
+  unfold step
+  cases advance p m with
+  | none => exact .inl rfl
+  | some t =>
+    cases t with
+    | finish => exact .inl rfl
+    | resume _ _ event =>
+      cases event with
+      | none => exact .inl rfl
+      | some e => exact .inr ⟨e, rfl⟩
 
 inductive Steps (p : Program) : State → State → Prop where
   | refl (s) : Steps p s s
@@ -386,4 +458,4 @@ theorem explore.stable {v trace n} (h : explore p n s = .returned v trace)
       | running m => exact ih h fuel (by omega)
       | returned _ _ | stuck _ => exact h
 
-end Alunan.V2
+end Alunan.V3

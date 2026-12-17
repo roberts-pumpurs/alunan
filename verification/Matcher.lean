@@ -1,13 +1,13 @@
 import MatcherTarget
 import MatchModel
-open Alunan.V2 Subject
+open Alunan.V3 Subject
 
 namespace Matcher
 
 -- Blocks 3 and 6 are the outer and inner guards. Only slots 0, 1, 7 and
 -- 14 survive across inner iterations. Block 4 initializes slot 14.
 abbrev Scratch := Nat → Option Value
-abbrev Stack := List (Frame × Nat)
+abbrev Stack := List Continuation
 def size (n : Nat) := some (Value.scalar .usize n)
 
 def atLoop (line pat : List Nat) (stack : Stack) (block start i : Nat) (t : Scratch) : State :=
@@ -26,10 +26,7 @@ def start (line pat : List Nat) (k : Stack) : State :=
 
 def done (k : Stack) (hit : Bool) : State :=
   let v := Value.scalar .bool (if hit then 1 else 0)
-  match k with
-  | [] => .returned v []
-  | (f, dst) :: rest =>
-    .running ⟨{f with slots := f.slots.set dst (some v)}, rest, [], []⟩
+  (leave k v).apply [] []
 
 variable (line pat : List Nat) (k : Stack) (s i : Nat) (t : Scratch)
 

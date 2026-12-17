@@ -1,5 +1,5 @@
 import Alunan
-open Alunan.V2
+open Alunan.V3
 
 private def copyByte : Definition :=
   ⟨[.u8], .u8, [.u8, .u8], [⟨[⟨1, .copy 0⟩], .ret 0⟩]⟩
@@ -52,4 +52,20 @@ private def model : Program :=
 example : model.run 2 [.scalar .u8 1] = none := by decide +kernel
 example : model.run 2 [.scalar .u8 1] [.scalar .bool 1] = none := by decide +kernel
 example : model.run 2 [.scalar .u8 1] [.scalar .u8 2] =
-    some (.returned (.scalar .u8 2) [.assumed (.function [97]) [.scalar .u8 1]]) := by decide +kernel
+    some (.returned (.scalar .u8 2) [.assumed (.function [97]) [.scalar .u8 1] (.scalar .u8 2)]) := by decide +kernel
+
+-- A success projection requires an actual Ok, even if the types agree.
+private def project : Program :=
+  program ⟨[.result .u8 .bounds], .u8, [.result .u8 .bounds, .u8], [⟨[⟨1, .payload 0⟩], .ret 1⟩]⟩
+
+example : project.run 2 [.error .bounds] = some (.stuck []) := by decide +kernel
+example : project.run 2 [.ok (.scalar .u8 9)] = some (.returned (.scalar .u8 9) []) := by decide +kernel
+
+private def detect (test : Pattern) : Program :=
+  program ⟨[.result .u8 .bounds], .bool, [.result .u8 .bounds, .bool],
+    [⟨[⟨1, .isCase 0 test⟩], .ret 1⟩]⟩
+
+example : (detect (.boolean true)).wellFormed = false := by decide +kernel
+example : (detect (.write .Quota)).wellFormed = false := by decide +kernel
+example : (detect .error).run 2 [.error .bounds] =
+    some (.returned (.scalar .bool 1) []) := by decide +kernel

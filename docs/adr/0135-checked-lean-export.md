@@ -30,7 +30,7 @@ The [exporter](../../src/adr_0102_lean.rs) visits both successors of each
 reachable branch and diagnoses unsupported instructions at their source.
 It emits nothing on failure.
 
-The compiler prints data for [Alunan.V2](../../verification/Alunan.lean).
+The compiler prints data for [Alunan.V3](../../verification/Alunan.lean).
 Lean checks every operand type, local, branch target, return and literal
 before execution. Parameters occupy the first slots in declaration order.
 The exporter numbers other slots on first use and blocks in breadth-first
@@ -53,7 +53,8 @@ The graph and source map have separate BLAKE3 fingerprints for comparing
 dumps. The map lists the declaration first, then each instruction and
 exit in printed order. File names use numeric bytes. Offsets count
 original source bytes starting at zero and exclude the end. To find a
-site, count entries in the dump or use `dump-ir` for line numbers.
+site, search for [its function, block and offset](0139-report-refinement.md)
+or use `dump-ir` for line numbers.
 The map covers surviving operations. It cannot explain erased checks.
 
 ## Evidence and limits

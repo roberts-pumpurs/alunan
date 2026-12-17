@@ -1,5 +1,5 @@
 import Matcher
-open Alunan.V2 Subject Occurrence
+open Alunan.V3 Subject Occurrence
 
 namespace Installation
 
@@ -15,7 +15,7 @@ def stack (line pat : List Nat) (broken : Bool) : Matcher.Stack :=
   let selected := if broken then program.helpers[0] else program.helpers[1]
   let report := selected.start arm [.bytes line, .bytes pat]
   let root := program.root.start 0 (arguments line pat broken)
-  [({report with offset := 1}, 2), ({root with block := arm, offset := 1}, arm + 2)]
+  [⟨{report with offset := 1}, 2, none⟩, ⟨{root with block := arm, offset := 1}, arm + 2, none⟩]
 
 theorem installedCorrect : installed program := by
   refine ⟨checked, rfl, ?_⟩
@@ -28,8 +28,8 @@ theorem installedCorrect : installed program := by
   · have enter : explore program 3 (.running (launch line pat broken)) =
         Matcher.start line pat (stack line pat broken) := by
       cases broken <;> cbv
-    have finish : explore program 12 (Matcher.done (stack line pat broken) hit) =
-        .returned (response broken hit) (requests line hit) := by
+    have finish : explore program 20 (Matcher.done (stack line pat broken) hit) =
+        .returned (response broken hit) (exchange line broken hit) := by
       cases broken <;> cases hit <;> cbv
     exact Matcher.total ((Steps.of_explore enter).trans (loop.trans (Steps.of_explore finish)))
 
@@ -43,7 +43,7 @@ theorem runCorrect : runs program := by
 
 -- The same six calls run in both Alunan engines in handlers.alu.in.
 private def check (line pat : List Nat) (broken hit : Bool) : Prop :=
-  program.run 256 (arguments line pat broken) = some (.returned (response broken hit) (requests line hit))
+  program.run 256 (arguments line pat broken) = some (.returned (response broken hit) (exchange line broken hit))
 
 example : check [97] [97] false true := by unfold check; decide +kernel
 example : check [97, 98, 99] [98, 99] true true := by unfold check; decide +kernel

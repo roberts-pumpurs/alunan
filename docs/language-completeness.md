@@ -43,6 +43,7 @@ subset leaves the rest of a proposal open.
 | 0101, 0102, 0106, 0136 | [Lean calls and results](adr/0136-lean-requests.md) follow capture-free handlers. The line reporter propagates every supplied write error. | Stateful handlers and host models remain open. |
 | 0100, 0103, 0137 | [Matcher totality](adr/0137-matcher-totality.md) covers all valid byte inputs. The native and wasm32 handler graphs terminate and request the entire line exactly once on a match. | The proof excludes the stdin loop, terminal delivery and code generation. |
 | 0106, 0107, 0108, 0138 | The [retry model](adr/0138-retry-model.md) checks 1,832 states with key reuse and replays two duplicate-charge mutations. | The finite model assumes durable provider receipts. No payment implementation or liveness claim. |
+| 0104, 0105, 0106, 0139 | [Report refinement](adr/0139-report-refinement.md) preserves every request, reply and return under two installed handlers. Lean detects duplicate requests and hidden errors despite identical final values. | The proof covers one report. Verification packages, the stream loop and host delivery remain open. |
 
 ### What changed after writing the WebSocket pair
 

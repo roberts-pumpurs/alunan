@@ -22,6 +22,12 @@ def export(item, *args, cwd=ROOT):
     return execute(ALUNAN, "dump-lean", "--item", item, *args, cwd=cwd)
 
 
+def identity(data, key):
+    prefix = f"-- {key} "
+    value, = (line.removeprefix(prefix) for line in data.splitlines() if line.startswith(prefix))
+    return value
+
+
 def prove(data, cases, work):
     file = work / "Subject.lean"
     file.write_text(data + "".join(
@@ -49,9 +55,7 @@ def exercise(source, item, cases, work, subject=None):
     execute(binary)
     data = export(item, file)
     if subject:
-        def graph(s):
-            return next(line for line in s.splitlines() if line.startswith("-- graph "))
-        if graph(subject) != graph(data):
+        if identity(subject, "graph") != identity(data, "graph"):
             raise AssertionError(f"{item} changed when compiled in isolation")
         data = subject
     prove(data, [(args, want) for _, _, args, want in cases], work)
@@ -91,6 +95,9 @@ def reject_untrusted_helpers(work):
 
 
 def results(work):
+    exercise((LIB / "patterns.alu").read_text(), "classify", [
+        (f"{n}u8", f"{n}u8", f".scalar .u8 {n}", f".scalar .u8 {n}") for n in range(4)
+    ], work)
     file = LIB / "results.alu"
     compare_driver(file, work)
     prove(export("sum", file), [
@@ -135,6 +142,66 @@ def reject_weak_claim(work):
         raise AssertionError(error)
 
 
+def explain_report(graph, source):
+    print("Checked IR for installed, with no supplied replies")
+    print("  Graph", identity(graph, "graph"))
+    print("  Source map", identity(graph, "source map"))
+    for caller, handler in [(1, "BrokenPipe"), (2, "Sink")]:
+        site = f"inst {caller} 1 0"
+        start, end = map(int, identity(graph, site).split())
+        if source[start:end] != b"Output.line(line)":
+            raise AssertionError(f"unmapped request at {site}")
+        location = source[:start].count(b"\n") + 1
+        print(f"  {site} in examples/line.alu:{location} calls {handler}.line")
+    print("  All valid line and pattern bytes. Each prefix preserves request and reply order.")
+    print("  Excludes the stdin loop, terminal delivery and native code generation.")
+
+
+def prove_installation(work, graph, source):
+    prove_matcher(work, graph, 3)
+    audit(work, "Installed", "Installation.installedCorrect", "Installation.runCorrect", requirement="""
+example : Occurrence.installed Subject.program := Installation.installedCorrect
+example : Occurrence.runs Subject.program := Installation.runCorrect
+""")
+    print("Refinement and transferred request bound")
+    audit(work, "Refinement", "Refinement.reportRefines", "Refinement.oneRequest", requirement="""
+example : ReportAction.refines Subject.program := Refinement.reportRefines
+example : ReportAction.atMostOnce Subject.program := Refinement.oneRequest
+""")
+    explain_report(graph, source)
+
+
+def check_observations(work, driver, source):
+    # These three drivers keep all six exit results, including the two hits under Sink.
+    duplicate = source.replace("Output.line(line)?;", "Output.line(line)?; Output.line(line)?;")
+    masked = source.replace("{ Ok(()) }", "{ Err(WriteError.BrokenPipe) }").replace(
+        "handle report(line, pattern) with Sink",
+        "let result = handle report(line, pattern) with Sink;\n"
+        "    match move result { Ok(hit) => Ok(hit), Err(_) => Ok(true), }")
+    for module, text in [("Duplicate", duplicate), ("Masked", masked)]:
+        driver.write_text(text)
+        compare_driver(driver, work)
+        graph = export("installed", driver)
+        print(f"{module} counterexample on native graph", identity(graph, "graph"))
+        compile_graph(graph, module + "Root", work)
+        audit(work, module, f"{module}.sameAnswer", f"{module}.violates", requirement=f"""
+example : ¬ ReportAction.refines Subject.program := {module}.violates
+""")
+
+    driver.write_text(source.replace("{ Ok(()) }",
+        "{ let mut counter = 0; counter += 1; discard counter; Ok(()) }"))
+    compare_driver(driver, work)
+    silent = export("installed", driver)
+    print("Installed handlers with an extra silent counter update")
+    prove_installation(work, silent, driver.read_bytes())
+    probe = work / "Counter.lean"
+    probe.write_text("""import MatcherTarget
+example : (Subject.program.helpers[4].blocks.any fun b => b.code.any fun i =>
+    match i.op with | .binary .add .. => true | _ => false) = true := by decide +kernel
+""")
+    execute("lean", probe.name, cwd=work)
+
+
 def report(work):
     file = ROOT / "examples/line.alu"
     assumptions = ("--assume", "matches", "--assume", "Output.line")
@@ -153,11 +220,15 @@ def report(work):
     prove_matcher(work, export("matches", file), 0)
     for target in [(), ("--target", "wasm32-wasip2")]:
         print("Installed handlers", target[-1] if target else "native")
-        prove_matcher(work, export("installed", driver, *target), 3)
-        audit(work, "Installed", "Installation.installedCorrect", "Installation.runCorrect", requirement="""
-example : Occurrence.installed Subject.program := Installation.installedCorrect
-example : Occurrence.runs Subject.program := Installation.runCorrect
-""")
+        prove_installation(work, export("installed", driver, *target), driver.read_bytes())
+    checker = work / "ModelOnly.lean"
+    checker.write_text("import Refinement\n"
+                       "example : ReportAction.atMostOnce Subject.program := ReportAction.singleRequest\n")
+    failure = execute("lean", checker.name, cwd=work, status=1)
+    if "Type mismatch" not in failure or "ReportAction.atMostOnce Subject.program" not in failure:
+        raise AssertionError(failure)
+    check_observations(work, driver, source)
+    driver.write_text(source)
     reject_weak_claim(work)
 
     # Strict inequality loses the final candidate even for a one-byte exact match.
@@ -189,7 +260,10 @@ def main(work):
         raise RuntimeError("select leanprover/lean4:v4.36.0")
     for module in ("Alunan", "Audit", "ReportSpec", "Occurrence"):
         execute("lean", "-o", work / f"{module}.olean", f"{module}.lean", cwd=LIB)
+    print("Model only. The transfer theorem requires a separate refinement proof.")
     audit(work, "MatchModel", "MatchModel.correct")
+    audit(work, "ReportAction", "ReportAction.singleRequest", "ReportAction.noEarlyReply",
+          "ReportAction.transfer")
     reject_untrusted_helpers(work)
     execute("lean", "Checks.lean", cwd=LIB)
     exercise("fn done() -> Unit {} fn callDone() -> Bool { done(); true }", "callDone",
@@ -237,8 +311,8 @@ def main(work):
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 29 cases. "
-          "The wasm32 width check passed. Lean rejected four mutations.")
+    print("Lean, interpreter and native code agree on 33 cases. "
+          "The wasm32 width check passed. Lean rejected six mutations.")
 
 
 if __name__ == "__main__":

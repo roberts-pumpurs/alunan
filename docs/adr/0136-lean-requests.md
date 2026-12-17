@@ -40,7 +40,8 @@ discards the bytes. Its return says nothing about terminal delivery.
 
 ## Decision
 
-[Alunan.V2](../../verification/Alunan.lean) replaces V1. Regenerate
+V2 introduced calls. [V3](0139-report-refinement.md) adds handler
+replies, call sites and scalar Result patterns. Regenerate
 disposable dumps with `dump-lean`. The [exporter](../../src/adr_0102_lean/calls.rs)
 numbers reachable function instances in call discovery order. The root
 is zero. An instance includes the bindings of its provider parameters.
@@ -56,9 +57,10 @@ method still requires following the installation in the source.
 
 A call reads its arguments, saves the next instruction and return slot,
 and starts the callee. A handler call also records a request with the
-original arguments. On return the machine restores the caller and fills
-the slot. `?` binds the payload on success. On failure it follows the
-lowered failure blocks without touching the destination. A return across
+original arguments. On return the machine records the handler reply,
+restores the caller and fills the slot. `?` binds the payload on success.
+On failure it follows the lowered failure blocks without touching the
+destination. A return across
 different success types requires the same error family. A success value
 on that edge gets stuck. The prototype supports scalar results with
 WriteError, BoundsError or Overflow. Checked addition and checked byte
@@ -69,7 +71,7 @@ The exporter rejects unused, repeated or ambiguous names. An installed
 handler always takes precedence. Lean checks the argument and result
 types. Supply one reply per assumption in command order. Repeated calls
 to that boundary receive the same reply. Each call records a separate
-assumption event with its arguments. The trace distinguishes these
+assumption event with its arguments and answer. The trace distinguishes these
 events from requests to installed handlers. This model cannot describe
 a provider that changes its reply on a retry.
 

@@ -1,6 +1,6 @@
 import FalseRoot
 import MatchModel
-open Alunan.V2 Subject
+open Alunan.V3 Subject
 
 -- This implication holds vacuously for a matcher that always returns false.
 theorem forwardOnly (line pat : List Nat)

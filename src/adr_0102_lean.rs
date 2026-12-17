@@ -7,6 +7,7 @@ use crate::{
     data::*,
     diagnostic::{Error, Result},
     explicit::sources::Sources,
+    patterns::Case,
 };
 use calls::{Instance, Selection};
 use std::fmt::Write;
@@ -68,6 +69,12 @@ fn ty(t: Ty) -> Option<String> {
     .map(str::to_owned)
 }
 
+enum Origin {
+    Definition,
+    Instruction { block: usize, offset: usize },
+    Exit { block: usize },
+}
+
 // Parameters come first. Number the remaining slots on first use and blocks
 // in breadth-first order. Arena allocation order is not part of the subject.
 struct Graph<'a, 's> {
@@ -79,7 +86,7 @@ struct Graph<'a, 's> {
     types: Vec<String>,
     blocks: la_arena::ArenaMap<BlockId, usize>,
     queue: Vec<BlockId>,
-    sites: Vec<Span>,
+    sites: Vec<(Origin, Span)>,
 }
 
 impl Graph<'_, '_> {
@@ -117,6 +124,7 @@ impl Graph<'_, '_> {
     }
 
     fn op(&mut self, op: &Op, span: &Span) -> Result<String> {
+        let locals = &self.body.locals;
         let mut slot = |id| self.local(id, span);
         let unsupported =
             |name| Error::new(span.clone(), format!("Lean export does not support {name}"));
@@ -149,6 +157,32 @@ impl Graph<'_, '_> {
             Op::CheckedAdd(x, y) => format!(".binary .checkedAdd {} {}", slot(x)?, slot(y)?),
             Op::GetByte(x, k) => format!(".getByte {} {}", slot(x)?, slot(k)?),
             Op::Ok(x) => format!(".ok {}", slot(x)?),
+            Op::Payload(x) | Op::ReadSuccess(x)
+                if matches!(locals[x].0, Ty::Result(ResultShape::Scalar(_), _)) =>
+            {
+                format!(".payload {}", slot(x)?)
+            }
+            Op::IsCase(x, case) => {
+                let Ty::Result(ResultShape::Scalar(_), errors) = locals[x].0 else {
+                    return Err(unsupported("non-scalar result patterns"));
+                };
+                let test = match case {
+                    Case::Ok(None) => ".ok".into(),
+                    Case::Ok(Some(value)) => format!("(.boolean {value})"),
+                    Case::Err(group) if group == errors => ".error".into(),
+                    Case::Io(io) if io.member() == Errors::WRITE => {
+                        format!("(.write .{})", io.name().1)
+                    }
+                    Case::OkMember(_)
+                    | Case::Variant(..)
+                    | Case::Wrapped(_)
+                    | Case::Err(_)
+                    | Case::Io(_) => {
+                        return Err(unsupported("this result pattern"));
+                    }
+                };
+                format!(".isCase {} {test}", slot(x)?)
+            }
             Op::Failure(crate::stream::Failure::BoundsError) => ".error .bounds".into(),
             Op::Failure(crate::stream::Failure::Overflow) => ".error .overflow".into(),
             Op::Failure(cause) => {
@@ -224,7 +258,6 @@ impl Graph<'_, '_> {
             | Op::Part(..) => return Err(unsupported("aggregate or storage operations")),
             Op::Inject(..)
             | Op::IsMember(..)
-            | Op::IsCase(..)
             | Op::Payload(..)
             | Op::ReadSuccess(..)
             | Op::PanicCode(..)
@@ -268,16 +301,18 @@ impl Graph<'_, '_> {
         let mut blocks = Vec::new();
         while let Some(&id) = self.queue.get(blocks.len()) {
             let b = &body.blocks[id];
+            let block = blocks.len();
             let mut code = Vec::new();
-            for inst in &b.instructions {
+            for (offset, inst) in b.instructions.iter().enumerate() {
                 let span = &body.sites[inst.site];
                 let op = self.op(&inst.op, span)?;
                 let dest = self.local(inst.dest, span)?;
-                self.sites.push(span.clone());
+                self.sites
+                    .push((Origin::Instruction { block, offset }, span.clone()));
                 code.push(format!("⟨{dest}, {op}⟩"));
             }
             let span = &body.sites[b.site];
-            self.sites.push(span.clone());
+            self.sites.push((Origin::Exit { block }, span.clone()));
             let exit = match b.exit {
                 Exit::Return(Some(x)) if body.locals[x].0 != sig.result => {
                     format!(".retError {}", self.local(x, span)?)
@@ -355,10 +390,16 @@ pub fn export(
             types: vec![],
             blocks: Default::default(),
             queue: vec![],
-            sites: vec![sig.span.clone()],
+            sites: vec![(Origin::Definition, sig.span.clone())],
         };
+        let function = definitions.len();
         definitions.push(graph.encode(sig).map_err(|e| e.render_files(sources))?);
-        sites.extend(graph.sites);
+        sites.extend(
+            graph
+                .sites
+                .into_iter()
+                .map(|(origin, span)| (function, origin, span)),
+        );
     }
     let models = selection.assumptions()?;
     let data = format!(
@@ -369,7 +410,7 @@ pub fn export(
     );
     let mut map = String::new();
     let mut previous = None;
-    for span in sites {
+    for (function, origin, span) in sites {
         let i = file_id(&span);
         let (file, _, base) = files[i];
         if previous != Some(i) {
@@ -377,11 +418,19 @@ pub fn export(
             previous = Some(i);
         }
         let range = sources.original_span(i, span.start - base..span.end - base);
-        writeln!(map, "-- {} {}", range.start, range.end).unwrap();
+        match origin {
+            Origin::Definition => write!(map, "-- def {function}"),
+            Origin::Instruction { block, offset } => {
+                write!(map, "-- inst {function} {block} {offset}")
+            }
+            Origin::Exit { block } => write!(map, "-- exit {function} {block}"),
+        }
+        .unwrap();
+        writeln!(map, " {} {}", range.start, range.end).unwrap();
     }
-    let semantic = blake3::hash(format!("Alunan.V2\n{data}").as_bytes());
+    let semantic = blake3::hash(format!("Alunan.V3\n{data}").as_bytes());
     let source = blake3::hash(map.as_bytes());
     Ok(format!(
-        "import Alunan\nopen Alunan.V2\nnamespace Subject\n-- graph {semantic}\n-- source map {source}\ndef program : Program := {data}\ntheorem checked : program.wellFormed = true := by decide +kernel\nend Subject\n{map}"
+        "import Alunan\nopen Alunan.V3\nnamespace Subject\n-- graph {semantic}\n-- source map {source}\ndef program : Program := {data}\ntheorem checked : program.wellFormed = true := by decide +kernel\nend Subject\n{map}"
     ))
 }

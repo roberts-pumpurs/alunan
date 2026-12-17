@@ -9,7 +9,9 @@ establishes termination and occurrence for every representable input.
 The installed proof checks the request trace and result for both
 handlers. The [independent retry check](../0138-retry-model.md)
 replays a lost reply and finds two ways to charge twice.
-The next step relates the report trace to an abstract action.
+The [report refinement](../0139-report-refinement.md) relates every
+prefix of one report to an abstract action. The next step is to bind
+proofs and evidence to locked package jobs.
 
 The repository has no payment application.
 
@@ -29,7 +31,7 @@ Run `cargo build --locked` and `python3 tests/lean.py` with Lean 4.36.0.
 The [exporter](../../../src/adr_0102_lean.rs) takes the successful program
 after erasure. The [Lean library](../../../verification/Alunan.lean)
 defines execution. Open work includes stateful handlers, verification
-packages and refinement proofs.
+packages and the stream loop.
 
 ## Decisions
 
