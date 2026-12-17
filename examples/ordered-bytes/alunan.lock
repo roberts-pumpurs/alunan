@@ -1,0 +1,8 @@
+version = 1
+
+[[package]]
+name = "ordered_bytes"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
