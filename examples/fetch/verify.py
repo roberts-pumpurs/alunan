@@ -261,7 +261,7 @@ def check_slow_consumer(binary):
 def main(compiler):
     with TemporaryDirectory(dir=PACKAGE) as work:
         binary = Path(work) / "fetch"
-        subprocess.run([compiler, "build", "--locked", "-o", binary], cwd=PACKAGE, check=True)
+        subprocess.run([compiler, "build", "--locked", "--bin", "fetch", "-o", binary], cwd=PACKAGE, check=True)
         check_rejections(binary)
         check_http(binary)
         check_csv(binary)
