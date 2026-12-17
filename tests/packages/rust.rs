@@ -1418,6 +1418,128 @@ fn rust_owner_tracks_liveness_on_success_error_and_deferred_exits() {
 }
 
 #[test]
+fn rust_pattern_borrows_an_owner_and_bytes_and_releases_on_each_find_result() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(
+        dir,
+        "alunan.toml",
+        r#"[package]
+name = "search"
+version = "1.0.0"
+[rust]
+allocator = "system"
+native-std = true
+[rust.dependencies]
+patterns = { path = "patterns", runtime = "std" }"#,
+    );
+    write(
+        dir,
+        "patterns/Cargo.toml",
+        &(manifest("patterns") + "edition = '2021'\n"),
+    );
+    let lib = r#"use std::sync::atomic::{AtomicU32, Ordering};
+static DROPS: AtomicU32 = AtomicU32::new(0);
+
+pub struct Pattern(u8);
+
+impl Drop for Pattern {
+    fn drop(&mut self) {
+        DROPS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub fn drops() -> u32 { DROPS.load(Ordering::Relaxed) }
+
+pub fn compile(pattern: &[u8]) -> Result<Pattern, u32> {
+    match pattern { [byte] => Ok(Pattern(*byte)), _ => Err(1) }
+}
+
+pub fn find(pattern: &Pattern, input: &[u8]) -> Result<u32, u32> {
+    // Keep the overflow path reachable with a small input.
+    const MAX_OFFSET: usize = 256;
+    match input.iter().position(|&b| b == pattern.0) {
+        None => Err(2),
+        Some(i) if i > MAX_OFFSET => Err(3),
+        Some(i) => Ok(i as u32),
+    }
+}"#;
+    let source = r#"use core::rust::RustError;
+use foreign rust::patterns::compile;
+use foreign rust::patterns::find;
+use foreign rust::patterns::drops;
+
+fn search(pattern: Bytes, input: Bytes) -> Result<u32, RustError>
+    needs Foreign<rust::patterns>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+    let compiled = compile(pattern)?;
+    defer compiled.release();
+    find(&compiled, input)
+}
+
+fn hasError(result: Result<u32, RustError>, expected: u32) -> Bool {
+    match move result {
+        Err(RustError.Code(code)) => code == expected,
+        Ok(_) => false,
+    }
+}
+
+fn main() -> Int needs Foreign<rust::patterns>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+    if !hasError(search(b"", b""), 1u32) { return 1; }
+    if drops() != 0u32 { return 2; }
+
+    let Ok(first) = search(b"\0", b"\0\xff") else { return 3; };
+    if first != 0u32 || drops() != 1u32 { return 4; }
+
+    let mut bytes = [0u8; 258];
+    bytes[256] = 255u8;
+    bytes[257] = 1u8;
+    let input = &bytes[0..258];
+    let Ok(offset) = search(b"\xff", input) else { return 5; };
+    if offset != 256u32 || drops() != 2u32 { return 6; }
+
+    if !hasError(search(b"\0", b"\xff"), 2u32) { return 7; }
+    if drops() != 3u32 { return 8; }
+    if !hasError(search(b"\x01", input), 3u32) { return 9; }
+    if drops() == 4u32 { 0 } else { 10 }
+}"#;
+    write(dir, "patterns/src/lib.rs", lib);
+    write(dir, "src/main.alu", source);
+    let child = command(dir, &["run"]);
+    assert_eq!(child.status.code(), Some(0), "{child:?}");
+    for item in ["compile", "find"] {
+        let import = format!("rust::patterns::{item}");
+        write(
+            dir,
+            "src/main.alu",
+            &source.replace(
+                &format!("use foreign {import}"),
+                &format!("use reviewed {import}"),
+            ),
+        );
+        err(
+            dir,
+            &["check", "--locked"],
+            &format!("no matching admission for reviewed Rust import {import}"),
+        );
+    }
+    write(dir, "src/main.alu", source);
+    write(
+        dir,
+        "patterns/src/lib.rs",
+        &lib.replace(
+            "DROPS.fetch_add(1, Ordering::Relaxed);",
+            r#"extern "C" { fn putchar(ch: i32) -> i32; }
+        unsafe { putchar(65); }"#,
+        ),
+    );
+    err(
+        dir,
+        &["build", "--locked"],
+        "unexpected native import putchar",
+    );
+}
+
+#[test]
 fn rust_owner_rejects_a_different_version_and_a_pinned_value() {
     let tmp = owner_command();
     let dir = tmp.path();

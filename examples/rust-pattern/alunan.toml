@@ -1,0 +1,11 @@
+[package]
+name = "rust-pattern"
+version = "0.1.0"
+
+[rust]
+allocator = "system"
+native-std = true
+native-entropy = { graph = "matcher", blake3 = "47ad889a75b6edbcb8cab4e9801fdad098560089e18eb95eb2691f24aa46e809", sources = "b3404ed8dbd908fe69882510a3ccb89e10d2aa6da77d7a7760e5fa7fdae0280b" }
+
+[rust.dependencies]
+matcher = { path = "matcher", runtime = "std" }

@@ -1,0 +1,51 @@
+use core::rust::RustError;
+use foreign rust::matcher::{compile, find};
+
+pub type Hit = u32;
+pub type Miss = Unit;
+pub type Match = Hit | Miss;
+pub enum PatternError { InvalidUtf8, InvalidPattern, OffsetOverflow }
+
+fn decode(result: Result<u32, RustError>) -> Result<Match, PatternError> {
+    match move result {
+        Ok(offset) => Ok(offset),
+        Err(RustError.Code(code)) => {
+            if code == 3u32 { return Ok(()); }
+            Err(PatternError.OffsetOverflow)
+        },
+    }
+}
+
+fn compileError(code: u32) -> Result<Match, PatternError> {
+    if code == 1u32 { return Err(PatternError.InvalidUtf8); }
+    Err(PatternError.InvalidPattern)
+}
+
+pub fn firstMatch(pattern: Bytes, input: Bytes) -> Result<Match, PatternError>
+    needs Foreign<rust::matcher>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+    let compiled = match compile(pattern) {
+        Ok(value) => move value,
+        Err(RustError.Code(code)) => { return compileError(code); },
+    };
+    defer compiled.release();
+    decode(find(&compiled, input))
+}
+
+pub fn firstMatchInLines(pattern: Bytes, lines: &[Bytes], start: usize) -> Result<Match, PatternError>
+    needs Foreign<rust::matcher>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+    let compiled = match compile(pattern) {
+        Ok(value) => move value,
+        Err(RustError.Code(code)) => { return compileError(code); },
+    };
+    defer compiled.release();
+    let mut i = start;
+    while i < lines.len() {
+        let result = decode(find(&compiled, lines[i]))?;
+        match move result {
+            offset: Hit => { return Ok(offset); },
+            _: Miss => {},
+        };
+        i += 1;
+    }
+    Ok(())
+}
