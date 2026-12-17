@@ -169,3 +169,24 @@ fn throughSlice() -> u8 {
     let error = export(&file, "write").unwrap_err();
     assert!(error.contains("does not support type [u8]"), "{error}");
 }
+
+#[test]
+fn an_assumed_reply_cannot_replace_the_mutations_of_a_helper() {
+    let output = Command::new(env!("CARGO_BIN_EXE_alunan"))
+        .args([
+            "dump-lean",
+            "--item",
+            "observe",
+            "--assume",
+            "forward",
+            "verification/loans.alu",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success() && output.stdout.is_empty());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        error.contains("does not support type [u8]") && error.contains("fn forward"),
+        "{error}"
+    );
+}

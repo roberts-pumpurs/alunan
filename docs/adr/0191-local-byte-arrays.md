@@ -36,10 +36,9 @@ A list value records contents. It carries no address. A copy can share
 an immutable list internally because later stores replace only the
 selected slot. A slice records the bytes observed at creation. This
 relies on the compiler's [loan check](0060-loan-analysis.md) preventing
-conflicting writes while that view is live. Reject mutable slices and
-array parameters. Passing a mutable reference across a call needs an
-identity shared by the caller and callee. Heap allocation and release
-also need a lifetime model.
+conflicting writes while that view is live. Reject mutable slices.
+[Whole-array loans](0196-mutable-call-loans.md) can cross an internal
+call. Heap allocation and release still need a lifetime model.
 
 ## Check
 

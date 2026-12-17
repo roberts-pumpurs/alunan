@@ -108,8 +108,8 @@ impl Graph<'_, '_> {
             return Ok(n);
         }
         let n = self.types.len();
-        // Mutable arrays are frame-local. Signatures still go through
-        // checked_type, which rejects mutable references across calls.
+        // Only internal calls can transfer a whole array. Roots and
+        // assumed signatures still go through checked_type.
         let ty = self.body.locals[id].0;
         self.types.push(if ty == Ty::ByteArray {
             ".array".into()
@@ -314,7 +314,11 @@ impl Graph<'_, '_> {
         for (id, _) in body.locals.iter().take(sig.params.len()) {
             self.local(id, &sig.span)?;
         }
-        let params = self.parameters(sig)?;
+        let params = if self.instance == self.selection.queue[0] {
+            self.parameters(sig)?
+        } else {
+            self.types.join(", ")
+        };
         self.block(body.entry);
         let mut blocks = Vec::new();
         while let Some(&id) = self.queue.get(blocks.len()) {

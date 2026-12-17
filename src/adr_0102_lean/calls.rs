@@ -195,6 +195,12 @@ impl Graph<'_, '_> {
             } => {
                 let interface = &program.interfaces[*service];
                 let op = &interface.operations[*slot];
+                if op.params.iter().any(|(_, ty)| *ty == Ty::ByteArray) {
+                    return Err(Error::new(
+                        span.clone(),
+                        "Lean export does not support mutable handler arguments",
+                    ));
+                }
                 let name = format!("{}.{}", declaration_name(&interface.name), op.name);
                 let operation = (*service, *slot);
                 if self

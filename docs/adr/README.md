@@ -176,6 +176,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0193. Check native admission counts against worker reservations](0193-admission-accounting.md)
 * [0194. Check the slice selected by the Alunan checksum caller](0194-checksum-window.md)
 * [0195. Prove a sequence of calls to counting loops](0195-repeated-loop-calls.md)
+* [0196. Transfer whole arrays through internal Lean calls](0196-mutable-call-loans.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
 * [0157. Share a read deadline across WebSocket fragments](0157-websocket-message-deadlines.md)
 * [0168. Leave room for outbound sockets when accepting a connection](0168-tcp-admission.md)

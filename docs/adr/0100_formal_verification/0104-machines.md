@@ -6,6 +6,7 @@ Status: Proposed
 correspondence for the single actor Lean export.
 [Selectors](../0185-operation-selectors.md) check installed call coverage.
 [Local arrays](../0191-local-byte-arrays.md) expose byte stores before and after each step.
+[Internal calls](../0196-mutable-call-loans.md) can borrow whole arrays exclusively.
 
 [The report prototype](../0139-report-refinement.md) observes requests
 and replies at distinct steps and keeps both sites of a repeated write.

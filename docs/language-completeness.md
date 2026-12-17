@@ -88,17 +88,18 @@ subset leaves the rest of a proposal open.
 | 0182 | [Check two suspended WebSocket connections against the fragment model](adr/0182-native-dispatch.md) checks native storage and replies against the model. | Two live connections and eight frames on one worker. Other schedules remain open. |
 | 0183 | [Check the Rust checksum at the Alunan call](adr/0183-rust-checksum-proof.md) links a reviewed Rust entry to the assumed event and return value. | One shared byte loan on arm64 macOS. Raw memory and the ABI remain premises. |
 | 0184 | [Generate induction proofs for counting loops](adr/0184-counted-loops.md) checks a single increasing word through the exported graph. | Scalar state and an early byte match are supported. See 0188 for nested counters. |
-| 0189 | [Walk two directory levels under explicit grants](adr/0189-directory-walk.md) inspects and enumerates children under three matching native grants. | Two levels in caller storage. No file contents or snapshot guarantee. |
-| 0190 | [Prove consecutive loops from the state at each exit](adr/0190-consecutive-loops.md) checks a sequence of outer loops, including shared counters. | Calling a helper with a loop can still leave a fuel goal. |
-| 0191 | [Record writes to fixed byte arrays in the executing frame](adr/0191-local-byte-arrays.md) covers fixed local storage and byte views. | Mutable loans across calls and dynamic allocation remain outside the export. |
-| 0192 | [Keep suspended callers in loop proofs](adr/0192-loop-callers.md) proves a counting loop through straight-line callers. | A second call in the same block can leave a fuel goal. |
-| 0193 | [Check native admission counts against worker reservations](adr/0193-admission-accounting.md) proves conservation at each prefix of a replayed admission history. | A compatible ordering does not prove all native memory operations correct. |
-| 0194 | [Check the slice selected by the Alunan checksum caller](adr/0194-checksum-window.md) ties the caller’s endpoints and event bytes to the translated Rust entry. | The live allocation and native token correspondence remain premises. |
-| 0195 | [Prove a sequence of calls to counting loops](adr/0195-repeated-loop-calls.md) covers repeated calls and passing a result into the next loop. | Branches between calls can still leave a fuel goal. |
 | 0185 | [Account for installed operations across the graph](adr/0185-operation-selectors.md) checks exact coverage by operation and installed definition. | Instance numbers belong to one graph. The native stream comparison covers finite inputs. |
 | 0186 | [Check a fresh WebSocket session in a reused slot](adr/0186-slot-reuse.md) tracks three admissions across two live slots. | The test harness observes release and close. Worker identity remains local. |
 | 0187 | [Check the checksum loan against one allocation](adr/0187-checksum-loan.md) instantiates the translated raw read on a single immutable allocation. | The native pointer and lifetime must correspond to the model. |
 | 0188 | [Compose proofs for nested counting loops](adr/0188-nested-induction.md) proves progress at each nested header with independent induction hypotheses. | See 0190 for consecutive loops. Relations between variables may need an author proof. |
+| 0189 | [Walk two directory levels under explicit grants](adr/0189-directory-walk.md) inspects and enumerates children under three matching native grants. | Two levels in caller storage. No file contents or snapshot guarantee. |
+| 0190 | [Prove consecutive loops from the state at each exit](adr/0190-consecutive-loops.md) checks a sequence of outer loops, including shared counters. | Calling a helper with a loop can still leave a fuel goal. |
+| 0191 | [Record writes to fixed byte arrays in the executing frame](adr/0191-local-byte-arrays.md) covers fixed local storage and byte views. | See 0196 for whole-array loans. Dynamic allocation remains open. |
+| 0192 | [Keep suspended callers in loop proofs](adr/0192-loop-callers.md) proves a counting loop through straight-line callers. | See 0195 for a sequence of direct calls. |
+| 0193 | [Check native admission counts against worker reservations](adr/0193-admission-accounting.md) proves conservation at each prefix of a replayed admission history. | A compatible ordering does not prove all native memory operations correct. |
+| 0194 | [Check the slice selected by the Alunan checksum caller](adr/0194-checksum-window.md) ties the caller’s endpoints and event bytes to the translated Rust entry. | The live allocation and native token correspondence remain premises. |
+| 0195 | [Prove a sequence of calls to counting loops](adr/0195-repeated-loop-calls.md) covers repeated calls and passing a result into the next loop. | Branches between calls can still leave a fuel goal. |
+| 0196 | [Transfer whole arrays through internal Lean calls](adr/0196-mutable-call-loans.md) covers nested exclusive loans of fixed arrays with reordered arguments. | Mutable subranges, mutable handler arguments and heap allocation remain open. |
 
 ### What changed after writing the WebSocket pair
 

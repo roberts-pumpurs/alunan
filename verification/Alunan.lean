@@ -141,6 +141,17 @@ def Target.signature (p : Program) : Target → Option (List Ty × Ty)
   | .body i | .handler _ i => (p.lookup i).map fun d => (d.params, d.result)
   | .assumed i => p.assumptions[i]?.map fun a => (a.params, a.result)
 
+-- Each pair identifies a parameter in the child and its slot in the caller.
+private def loans (params : List Ty) (args : List Nat) : List (Nat × Nat) :=
+  (params.zipIdx.zip args).filterMap fun ((ty, param), slot) =>
+    if ty == .array then some (param, slot) else none
+
+private def distinctLoans (target : Target) (params : List Ty) (args : List Nat) : Bool :=
+  let slots := (loans params args).map Prod.snd
+  match target with
+  | .body _ => decide slots.Nodup
+  | _ => slots.isEmpty
+
 def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool := Id.run do
   let some t := d.locals[i.dest]? | return false
   let has := fun n ty => d.locals[n]? == some ty
@@ -148,8 +159,8 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
   return match i.op with
     | .constant n => n < t.limit p.bits
     | .bytes xs => t == .bytes && (Value.bytes xs).valid p.bits t
-    | .fill b n => t == .array && b < 256 && n < 2^p.bits
-    | .copyArray x n => t == .array && has x .array && n < 2^p.bits
+    | .fill b n => t == .array && i.dest ≥ d.params.length && b < 256 && n < 2^p.bits
+    | .copyArray x n => t == .array && i.dest ≥ d.params.length && has x .array && n < 2^p.bits
     | .storeByte x k b => t == .unit && has x .array && has k .usize && has b .u8
     | .slice x a b => t == .bytes && readable x && has a .usize && has b .usize
     | .copy x | .take x => t != .array && has x t
@@ -169,7 +180,8 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
     | .error e => (Value.error e).valid p.bits t
     | .call target args => match target.signature p with
       | some (params, result) =>
-        t == result && args.map (fun x => d.locals[x]?) == params.map some
+        t == result && args.map (fun x => d.locals[x]?) == params.map some &&
+          distinctLoans target params args
       | none => false
     | .binary op x y =>
       match d.locals[x]? with
@@ -194,7 +206,7 @@ def Exit.valid (d : Definition) : Exit → Bool
       d.locals[dest]? == some ok && y < d.blocks.length && n < d.blocks.length
     | _ => false
 
--- An array belongs to one frame. A call may pass a read-only slice.
+-- Mutable loans are internal to a program. No array crosses a boundary.
 private def Ty.passable : Ty → Bool
   | .array => false
   | .result t _ => t.passable
@@ -202,9 +214,10 @@ private def Ty.passable : Ty → Bool
 
 def Program.wellFormed (p : Program) : Bool :=
   (p.bits == 32 || p.bits == 64) &&
+    p.root.params.all Ty.passable &&
     (p.assumptions.all fun a => a.params.all Ty.passable && a.result.passable) &&
     (p.root :: p.helpers).all fun d =>
-    d.params.all Ty.passable && d.result.passable &&
+    d.params.all (fun t => t == .array || t.passable) && d.result.passable &&
     d.locals.take d.params.length == d.params && !d.blocks.isEmpty && d.blocks.all fun b =>
       b.exit.valid d && b.code.all (Instruction.valid p d)
 
@@ -346,6 +359,26 @@ def leave (stack : List Continuation) (v : Value) : Transition :=
   | [] => .finish v
   | c :: rest => .resume (c.frame.store c.dest v) rest (c.site.map fun site => .reply site v)
 
+private def suspend (next : Frame) (params : List Ty) (args : List Nat) : Frame :=
+  (loans params args).foldl (fun f pair => {f with slots := f.slots.set pair.2 none}) next
+
+-- The saved offset is immediately after the call. Recover the exact
+-- parameter mapping from that instruction on every return path.
+private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
+    Option Transition := do
+  if !d.params.contains .array then return leave m.callers v
+  let c :: rest := m.callers | none
+  let parent ← p.lookup c.frame.function
+  let block ← parent.blocks[c.frame.block]?
+  let call ← block.code[c.frame.offset - 1]?
+  let .call (.body child) args := call.op | none
+  guard (child == m.active.function)
+  let mut frame := c.frame
+  for (param, slot) in loans d.params args do
+    let .bytes xs ← m.active.read param | none
+    frame := frame.store slot (.bytes xs)
+  return leave ({c with frame} :: rest) v
+
 private def advance (p : Program) (m : Machine) : Option Transition := do
   let f := m.active
   let d ← p.lookup f.function
@@ -371,7 +404,8 @@ private def advance (p : Program) (m : Machine) : Option Transition := do
         let site : Option Site := match target with
           | .handler name _ => some ⟨f.function, f.block, f.offset, name, k⟩
           | _ => none
-        return .resume (child.start k args) (⟨next, i.dest, site⟩ :: m.callers)
+        let saved := suspend next child.params operands
+        return .resume (child.start k args) (⟨saved, i.dest, site⟩ :: m.callers)
           (site.map fun s => .request s args)
     let value ← evaluate p f (← d.locals[i.dest]?) i.op
     let out := match i.op with
@@ -381,11 +415,11 @@ private def advance (p : Program) (m : Machine) : Option Transition := do
   guard (f.offset == block.code.length)
   let jump := fun b => {f with block := b, offset := 0}
   match block.exit with
-  | .ret x => return leave m.callers (← f.read x)
-  | .retUnit => return leave m.callers (.scalar .unit 0)
+  | .ret x => returning p m d (← f.read x)
+  | .retUnit => returning p m d (.scalar .unit 0)
   | .retError x =>
     let .error e ← f.read x | none
-    return leave m.callers (.error e)
+    returning p m d (.error e)
   | .jump b => return .resume (jump b) m.callers
   | .branch test yes no =>
     let .scalar .bool n ← f.read test | none

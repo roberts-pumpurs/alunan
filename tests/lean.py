@@ -119,6 +119,21 @@ def storage(work):
         execute("lean", check, cwd=work)
     must_fail(graph.replace(".storeByte 2 0 1", ".storeByte 12 0 1"), work)
 
+    file = LIB / "loans.alu"
+    graph = exercise(file.read_text(), "observe", [
+        (f"{x}u8", f"{x}u8", f".scalar .u8 {x}", f".scalar .u8 {x}")
+        for x in [0, 91, 255]
+    ], work)
+    machine = export("observe", "--machine", file)
+    assert identity(machine, "graph") == identity(graph, "graph")
+    compile_graph(machine, "MachineRoot", work)
+    audit(work, "LoanChecks", "LoanChecks.exclusive", "LoanChecks.restored")
+    # Both arguments have array type. They must name distinct owners.
+    must_fail(graph.replace(".call (.body 2) [1, 0, 2]", ".call (.body 2) [1, 1, 2]"), work)
+    exercise(file.read_text(), "afterError", [
+        (str(i), f"{want}u8", f".scalar .usize {i}", f".scalar .u8 {want}")
+        for i, want in enumerate([81, 7, 81])
+    ], work)
     # Export the actual server item. Compare with the isolated driver before
     # checking both executables and Lean on empty and nonempty header values.
     server = ROOT / "examples/websocket"
@@ -375,8 +390,8 @@ def main(work):
     storage(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 46 cases. "
-          "The wasm32 width check passed. Lean rejected seven mutations and stopped three invalid accesses.")
+    print("Lean, interpreter and native code agree on 52 cases. "
+          "The wasm32 width check passed. Lean rejected eight mutations and stopped three invalid accesses.")
 
 
 if __name__ == "__main__":
