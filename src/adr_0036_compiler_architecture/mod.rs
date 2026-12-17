@@ -30,11 +30,19 @@ pub fn helpers(source: &str) -> &str {
 
 #[cfg(test)]
 pub fn compile(source: &str) -> Result<Program> {
-    compile_saved(
+    let sources = crate::explicit::sources::Sources::single("test.alu".as_ref(), source.into());
+    compile_observed(
         crate::syntax::parse(source)?,
         Default::default(),
         false,
         None,
+        Some(Diagnostics {
+            sources: &sources,
+            show_hints: false,
+            suspension_sites: None,
+            lints: None,
+        }),
+        |_, _| {},
     )
 }
 

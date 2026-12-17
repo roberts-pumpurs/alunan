@@ -211,7 +211,11 @@ mod storage_swap {
             let e = compile(&src).err().unwrap();
             assert_eq!(&src[e.span.clone()], "Buffer.swap(first, second)");
             assert!(e.message.contains("invalidate borrowed bytes"));
-            assert_eq!(e.labels().len(), 2);
+            let start = src.find(&format!("{name}:")).unwrap();
+            assert_eq!(
+                e.labels()[2],
+                (start..start + name.len(), "owner declared here".into())
+            );
         }
         let src = "struct Row<A> { a: Buffer<A>, b: Buffer<A>, c: Buffer<A> }
             fn f(row: &mut Row) -> Unit needs Stdout {

@@ -216,6 +216,7 @@ pub(super) fn scoped_signature(
     let mut predicates = Vec::new();
     let mut limits = Vec::new();
     let mut params = Vec::new();
+    let mut parameter_type_starts = Vec::new();
     let mut owners = std::collections::BTreeMap::new();
     for raw in raw_params {
         let crate::syntax::Parameter::Value {
@@ -232,6 +233,7 @@ pub(super) fn scoped_signature(
         if params.iter().any(|(n, _)| *n == param) {
             return Err(Error::new(span, "duplicate parameter"));
         }
+        parameter_type_starts.push(t.span.start);
         let mut parameter = match t.name.as_str() {
             _ if let Scope::Specialization(inputs, _) = scope => inputs[params.len()],
             "(self)"
@@ -473,6 +475,8 @@ pub(super) fn scoped_signature(
         captures: captures.to_vec(),
         name,
         params,
+        capture_header: None,
+        parameter_type_starts,
         owners,
         result,
         from: vec![],
@@ -615,6 +619,7 @@ impl Resolved {
                 &captures,
                 Scope::Handler(&file_parameters),
             )?;
+            sig.capture_header = Some(span.clone());
             let ops = &self.defs.services[id].operations;
             let Some(slot) = ops.iter().position(|op| op.name == sig.name) else {
                 return Err(Error::new(

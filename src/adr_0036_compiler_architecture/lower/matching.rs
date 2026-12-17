@@ -649,6 +649,7 @@ impl Builder<'_> {
                 );
             self.names.insert(name.clone(), (id, mutable));
         }
+        self.pattern_sites(bindings, arm.span.clone());
         Ok(bindings)
     }
 }
