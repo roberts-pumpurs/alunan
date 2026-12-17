@@ -215,7 +215,11 @@ the original 5,187 bytes through the rename. A fresh reader saw the
 writes one frame per live key, rebuilds the proposed index and checks
 every key and value before publishing. This can grow a densely packed
 log. A single writer must retain exclusive access through publication
-and reconciliation. The [store checklist](implementation.md#durable-store)
+and reconciliation. The [query command](adr/0670-store-query.md)
+holds one file open from the first scan through the final positioned
+read. In the rename test, it read the old value at offset 71. A fresh
+query read the replacement at offset 65,561.
+The [store checklist](implementation.md#durable-store)
 keeps the proof of the decoder for arbitrary inputs open.
 
 ### Issue tracker and developer tools

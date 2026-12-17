@@ -153,6 +153,8 @@ independent of the log decoder.
       Distinguish an incomplete tail from a corrupt record.
 - [x] [Read a value at its offset](adr/0610-positioned-file-reads.md) under an existing file grant.
       Preserve the file position used by sequential reads.
+- [x] [Read through a rename](adr/0670-store-query.md). The open file and
+      the index must describe the same log generation.
 - [x] [Index keys and value offsets in byte order](adr/0630-store-index.md). Check replacement,
       deletion, duplicate keys and allocation failure.
 - [x] [Commit to a real file and reopen it](adr/0620-store-commit.md). Interrupt writes, syncs and
