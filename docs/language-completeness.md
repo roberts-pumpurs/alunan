@@ -236,6 +236,7 @@ subset leaves the rest of a proposal open.
 | 0701 | [Vim diagnostics](adr/0701-saved-diagnostics.md) translate saved UTF-8 byte ranges to LSP positions and editor columns. | One selected saved document. Editing clears marks. Dependency changes require another check. |
 | 0702 | [Vim navigation](adr/0702-saved-navigation.md) follows imported functions through aliases and completes public names. | Saved package files only. Each query checks the package. |
 | 0703 | [Saved dependency changes](adr/0703-saved-dependencies.md) refresh diagnostics for an unchanged caller. | Only named files are polled. Changes with identical metadata may go unnoticed. |
+| 0704 | [Offline API help](adr/0704-api-docs.md) lists public paths, effects and borrow clauses. | Builtins without source have labels. Package queries require a locked native check without external tools. |
 | 0710 | [SQLite issue storage](adr/0710-issue-storage.md) saves a versioned edit and its event in one transaction. | The granted Python child has OS access. A lost reply can follow a successful commit. |
 | 0720 | [Issue routes](adr/0720-issue-routes.md) require an expected version on edits and render the committed version and event ID. | The HTTP caller must handle duplicate fields, authentication and storage errors. |
 | 0730 | The [issue HTTP fixture](adr/0730-issue-http.md) frames one request and rejects duplicate fields. | Fixture replies only. A connection callback cannot launch the SQLite adapter. |

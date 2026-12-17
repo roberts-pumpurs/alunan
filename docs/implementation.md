@@ -205,7 +205,9 @@ needs one observable result across the service, database and live clients.
       in a saved package. Reject stale replies and private names.
 - [x] [Watch selected dependencies in Vim](adr/0703-saved-dependencies.md).
       Replace and repair a dependency while leaving the caller unchanged.
-- [ ] Exercise API documentation and lint extensions on the same workspace.
+- [x] [Inspect the issue decoder and library effects offline](adr/0704-api-docs.md).
+      Refuse private paths, stale locks and packages that fail checking.
+- [ ] Exercise a reviewed project lint on the issue tracker.
 
 ## Compiler measurements
 

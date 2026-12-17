@@ -261,6 +261,9 @@ use the checked package. In Vim, `:AlunanDefinition` follows an imported
 function through a re-export. `:AlunanImport` completes public names.
 Set [`g:alunan_watch`](adr/0703-saved-dependencies.md) to the saved
 dependencies that should trigger another check. The default list is empty.
+Use [`alunan doc std::fs`](adr/0704-api-docs.md) to find file operations
+offline. In `examples/issue-api`, `alunan doc --locked issue_api::decode`
+shows the public signature after checking the package.
 The [tracker checklist](implementation.md#issue-tracker-and-developer-tools)
 covers the service, database, notifications and editor integration.
 
