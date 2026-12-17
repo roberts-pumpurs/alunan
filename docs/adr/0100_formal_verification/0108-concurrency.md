@@ -11,6 +11,7 @@ connections on one worker against the fragment model, including
 [Reservation returns](../0222-admission-returns.md) relate compiled branches to rollback and retirement in that model.
 [Consecutive messages](../0235-consecutive-fragment-sequences.md) preserve a live binding while resetting fragment state.
 [Split UTF-8](../0245-split-utf8-dispatch.md) checks each validator offset while a second peer completes a binary message.
+[Slot reuse across workers](../0253-split-utf8-slot-reuse.md) checks that the replacement starts at zero while the other peer keeps its own offset.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

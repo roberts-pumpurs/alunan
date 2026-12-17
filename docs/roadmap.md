@@ -118,8 +118,12 @@ the remaining P2 extensions.
    and truncated final text both produce close code 1007. The test
    rejects a lost offset even when all replies match. It covers one
    native schedule, up to four bytes per fragment and 125 per message.
-   Next, exercise the same split across workers and check that a reused
-   slot starts with no pending bytes.
+   [Two workers](adr/0253-split-utf8-slot-reuse.md) keep offsets 1 and 2
+   in slots with the same local number. After the first peer closes,
+   its replacement starts at zero and receives `new🌍!`. The other peer
+   receives `bc€`. The probe lets only idle workers accept connections
+   to force slot reuse. Next, check both possible placements of the
+   replacement with the production listener policy.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).

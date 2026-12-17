@@ -305,6 +305,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0222. Check which dispatcher branches return a reservation](0222-admission-returns.md)
 * [0235. Check consecutive fragmented messages on one admission](0235-consecutive-fragment-sequences.md)
 * [0245. Check UTF-8 progress across live WebSocket fragments](0245-split-utf8-dispatch.md)
+* [0253. Check split UTF-8 across workers and slot reuse](0253-split-utf8-slot-reuse.md)
 * [0139. Report refinement](0139-report-refinement.md)
 * [0106. Formal models of effects and handlers](0100_formal_verification/0106-effects.md)
 * [0107. Veil protocol verification](0100_formal_verification/0107-veil.md)
