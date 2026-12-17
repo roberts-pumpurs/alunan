@@ -13,6 +13,7 @@ use crate::adr_0050_explicit_propagation::Route;
 use crate::{adr_0016_typed_blocks::Attempt, defer::Timing};
 mod matching;
 use crate::comptime::Input;
+use crate::lint::{ByteStore, Fact, Operand};
 use crate::syntax::{Expr, Kind, Statement, Stmt};
 use crate::{
     data::*,
@@ -62,6 +63,7 @@ enum FieldAllocator {
 }
 
 struct Builder<'a> {
+    lints: Option<&'a mut Vec<Fact>>,
     required: Vec<(Effect, Span)>,
     directory_callbacks: Vec<(usize, Vec<Ty>)>,
     library: Vec<LibraryBody>,
@@ -99,6 +101,7 @@ pub fn lower(
     index: usize,
     tree: &[Stmt],
     instance: &super::resolve::instances::Instance,
+    lints: Option<&mut Vec<Fact>>,
 ) -> Result<Lowered> {
     let function = &signatures[index];
     let mut blocks = Arena::new();
@@ -109,6 +112,7 @@ pub fn lower(
         site: sites.record(&function.span),
     });
     let mut b = Builder {
+        lints,
         required: vec![],
         directory_callbacks: vec![],
         library: vec![],
@@ -538,7 +542,9 @@ impl Builder<'_> {
         let scope_start = self.releases.len();
         let mut bindings = Vec::new();
         let mut returned = false;
+        let mut last_store = None;
         for (position, s) in stmts.iter().enumerate() {
+            let previous = last_store.take();
             if returned {
                 return Err(Error::new(
                     s.span.clone(),
@@ -770,7 +776,21 @@ impl Builder<'_> {
                                 "assignment requires a mutable local counter, i64, u8 or Bool",
                             ));
                         }
-                        let value = self.expect(rhs, self.ty(id))?;
+                        let ty = self.ty(id);
+                        let value = self.expect(rhs, ty)?;
+                        if let Some(lints) = &mut self.lints
+                            && place.span.len() == name.len()
+                            && let Some(source) = Operand::read(rhs, &self.names)
+                        {
+                            lints.push(Fact::Assignment {
+                                ty,
+                                destination: Operand {
+                                    id,
+                                    span: place.span.clone(),
+                                },
+                                source,
+                            });
+                        }
                         self.assign(id, Op::Copy(value), &s.span);
                         continue;
                     }
@@ -799,9 +819,30 @@ impl Builder<'_> {
                             "expected a mutable byte array",
                         ));
                     }
-                    let index = self.expect(index, Ty::Usize)?;
+                    let offset = self.expect(index, Ty::Usize)?;
                     let value = self.expect(rhs, Ty::U8)?;
-                    self.emit(Ty::Unit, Op::Store(id, index, value), &place.span);
+                    if let Some(lints) = &mut self.lints
+                        && let Kind::Constant(index, Ty::Usize) = index.kind
+                        && let Kind::Constant(_, Ty::U8) = rhs.kind
+                        && self.body.slice_parents.get(id).is_none()
+                        && !self
+                            .function
+                            .params
+                            .iter()
+                            .chain(&self.function.captures)
+                            .any(|(n, _)| n == name)
+                    {
+                        let current = ByteStore {
+                            array: id,
+                            index,
+                            span: place.span.clone(),
+                        };
+                        if let Some(previous) = previous {
+                            lints.push(Fact::Stores(previous, current.clone()));
+                        }
+                        last_store = Some(current);
+                    }
+                    self.emit(Ty::Unit, Op::Store(id, offset, value), &place.span);
                 }
                 Statement::Break => {
                     let Some((target, scope)) = self.loop_exit else {
@@ -931,12 +972,21 @@ impl Builder<'_> {
                         }
                         returned = true;
                     } else {
+                        let ty = self.ty(id);
                         discard::check_statement(
                             &self.defs.aliases,
-                            self.ty(id),
+                            ty,
                             *discarded,
                             s.span.clone(),
                         )?;
+                        if *discarded && let Some(lints) = &mut self.lints {
+                            lints.push(Fact::Discard {
+                                ty,
+                                keyword: s.span.start..s.span.start + "discard".len(),
+                                call: matches!(expr.kind, Kind::Call(..))
+                                    .then(|| expr.span.clone()),
+                            });
+                        }
                     }
                 }
                 Statement::Tail(expr) if let BlockKind::Attempt(ty) = kind => {
@@ -1697,6 +1747,17 @@ impl Builder<'_> {
                     }
                 };
                 let right = self.expect(b, input)?;
+                if let Some(lints) = &mut self.lints
+                    && let Some(left) = Operand::read(a, &self.names)
+                    && let Some(right) = Operand::read(b, &self.names)
+                {
+                    lints.push(Fact::Binary {
+                        op: *op,
+                        ty: input,
+                        left,
+                        right,
+                    });
+                }
                 let operation = if input == Ty::Float {
                     Op::FloatBinary(*op, left, right)
                 } else {

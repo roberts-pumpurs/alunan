@@ -56,6 +56,10 @@ impl Visibility {
         self.modules.partition_point(|m| m.start <= site.start) - 1
     }
 
+    pub fn root_source(&self, span: &Span) -> bool {
+        !self.modular || self.modules[self.module(span)].root == 0
+    }
+
     pub fn same_crate(&self, a: &Span, b: &Span) -> bool {
         !self.modular || self.modules[self.module(a)].root == self.modules[self.module(b)].root
     }

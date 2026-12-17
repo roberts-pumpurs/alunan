@@ -49,10 +49,16 @@ pub(crate) fn lower_source(source: &str) -> Result<Graphs> {
     lower_declarations(crate::syntax::parse(source)?, Default::default(), None)
 }
 
+pub(crate) struct Diagnostics<'a> {
+    pub sources: &'a crate::explicit::sources::Sources,
+    pub show_hints: bool,
+    pub lints: Option<&'a mut Vec<crate::lint::Fact>>,
+}
+
 fn lower_declarations(
     declarations: Vec<crate::syntax::Declaration>,
     visibility: crate::explicit::sources::Visibility,
-    hints: Option<(&crate::explicit::sources::Sources, bool)>,
+    diagnostics: Option<Diagnostics<'_>>,
 ) -> Result<Graphs> {
     let mut resolved = resolve::resolve(declarations, visibility)?;
     let instances = resolve::instances::resolve(&mut resolved)?;
@@ -77,7 +83,7 @@ fn lower_declarations(
         }
     }
     let functions =
-        resolve::instances::lower_all(&defs, &mut signatures, &mut trees, instances, hints)?;
+        resolve::instances::lower_all(&defs, &mut signatures, &mut trees, instances, diagnostics)?;
     Ok(Graphs {
         defs,
         signatures,
@@ -99,7 +105,7 @@ pub(crate) fn compile_observed(
     visibility: crate::explicit::sources::Visibility,
     trace: bool,
     cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
-    hints: Option<(&crate::explicit::sources::Sources, bool)>,
+    diagnostics: Option<Diagnostics<'_>>,
     mut before_erasure: impl FnMut(usize, &Body),
 ) -> Result<Program> {
     let start = std::time::Instant::now();
@@ -107,7 +113,7 @@ pub(crate) fn compile_observed(
         defs,
         signatures,
         functions,
-    } = lower_declarations(declarations, visibility, hints)?;
+    } = lower_declarations(declarations, visibility, diagnostics)?;
     let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = functions
         .into_iter()
         .map(|l| (l.body, l.stream_loops))

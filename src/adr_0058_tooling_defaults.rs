@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
+const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
        alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace|evidence] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
 
 #[derive(Default)]
@@ -103,6 +103,7 @@ pub(crate) struct Checked {
     pub(crate) root: Root,
     pub(crate) sources: Sources,
     pub(crate) program: compiler::Program,
+    pub(crate) lints: Vec<crate::lint::Fact>,
     bridge: Option<cargo::Bridge>,
 }
 
@@ -112,6 +113,7 @@ fn check(
     graph: Option<&Graph>,
     opts: &Options,
     rust: Option<&cargo::Resolution>,
+    lint: bool,
 ) -> Result<Checked, String> {
     let LoadedRoot {
         sources,
@@ -121,12 +123,17 @@ fn check(
     } = Sources::load_root(&root, graph, rust.map(|r| &r.selection))?;
     let modules = visibility.modular;
     let cache = crate::adr_0038_cache_lifetime::Cache::for_source(&root.file);
+    let mut lints = Vec::new();
     let program = compiler::compile_observed(
         declarations,
         visibility,
         opts.trace,
         cache.as_ref(),
-        Some((&sources, cmd == "check")),
+        Some(compiler::Diagnostics {
+            sources: &sources,
+            show_hints: cmd == "check",
+            lints: lint.then_some(&mut lints),
+        }),
         |_, _| {},
     )
     .map_err(|e| {
@@ -151,6 +158,7 @@ fn check(
         ));
     }
     Ok(Checked {
+        lints,
         bridge,
         root,
         sources,
@@ -342,6 +350,7 @@ pub fn command() -> Result<u8, String> {
     if !matches!(
         cmd,
         "check"
+            | "lint"
             | "build"
             | "run"
             | "dump-c"
@@ -385,6 +394,11 @@ pub fn command() -> Result<u8, String> {
     } else {
         (Verify::Required, args)
     };
+    let lint = cmd == "lint";
+    if lint && args.first().is_some_and(|arg| arg == "inspect") {
+        return Err("lint inspect is not supported yet".into());
+    }
+    let cmd = if lint { "check" } else { cmd };
     let opts = options(cmd, args)?;
     if cmd == "verify"
         && (opts.file.is_some()
@@ -442,9 +456,17 @@ pub fn command() -> Result<u8, String> {
     };
     let checked = roots
         .into_iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(index, r)| {
             let resolved = resolution.rust.get(&r.file);
-            check(cmd, r, graph.as_ref(), &opts, resolved)
+            check(
+                cmd,
+                r,
+                graph.as_ref(),
+                &opts,
+                resolved,
+                lint && index < selected,
+            )
         })
         .collect::<Result<Vec<_>, _>>()?;
     if let (Some(g), Some(plan)) = (&graph, &plan) {
@@ -454,6 +476,10 @@ pub fn command() -> Result<u8, String> {
         }
     }
     let units = &checked[..selected];
+    if lint {
+        crate::lint::report(graph.as_ref(), units)?;
+        return Ok(0);
+    }
     let install = || {
         // Verification may have checked additional crates, even for --bin.
         let sources = checked
@@ -486,6 +512,7 @@ pub fn command() -> Result<u8, String> {
             sources,
             root,
             bridge,
+            ..
         } = unit;
         match cmd {
             "check" => {}

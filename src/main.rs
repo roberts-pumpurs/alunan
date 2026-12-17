@@ -108,8 +108,10 @@ mod adr_0092_binding_generation;
 mod adr_0102_lean;
 mod adr_0110_verification;
 mod adr_0114_unsigned_bits;
+mod adr_0231_default_lints;
 use adr_0071_host_environments as host;
 use adr_0081_execution_restrictions as restrictions;
+use adr_0231_default_lints as lint;
 
 use adr_0001_typed_effects as effects;
 use adr_0003_compile_time_evaluation as comptime;
