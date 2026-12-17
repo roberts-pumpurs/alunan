@@ -1,0 +1,30 @@
+use std::io::{Stdout, WriteFailure, writeAll};
+
+pub fn writeJson(path: Bytes, digits: Bytes, line: Bytes)
+    -> Result<Unit, WriteFailure> needs Stdout, Stall {
+    writeAll(b"{\"path_hex\":\"")?;
+    writeHex(path)?;
+    writeAll(b"\",\"line_number\":")?;
+    writeAll(digits)?;
+    writeAll(b",\"line_hex\":\"")?;
+    writeHex(line)?;
+    writeAll(b"\"}\n")
+}
+
+fn writeHex(data: Bytes) -> Result<Unit, WriteFailure> needs Stdout, Stall {
+    let hex = b"0123456789abcdef";
+    let mut buffer = [0u8; 8192];
+    let mut at = 0;
+    while at < data.len() {
+        let mut used = 0;
+        while at < data.len() && used < buffer.len() - 1 {
+            let byte = widenUsize(data[at]);
+            buffer[used] = hex[byte / 16];
+            buffer[used + 1] = hex[byte % 16];
+            used += 2;
+            at += 1;
+        }
+        writeAll(&buffer[0..used])?;
+    }
+    Ok(())
+}
