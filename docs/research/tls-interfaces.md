@@ -9,9 +9,9 @@ both crates' build scripts. A Rust wrapper alone cannot fix either issue.
 This source review follows a full TLS 1.3 client handshake with server
 authentication. The [rustls manifest] lists AWS-LC among the defaults.
 For the ring path, disable default features and select `std` and `ring`.
-The [published lockfile] selects ring 0.17.14, rustls-pki-types 1.15.1
-and getrandom 0.2.17 for ring. An Alunan build could resolve different
-versions. No build, link or peer test ran.
+The [locked Alunan probe](tls-probe.md) selects ring 0.17.14,
+rustls-pki-types 1.16.0 and getrandom 0.2.17. The probe stops at
+metadata admission. No TLS build, link or peer test ran.
 
 ## Who supplies the random bytes?
 
@@ -65,7 +65,8 @@ list without a link.
 - **Time.** Use [builder_with_details] with the explicit provider and an
   owned [TimeProvider]. Refresh its stored
   [WallNow](../../src/adr_0071_host_environments/services.alu) seconds
-  before processing handshake input. Reject negative seconds before
+  before processing each batch of records. A [new session ticket] can
+  request time even after the handshake. Reject negative seconds before
   constructing [UnixTime]. Keep clock errors distinct. A missing time gives
   `FailedToGetCurrentTime`. A constant test instant goes stale in a live
   connection.
@@ -155,7 +156,6 @@ a wrong name, an unknown issuer, invalid dates and denied entropy. For
 each failure, verify the peer received no HTTP bytes.
 
 [rustls manifest]: https://docs.rs/crate/rustls/0.23.46/source/Cargo.toml#70
-[published lockfile]: https://docs.rs/crate/rustls/0.23.46/source/Cargo.lock#771
 [ClientConnection::new]: https://docs.rs/crate/rustls/0.23.46/source/src/client/client_conn.rs#736
 [ClientHelloInput]: https://docs.rs/crate/rustls/0.23.46/source/src/client/hs.rs#119
 [CryptoProvider::secure_random]: https://docs.rs/crate/rustls/0.23.46/source/src/crypto/mod.rs#213
@@ -175,10 +175,11 @@ each failure, verify the peer received no HTTP bytes.
 [fall back]: https://docs.rs/crate/getrandom/0.2.17/source/src/linux_android_with_fallback.rs#9
 [device files]: https://docs.rs/crate/getrandom/0.2.17/source/src/use_file.rs#69
 [RootCertStore::add]: https://docs.rs/crate/rustls/0.23.46/source/src/webpki/anchors.rs#70
-[DnsName]: https://docs.rs/crate/rustls-pki-types/1.15.1/source/src/server_name.rs#240
+[DnsName]: https://docs.rs/crate/rustls-pki-types/1.16.0/source/src/server_name.rs#265
 [builder_with_details]: https://docs.rs/crate/rustls/0.23.46/source/src/client/client_conn.rs#378
 [TimeProvider]: https://docs.rs/crate/rustls/0.23.46/source/src/time_provider.rs#11
-[UnixTime]: https://docs.rs/crate/rustls-pki-types/1.15.1/source/src/lib.rs#975
+[UnixTime]: https://docs.rs/crate/rustls-pki-types/1.16.0/source/src/lib.rs#975
+[new session ticket]: https://docs.rs/crate/rustls/0.23.46/source/src/client/tls13.rs#1517
 [TLS 1.3 client]: https://docs.rs/crate/rustls/0.23.46/source/src/client/tls13.rs#1187
 [server verifier]: https://docs.rs/crate/rustls/0.23.46/source/src/webpki/server_verifier.rs#263
 [is_handshaking]: https://docs.rs/crate/rustls/0.23.46/source/src/common_state.rs#114

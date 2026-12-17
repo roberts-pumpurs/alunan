@@ -112,8 +112,8 @@ writes from the Alunan caller.
    empty root store. Reject malformed or missing roots. Read files only
    under an explicit grant. Keep rustls's standard chain and name checks.
 3. Supply checked nonnegative Unix seconds from [WallNow.now](0118-clock-domains.md)
-   to a connection-local time provider before processing handshake
-   input. Fail on clock error or a missing sample. Disable early data
+   to a connection-local time provider before processing each batch of
+   records. Fail on clock error or a missing sample. Disable early data
    and resumption. Never queue plaintext while handshaking. Flush the
    client's final handshake flight before accepting the HTTP request.
 4. Use `NetReceive.readBefore` and `NetSend.writeBefore` with `Suspend`.
