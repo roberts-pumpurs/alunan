@@ -298,6 +298,29 @@ theorem staysRetired {p q : State} {xs : List Action} {i : Nat}
     obtain ⟨last, eq⟩ := ih once.1 rest
     exact ⟨last, eq.trans once.2⟩
 
+theorem liveOrRetired {p q : State} {xs : List Action} {b : Binding}
+    (inv : Invariant p) (live : b ∈ p.live) (run : replay p xs = some q) :
+    b ∈ q.live ∨ q.retired b.admission := by
+  induction xs generalizing p with
+  | nil => simp [replay] at run; exact .inl (run ▸ live)
+  | cons e xs ih =>
+    rw [replay, List.foldlM_cons] at run
+    obtain ⟨r, first, rest⟩ := Option.bind_eq_some_iff.mp run
+    have next := ih (inv.preserve first)
+    cases e with
+    | admit a =>
+      simp [step] at first
+      exact next (by rw [← first.2]; exact .tail _ live) rest
+    | frame s recipient =>
+      obtain ⟨_, _, _, _, _, _, rfl⟩ := frameStep first
+      exact next live rest
+    | retire a invalid =>
+      by_cases same : b.admission = a.admission
+      · rw [same]
+        exact .inr (staysRetired (retirement inv first).1 rest).1
+      simp [step] at first
+      exact next (by rw [← first.2]; exact List.mem_filter.mpr ⟨live, bne_iff_ne.mpr same⟩) rest
+
 -- A byte of the message array or the fragment tag on the task stack.
 def Binding.owns (b : Binding) (addr : Nat) : Prop :=
   b.message ≤ addr ∧ addr < b.message + 1048576 ∨ addr = b.fragment

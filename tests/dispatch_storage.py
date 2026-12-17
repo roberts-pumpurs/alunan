@@ -150,66 +150,74 @@ def replacement_run(work, source, text, worker):
     assert [r[2:] for r in peers[:9]] == [r[2:] for r in text[:9]]
     assert peers[10][4] == text[10][4]
     assert peers[11][5:7] == ([1, 3, 2], [1, 5, 5])
-    assert peers[12][5] == [0, 0, 0]
-    assert peers[15][4] == list(b"\x81\x06" + "bc€!".encode())
-    assert peers[16][4] == list(b"\x81\x08" + "new🌍!".encode())
-    assert peers[18][4] == text[11][4]
-    assert [r[-1] for r in peers[10:]] == [0, None, None, 1, None, 1, 2, None, 1]
+    assert peers[12][5:7] == ([1, 5, 5], [1, 6, 6])
+    assert peers[13][5] == [0, 0, 0]
+    assert peers[16][4] == list(b"\x81\x06" + "bc€!".encode())
+    assert peers[17][4] == list(b"\x81\x08" + "new🌍!".encode())
+    assert peers[19][4] == text[11][4]
+    assert [r[-1] for r in peers[10:]] == [0, None, None, None, 1, None, 1, 2, None, 1]
     inherited, stale_offset, _ = run(
         work,
         name + "-inherited",
         forget_offset(source, inherit=True),
         replacement=worker,
     )
-    assert stale_offset[12][6] == [1, 4, 1]
+    assert stale_offset[13][6] == [1, 4, 1]
     assert [(r[4], r[-1]) for r in stale_offset] == [(r[4], r[-1]) for r in peers]
     return f"""
 namespace {name}
 {dual}
 theorem nativeRun : Storage.accepts native log actions = true := by decide +kernel
 theorem execution : Storage.Verified native log actions ∧
-    Storage.Isolated (actions.take 12) [.frame s11 none] b0 b1 b2 (some (s10, 0)) s12 none ∧
+    Storage.Isolated (actions.take 12) [.frame s11 none] [.frame s12 none]
+      b0 b1 b2 (some (s10, 0)) s13 none ∧
     b0.worker ≠ b1.worker ∧ b0.slot = b1.slot ∧ {placement} ∧
     s10.result.validated = 1 ∧ s10.result.used = 2 ∧
     s11.storage = b1 ∧ s11.frame = .Continue ∧ s11.entry.validated = 2 ∧
-    s11.result.validated = 5 ∧ s13.entry.validated = 5 ∧ s15.entry.validated = 5 ∧
-    s12.result.validated = 3 ∧ s14.result.validated = 3 ∧ s16.entry.validated = 3 := by
+    s11.result.validated = 5 ∧ s12.storage = b1 ∧ s12.frame = .Continue ∧
+    s12.entry.validated = 5 ∧ s12.result.validated = 6 ∧
+    s14.entry.validated = 6 ∧ s16.entry.validated = 6 ∧
+    s13.result.validated = 3 ∧ s15.result.validated = 3 ∧ s17.entry.validated = 3 := by
   have ok := Storage.refines nativeRun
-  exact ⟨ok, ok.replacement (after := actions.drop 16) rfl (by decide +kernel)
-    (by decide +kernel) (by simp [Action.affects, s11, b2]) rfl rfl, by decide +kernel⟩
+  exact ⟨ok, ok.replacement (after := actions.drop 17) rfl (by decide +kernel)
+    (by decide +kernel) (by simp [Action.affects, s12, b2]) rfl rfl, by decide +kernel⟩
 
 -- Check dispatch directly so a mismatched log cannot explain rejection.
-def admit (b : Binding) := Live.runs (actions.take 13 ++ [.admit b])
+def admit (b : Binding) := Live.runs (actions.take 14 ++ [.admit b])
 example : admit b2 = true ∧ admit {{b2 with admission := b0.admission}} = false ∧
     admit {{b2 with worker := b1.worker, slot := b1.slot}} = false := by decide +kernel
-example : Live.runs (actions.take 16 ++ [.retire b0]) = false := by decide +kernel
+example : Live.runs (actions.take 17 ++ [.retire b0]) = false := by decide +kernel
 example : Live.runs (actions.take 12 ++ [.retire b0 (some (s10, 1))]) = false := by decide +kernel
 
 -- Change one observation at a time, keeping the entire scheduler and storage logs.
 def change (i : Nat) (s : Sample) (dest : Option Nat) :=
   Storage.accepts native log (actions.set i (.frame s dest))
-example : change 14 {{s11 with result := {{s11.result with validated := s11.entry.validated}}}}
+example : change 13 {{s11 with result := {{s11.result with validated := s11.entry.validated}}}}
     none = false := by decide +kernel
-example : change 15 {{s12 with entry := {{s12.entry with validated := s10.result.validated}}}}
+example : change 15 {{s12 with entry := {{s12.entry with validated := s11.entry.validated}}}}
     none = false := by decide +kernel
-example : change 16 {{s13 with entry := {{s13.entry with validated := s11.entry.validated}}}}
+example : change 15 {{s12 with result := {{s12.result with validated := s12.entry.validated}}}}
+    none = false := by decide +kernel
+example : change 16 {{s13 with entry := {{s13.entry with validated := s10.result.validated}}}}
+    none = false := by decide +kernel
+example : change 17 {{s14 with entry := {{s14.entry with validated := s12.entry.validated}}}}
     (some 1) = false := by decide +kernel
-example : change 16 {{s13 with entry := {{s13.entry with validated := s12.result.validated}}}}
+example : change 17 {{s14 with entry := {{s14.entry with validated := s13.result.validated}}}}
     (some 1) = false := by decide +kernel
-example : change 17 {{s14 with result := {{s14.result with validated := s13.result.validated}}}}
+example : change 18 {{s15 with result := {{s15.result with validated := s14.result.validated}}}}
     none = false := by decide +kernel
-example : change 19 {{s16 with output := s7.output}} (some 2) = false := by decide +kernel
-example : change 16 s13 (some 2) = false := by decide +kernel
-example : change 18 s15 (some 2) = false := by decide +kernel
-example : change 19 s16 (some 1) = false := by decide +kernel
+example : change 20 {{s17 with output := s7.output}} (some 2) = false := by decide +kernel
+example : change 17 s14 (some 2) = false := by decide +kernel
+example : change 19 s16 (some 2) = false := by decide +kernel
+example : change 20 s17 (some 1) = false := by decide +kernel
 
 namespace Inherited
 {inherited}
 example : Storage.accepts native log actions = false := by decide +kernel
 def restore (p : Progress) := {{p with validated := 3}}
-def repaired := ((actions.set 15 (.frame {{s12 with result := restore s12.result}} none)).set 17
-  (.frame {{s14 with entry := restore s14.entry, result := restore s14.result}} none)).set 19
-  (.frame {{s16 with entry := restore s16.entry}} (some 2))
+def repaired := ((actions.set 16 (.frame {{s13 with result := restore s13.result}} none)).set 18
+  (.frame {{s15 with entry := restore s15.entry, result := restore s15.result}} none)).set 20
+  (.frame {{s17 with entry := restore s17.entry}} (some 2))
 example : Storage.accepts native log repaired = true := by decide +kernel
 end Inherited
 end {name}
@@ -362,6 +370,7 @@ end LostOffset
 #print axioms Dispatch.untouched
 #print axioms Dispatch.retirement
 #print axioms Dispatch.staysRetired
+#print axioms Dispatch.liveOrRetired
 #print axioms Live.execution
 """)
 
@@ -375,13 +384,13 @@ def main(work):
     )
     result = observations(work, env, "ObservedStorage.lean")
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 20
+    assert len(audits) == 21
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
         "Checked live storage, slot reuse and consecutive binary and text echoes. "
         "Checked split UTF-8, invalid continuation and truncated final closes. "
-        "Checked live continuation before fresh text on both workers. "
+        "Checked live continuations before and after admission on both workers. "
         "Rejected a lost offset, stale bytes, opcode, frame and wrong recipient."
     )
 
