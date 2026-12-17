@@ -1,5 +1,7 @@
 mod format;
 mod encode;
+mod decode;
 
 pub use crate::format::{Kind, Operation};
 pub use crate::encode::{EncodeError, append};
+pub use crate::decode::{Stop, Recovery, Transaction, readTransaction, nextOperation, recover};

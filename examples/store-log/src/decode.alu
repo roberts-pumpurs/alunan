@@ -1,0 +1,100 @@
+use core::bytes::equal;
+use crate::format::{Operation, Kind, crc32};
+
+pub enum Stop { End, Incomplete, Corrupt }
+
+pub struct Recovery {
+    pub end: usize,
+    pub stop: Stop,
+}
+
+pub struct Transaction {
+    pub next: usize,
+    cursor: usize,
+    bodyEnd: usize,
+}
+
+fn readShort(data: { b: Bytes | b.len() == 2 }) -> usize {
+    bitOr(shiftLeft(widenUsize(data[0]), 8), widenUsize(data[1]))
+}
+
+pub fn nextOperation(data: Bytes, tx: &mut Transaction) -> Result<Operation, Stop> {
+    let op = operation(data, tx.cursor, tx.bodyEnd)?;
+    tx.cursor = op.valueEnd;
+    Ok(move op)
+}
+
+fn operation(data: Bytes, at: usize, end: usize) -> Result<Operation, Stop> {
+    if at == end { return Err(Stop.End); }
+    if end > data.len() || at > end || end - at < 5 { return Err(Stop.Corrupt); }
+    let tag = data[at];
+    let keyLen = readShort(&data[at + 1..at + 3]);
+    let valueLen = readShort(&data[at + 3..at + 5]);
+    let kind = if tag == 1u8 { Kind.Put }
+    else if tag == 2u8 && valueLen == 0 { Kind.Delete }
+    else { return Err(Stop.Corrupt); };
+    let keyStart = at + 5;
+    if keyLen > end - keyStart { return Err(Stop.Corrupt); }
+    let keyEnd = keyStart + keyLen;
+    if valueLen > end - keyEnd { return Err(Stop.Corrupt); }
+    let valueEnd = keyEnd + valueLen;
+    Ok(Operation {
+            kind: kind, keyStart: keyStart, keyEnd: keyEnd, valueStart: keyEnd, valueEnd: valueEnd,
+        })
+}
+
+fn frameSize(frame: Bytes) -> Result<{ n: usize | 17 <= n && n <= frame.len() }, Stop> {
+    let magic = b"AL\x01";
+    let mut i = 0;
+    while i < magic.len() {
+        if i >= frame.len() { return Err(Stop.Incomplete); }
+        if frame[i] != magic[i] { return Err(Stop.Corrupt); }
+        i += 1;
+    }
+    if frame.len() < 5 { return Err(Stop.Incomplete); }
+    let length = readShort(&frame[3..5]);
+    if length < 5 { return Err(Stop.Corrupt); }
+    if frame.len() < 6 { return Err(Stop.Incomplete); }
+    if bitXor(frame[3], frame[5]) != 0xffu8 { return Err(Stop.Corrupt); }
+    if frame.len() < 7 { return Err(Stop.Incomplete); }
+    if bitXor(frame[4], frame[6]) != 0xffu8 { return Err(Stop.Corrupt); }
+    let Ok(size) = checkedAdd(length, 12) else { return Err(Stop.Corrupt); };
+    if size > frame.len() { return Err(Stop.Incomplete); }
+    Ok(size)
+}
+
+pub fn readTransaction(data: Bytes, at: usize) -> Result<Transaction, Stop> {
+    if at == data.len() { return Err(Stop.End); }
+    if at > data.len() { return Err(Stop.Corrupt); }
+    let size = frameSize(&data[at..data.len()])?;
+    let start = at + 7;
+    let next = at + size;
+    let bodyEnd = next - 5;
+    if data[next - 1] != b'!' { return Err(Stop.Corrupt); }
+    let mut sum = [0u8; 4];
+    crc32(&data[at..bodyEnd], &mut sum);
+    if !equal(&sum[0..4], &data[bodyEnd..next - 1]) { return Err(Stop.Corrupt); }
+    let mut cursor = start;
+    while cursor < bodyEnd {
+        let op = operation(data, cursor, bodyEnd)?;
+        if op.valueEnd <= cursor { return Err(Stop.Corrupt); }
+        cursor = op.valueEnd;
+    }
+    Ok(Transaction { next: next, cursor: start, bodyEnd: bodyEnd })
+}
+
+pub fn recover(data: Bytes) -> Recovery {
+    let mut end = 0;
+    while end < data.len() {
+        match readTransaction(data, end) {
+            Ok(tx) => {
+                if tx.next <= end { return Recovery { end: end, stop: Stop.Corrupt }; }
+                end = tx.next;
+            },
+            Err(Stop.Incomplete) => { return Recovery { end: end, stop: Stop.Incomplete }; },
+            Err(Stop.Corrupt) => { return Recovery { end: end, stop: Stop.Corrupt }; },
+            Err(Stop.End) => { break; },
+        };
+    }
+    Recovery { end: end, stop: Stop.End }
+}
