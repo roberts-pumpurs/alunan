@@ -8,7 +8,8 @@ individual language rules. A verified row below covers only its named
 test. Partial means a smaller contract works. Missing means the next
 test needs implementation. Deferred identifies a prerequisite or a
 separate design decision. See [language and tooling proposals](#language-and-tooling-proposals)
-for syntax and lint designs that await review.
+for syntax and lint designs that await review. The [MLIR experiment](#evaluate-mlir-on-the-websocket-masking-loop)
+has its own decision criteria.
 
 ## Implementation order
 
@@ -190,3 +191,42 @@ rules for discards. These designs still await review.
 | [Iterators](adr/0224-iterators.md) | Run `cargo test --locked value_cursor`. The [scan](../tests/programs/value-cursor.alu) stops at zero and resumes with the next byte. The checker rejects a stalled step and resets through aliases. | Run `cargo test --locked prefix_cursor`. [Prefix](../tests/programs/prefix-cursor.alu) stops calling its input after the first `None`. Next, check fallible reads and prevent another step while a lent view is live. |
 | [Extensible lints](adr/0229-extensible-lints.md) | [The WebSocket test](../tests/verification.py) requires a server proof even for client linting. Only the workspace reports both injected warnings. An open proof suppresses both. Each exception must identify one finding and give a reason. | The [pinned rule](adr/0246-project-lint-rules.md) checks up to 16,384 discards per function. A stale pin, forbidden import or exhausted budget gives status 2. Rules cannot inspect helper bodies or diagnostic text. |
 | [Default lints](adr/0231-default-lints.md) | The [header example](research/clippy-and-dylint.md#a-passing-program-can-hide-two-mistakes) reports both `end = end` and `end != end` even though the program exits 0. Separate branches stay quiet. A bad index fails before linting. | The [policy example](adr/0231-default-lints.md#prototype) denies a discarded result only in `lint`. Expect status 1 for denial, 0 with one exact exception and 2 after moving the statement. |
+
+## Evaluate MLIR on the WebSocket masking loop
+
+**Proposed goal.** Decide whether staged lowering through MLIR improves
+real programs enough to justify maintaining a second path. Keep the
+[checked graph](adr/0036-compiler-architecture.md), the
+interpreter and the [working C backend](adr/0039-native-backend.md).
+The [matcher experiment](research/native-backends.md#measurements)
+compared handwritten LLVM IR with C. It did not measure MLIR.
+
+1. **Establish the baseline.** Trace [`xorCycle`](../src/library/bytes.alu)
+   from [`sendClient` and `readPayload`](../examples/websocket/src/frames.alu).
+   Reproduce the [missed vectorization](research/native-backends.md#websocket-masking-baseline).
+   Compare optimized C today, C specialized for a four-byte mask,
+   direct LLVM IR and staged MLIR. Keep a generic fallback for other
+   nonempty keys. Use the same target, optimization level and inputs.
+2. **Check semantics first.** Compare every output byte with the
+   interpreter and both C variants, including the [codec vector](../tests/library/codecs.alu).
+   Test empty input, misaligned starts, SIMD blocks and every scalar tail,
+   frame boundaries, and 16,383, 16,384 and 16,385 bytes. Check whole
+   messages across chunks. A full client chunk contains 4,096 complete
+   mask cycles. Simulate a split after five bytes within a frame.
+   The next byte must use the second key byte. A new frame starts over.
+   Prove the index and mask phase at vector and scalar loop exits.
+   Mutate the phase, final store and tail bound. Require the proof or
+   differential test to detect each change. Keep host calls, cleanup
+   order and source spans observable.
+3. **Measure build and runtime costs.** Separate checking, lowering, optimization,
+   object generation and linking for clean, unchanged and single-edit
+   builds. Measure the mask loop and the real client and server under
+   concurrent load. Record throughput, latency, code size and peak
+   build memory. Compare with the faster correct C baseline.
+4. **Decide.** Drop the experiment if a simpler C change captures the
+   same gains, if improved loop throughput disappears in the full
+   workload, or if any required check weakens. Require a reproducible
+   win over optimized alternatives on both native architectures before
+   proposing wider use. Record the build and maintenance cost, target
+   gaps and remaining trust in a separate decision. Keep C available
+   on every supported target throughout the experiment.

@@ -140,3 +140,52 @@ LLVM IR input. Rust's Cranelift build warned about a mismatch in
 `fp-armv8` support with the prebuilt Rust libraries. This integer-only
 object calls neither library. Test floating-point calls and aggregate
 returns before drawing conclusions about interoperability.
+
+## WebSocket masking baseline
+
+Can Clang use the four-byte key at both calls to
+[`xorCycle`](../../src/library/bytes.alu)? Search from the repository root.
+
+```sh
+rg -n 'xorCycle|16384|mask\[0\.\.4\]' examples/websocket/src/frames.alu
+rg -n 'fn xorCycle|offset|bitXor' src/library/bytes.alu
+```
+
+[The client](../../examples/websocket/src/frames.alu) makes a fresh
+mask for each frame and calls the helper on chunks of up to 16,384
+bytes. Starting the offset at zero on each call works because a full
+chunk contains exactly 4,096 mask cycles. The server reads the mask
+and payload before calling the same helper. The helper itself accepts
+any nonempty key. A four-byte specialization needs a fact about the
+caller.
+
+### Reproduce the optimization remarks
+
+Build the compiler with `cargo build --locked` on Apple silicon.
+Start a new shell in the repository root.
+
+```sh
+set -e
+out=$(mktemp -d)
+alu="$PWD/target/debug/alunan"
+cd examples/websocket
+for bin in client server; do
+    "$alu" dump-c --locked --bin "$bin" > "$out/$bin.c"
+    xcrun clang -O2 -std=c11 -S -emit-llvm -Rpass=loop-vectorize \
+        -Rpass-analysis=loop-vectorize -Rpass-missed=loop-vectorize \
+        "$out/$bin.c" -o "$out/$bin.ll" 2> "$out/$bin.remarks"
+    rg -n 'xorCycle at line|bytes.alu:5[24]$' "$out/$bin.c"
+    rg 'loop not vectorized|vectorized loop' "$out/$bin.remarks"
+done
+```
+
+Match the generated line numbers in the remarks to the branch and
+the key read inside `xorCycle`. At `b6c5dbe`, Apple Clang 21.0.0
+(2100.4.1.1) reported a missed loop vectorization in both programs.
+It could not establish the bounds for `key[offset]`. The optimized
+LLVM IR in each `.ll` file contained scalar byte XORs for this loop.
+
+These remarks identify a candidate for specialization. They give no
+timing or evidence about MLIR. Compare a specialized C loop against
+the existing optimized C before attributing a speedup to a different
+backend.
