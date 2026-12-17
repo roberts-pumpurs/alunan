@@ -63,7 +63,7 @@ def sample(compiler, app, case, first):
                XCRUN_NO_CACHE="1", xcrun_nocache="1")
 
     def run(*args, status=0):
-        result = subprocess.run(args, cwd=app, env=env, text=True, capture_output=True)
+        result = subprocess.run(args, cwd=app, env=env, text=True, capture_output=True, timeout=120)
         require(result.returncode == status, (args, status, result))
         return result.stdout
 
@@ -78,7 +78,7 @@ def sample(compiler, app, case, first):
         shutil.copyfile(PACKAGE / "alunan.toml", vendor / "alunan.toml")
 
     build = subprocess.run([compiler, "build", *LOCKED, "--trace", "-o", "probe"],
-                           cwd=app, env=env, capture_output=True, text=True)
+                           cwd=app, env=env, capture_output=True, text=True, timeout=120)
     require(build.returncode == 0 and "reuse native executable" not in build.stderr, build)
     if first and case == "core":
         for line in build.stderr.splitlines():
@@ -105,13 +105,14 @@ def sample(compiler, app, case, first):
 def main():
     compiler = Path(os.environ["ALUNAN"])
     require(compiler.is_absolute(), "Set ALUNAN to the absolute path of a release compiler")
-    print("compiler sha256", hashlib.file_digest(compiler.open("rb"), "sha256").hexdigest())
+    with compiler.open("rb") as binary:
+        print("compiler sha256", hashlib.file_digest(binary, "sha256").hexdigest())
     print("macOS", platform.mac_ver()[0], TARGET)
     samples = {"core": [], "unused": [], "used": []}
     print("round case file_bytes text_bytes sha256")
     for number in range(1, 6):
         for case, rows in samples.items():
-            with TemporaryDirectory(dir=HERE) as folder:
+            with TemporaryDirectory(dir="/private/tmp") as folder:
                 row = sample(compiler, Path(folder), case, number == 1)
             rows.append(row)
             print(number, case, *row, flush=True)
