@@ -1,6 +1,5 @@
 use std::io::{Stdin, Stdout, writeAll};
-use task_key::sha256;
-use task_key::sha256::{finish, update};
+use task_key::{finish, sha256, update};
 
 fn main() -> Int needs Stdin, Stdout, Stall {
     let mut state = sha256();

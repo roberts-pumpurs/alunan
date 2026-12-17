@@ -1,0 +1,40 @@
+use core::bytes::writeBig;
+use crate::sha256::{Sha256, update};
+
+pub enum Field { Argument, Environment, Input, Output, Missing }
+
+fn frame(state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }, tag: u8, value: Bytes) -> Bool {
+    let mut header = [0u8; 9];
+    header[0] = tag;
+    writeBig(&mut header[1..9], value.len()) &&
+        update(&mut state, &mut tail, &header[0..9]) && update(&mut state, &mut tail, value)
+}
+
+pub fn startKey(state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }, name: Bytes, grant: Bytes,
+    toolDigest: { b: Bytes | b.len() == 32 }) -> Bool {
+    update(&mut state, &mut tail, b"alunan.task-key\x01") &&
+        frame(&mut state, &mut tail, b'N', name) &&
+        frame(&mut state, &mut tail, b'T', grant) &&
+        frame(&mut state, &mut tail, b'H', toolDigest)
+}
+
+pub fn addField(state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }, field: Field, value: Bytes) -> Bool {
+    let tag = match field {
+        Field.Argument => b'A',
+        Field.Environment => b'E',
+        Field.Input => b'I',
+        Field.Output => b'O',
+        Field.Missing => b'M',
+    };
+    frame(&mut state, &mut tail, tag, value)
+}
+
+pub fn addFile(state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }, path: Bytes,
+    digest: { b: Bytes | b.len() == 32 }) -> Bool {
+    frame(&mut state, &mut tail, b'F', path) && frame(&mut state, &mut tail, b'C', digest)
+}
+
+pub fn addDependency(state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }, name: Bytes,
+    key: { b: Bytes | b.len() == 32 }) -> Bool {
+    frame(&mut state, &mut tail, b'D', name) && frame(&mut state, &mut tail, b'K', key)
+}

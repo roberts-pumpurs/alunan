@@ -1,6 +1,5 @@
 use core::bytes::equal;
-use task_key::sha256;
-use task_key::sha256::{finish, update};
+use task_key::{finish, sha256, update};
 
 fn testEmptyWithDirtyTail() -> Bool {
     let mut state = sha256();

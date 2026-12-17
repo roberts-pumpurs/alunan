@@ -44,6 +44,12 @@ def main(compiler):
             compare(binary, digest.digest(), size, stdin=stream)
         print(f"Native digest matched hashlib for a {size}-byte file")
 
+        with compiler.open("rb") as stream:
+            expected = hashlib.file_digest(stream, "sha256").digest()
+            stream.seek(0)
+            compare(binary, expected, compiler.stat().st_size, stdin=stream)
+        print("Native digest matched hashlib for the compiler executable")
+
 
 if __name__ == "__main__":
     main(Path(sys.argv[1]).resolve())
