@@ -14,7 +14,7 @@ or [disjoint ranges](../0197-mutable-ranges.md) exclusively.
 [Stream growth](../0218-stream-buffer-growth.md) records allocation, failed replacement and release in the exported search.
 [Partial writes](../0234-partial-writes.md) show which suffix the library offers after a short write.
 [Suspended writes](../0240-write-all-when-ready.md) keep the same suffix pending until the task resumes or receives cancellation.
-[Two writers](../0250-two-suspended-writers.md) preserve separate confirmed byte counts in either wake order and on shutdown.
+[Two writers](../0250-two-suspended-writers.md) preserve separate confirmed byte counts when shutdown cancels both or only the remaining writer.
 
 [The report prototype](../0139-report-refinement.md) observes requests
 and replies at distinct steps and keeps both sites of a repeated write.

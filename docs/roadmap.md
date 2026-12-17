@@ -85,9 +85,11 @@ the remaining P2 extensions.
    confirms three bytes on cancellation. A busy retry returns the
    right result but skips both waits. [Two parked writers](adr/0250-two-suspended-writers.md)
    resume with `cdef` and `def` in either order. Shutdown preserves
-   counts of two and three. Lean checks the individual traces. Python
-   checks the observed wake order. Next, shut down after one writer
-   finishes. Require the parked task to retain only its own count.
+   counts of two and three. If one writer finishes before shutdown,
+   the other keeps its own count and makes no further write. Both
+   schedules recover both admission slots. Lean checks the individual
+   traces. The native probe checks wake order and cleanup with scripted
+   writes. Delivery to stdout and eventual readiness remain open.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run
