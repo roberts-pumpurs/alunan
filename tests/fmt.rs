@@ -207,6 +207,27 @@ fn main() -> Int {
 }
 
 #[test]
+fn field_shorthand_trailing_commas_and_integer_ranges_keep_the_same_generated_c() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let src = r#"struct Label implements Copy{text:&str}
+fn label(text:&str,)->Label from text{Label{text,}}
+fn main()->Int{
+let item=label("café",);
+match bytes(item.text).len(){1..=4=>1,5=>0,_=>2,}
+}"#;
+    write(dir, "label.alu", src);
+    let before = invoke(dir, &["dump-c", "label.alu"], 0).stdout;
+    invoke(dir, &["fmt", "label.alu"], 0);
+    let formatted = read(dir, "label.alu");
+    assert!(formatted.contains("Label { text, }"));
+    assert!(formatted.contains("1..=4 => 1"));
+    invoke(dir, &["fmt", "--check", "label.alu"], 0);
+    assert!(invoke(dir, &["dump-c", "label.alu"], 0).stdout == before);
+    invoke(dir, &["run", "label.alu"], 0);
+}
+
+#[test]
 fn grep_selects_the_same_lines_after_formatting() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
