@@ -2454,6 +2454,24 @@ fn if_let_and_match_release_both_buffers_on_every_guard_exit() {
 }
 
 #[test]
+fn typed_sequence_releases_the_index_before_reset_even_when_growth_fails() {
+    let source = include_str!("../../tests/programs/ordered-slots.alu");
+    for (capacity, expected) in [(56, 2), (57, 0)] {
+        let program = compile(&source.replace("fixed(57)", &format!("fixed({capacity})"))).unwrap();
+        let mut host = Counting::default();
+        let status = program.command(
+            &[b"ordered-slots"],
+            &mut io::empty(),
+            &mut io::sink(),
+            &mut io::sink(),
+            &mut host,
+        );
+        assert_eq!(status, Some(expected), "{capacity}");
+        assert!(host.requests.is_empty());
+    }
+}
+
+#[test]
 fn typed_sequence_preserves_records_and_releases_each_successful_allocation() {
     use super::{Fixed, RecordValue};
 

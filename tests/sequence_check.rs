@@ -276,6 +276,22 @@ fn replacement_requires_a_mutable_owner_and_current_length() {
 }
 
 #[test]
+fn growth_cannot_make_an_out_of_bounds_write_look_unreachable() {
+    let source = SOURCE.replace(
+        "appendGrowing(&mut hits, copy hit, a)?;",
+        "let end = items.len(); hits[end] = copy hit;",
+    );
+    check(&source, Some("cannot prove the record index"));
+    check(
+        &source.replace(
+            "add(&mut hits, a)?;",
+            "appendGrowing(&mut hits, Hit { line: 1, value: 2 }, a)?;",
+        ),
+        Some("cannot prove the record index"),
+    );
+}
+
+#[test]
 fn a_length_check_follows_a_move_but_cannot_authorize_a_released_owner() {
     let source = r#"
 use alloc::*;

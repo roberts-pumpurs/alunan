@@ -345,7 +345,8 @@ fn main() -> Int needs Alloc, Free, Reset {
         discard appendGrowing(&mut marker, b"x", a);
         let mut rows: Sequence<Imported<usize>, A> = Sequence.empty();
         defer Sequence.free(move rows, a);
-        discard appendGrowing(&mut rows, Imported { data: 42 }, a);
+        discard appendGrowing(&mut rows, Imported { data: 7 }, a);
+        if rows.len() > 0 { rows[0] = Imported { data: 42 }; }
         let items = rows.items();
         if items.len() == 1 {
             let item = items[0];
