@@ -1,0 +1,11 @@
+use foreign rust::alerts::alert_lines;
+
+fn main() -> Int needs Foreign<rust::alerts>, Abort, Stall {
+    let log = b"INFO ready\nERROR disk full\nWARN retry timeout\nERROR reset";
+    if alert_lines(log) != 3u32 { return 1; }
+    if alert_lines(b"WARN \xff timeout: retry\r\n") != 1u32 { return 2; }
+    if alert_lines(b"INFO ERROR disk\nWARN timeouts\nWARN notimeout") != 0u32 { return 3; }
+    if alert_lines(b"\nWARN timeout timeout\n\n") != 1u32 { return 4; }
+    if alert_lines(b"") != 0u32 { return 5; }
+    0
+}

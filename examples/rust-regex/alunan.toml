@@ -1,0 +1,11 @@
+[package]
+name = "rust-regex"
+version = "0.1.0"
+
+[rust]
+allocator = "system"
+native-std = true
+native-entropy = { graph = "alerts", blake3 = "00a1254bcc1f97bda08c5725d2d4c369f23d26398ca2c532f89648104cdaca9c", sources = "7140bf40954f4a481e844db695526778226dfec582207d722c130b45a559eddf" }
+
+[rust.dependencies]
+alerts = { path = "alerts", runtime = "std" }
