@@ -332,6 +332,28 @@ fn local_inputs(meta: &Path) -> Result<Vec<PathBuf>, String> {
         .ok_or("invalid Rust metadata filename")?;
     let path = meta.with_file_name(format!("{stem}.d"));
     let info = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // rustc records NAME=value or just NAME for an unset option_env!.
+    // The reviewed graph fixes the package name, version and library target.
+    for input in info
+        .lines()
+        .filter_map(|line| line.strip_prefix("# env-dep:"))
+    {
+        let name = input.split_once('=').map_or(input, |(name, _)| name);
+        if !matches!(
+            name,
+            "CARGO_CRATE_NAME"
+                | "CARGO_PKG_NAME"
+                | "CARGO_PKG_VERSION"
+                | "CARGO_PKG_VERSION_MAJOR"
+                | "CARGO_PKG_VERSION_MINOR"
+                | "CARGO_PKG_VERSION_PATCH"
+                | "CARGO_PKG_VERSION_PRE"
+        ) {
+            return Err(format!(
+                "rust.native-entropy rejects compile-time environment input {name} in {stem}. Use a reviewed source file instead."
+            ));
+        }
+    }
     let files: Vec<_> = info
         .lines()
         .filter_map(|line| line.strip_suffix(':'))

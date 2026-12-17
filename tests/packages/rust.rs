@@ -1932,6 +1932,46 @@ fn rust_entropy_graph_checks_local_sources_on_repeated_locked_commands() {
 }
 
 #[test]
+fn rust_entropy_graph_rejects_compile_time_environment_inputs() {
+    let tmp = rust_std_command("rust-json-keys", "keys");
+    let dir = tmp.path();
+    let lock = fs::read(dir.join("alunan.lock")).unwrap();
+    let lib = "keys/src/lib.rs";
+    let source = fs::read_to_string(dir.join(lib)).unwrap();
+    let denied =
+        |name| format!("rust.native-entropy rejects compile-time environment input {name}");
+    write(
+        dir,
+        lib,
+        &source.replace(
+            "duplicates += 1",
+            r#"duplicates += if option_env!("ALUNAN_TEST_PATTERN").is_some() { 2 } else { 1 }"#,
+        ),
+    );
+    err(dir, &["check", "--locked"], &denied("ALUNAN_TEST_PATTERN"));
+
+    write(dir, lib, &source);
+    ok(dir, &["check", "--locked"]);
+    write(
+        dir,
+        lib,
+        &source.replace(
+            "duplicates += 1",
+            r#"use std::env as read;
+            duplicates += if read!(concat!("CARGO_", "MANIFEST_DIR")).ends_with("/moved/keys") { 2 } else { 1 }"#,
+        ),
+    );
+    err(dir, &["check", "--locked"], &denied("CARGO_MANIFEST_DIR"));
+    let moved = tempfile::tempdir().unwrap();
+    let new = moved.path().join("moved");
+    fs::rename(dir, &new).unwrap();
+    for action in ["check", "build", "run"] {
+        err(&new, &[action, "--locked"], &denied("CARGO_MANIFEST_DIR"));
+    }
+    assert_eq!(fs::read(new.join("alunan.lock")).unwrap(), lock);
+}
+
+#[test]
 fn rust_entropy_graph_tracks_transitive_modules_and_includes_across_moves() {
     use std::os::unix::fs::symlink;
     let tmp = rust_std_command("rust-json-keys", "keys");
@@ -1954,6 +1994,8 @@ fn rust_entropy_graph_tracks_transitive_modules_and_includes_across_moves() {
         dir,
         "step/src/data.rs",
         r#"pub fn amount() -> u32 {
+        assert_eq!(env!("CARGO_PKG_NAME"), "step");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.0");
         (include_bytes!("left value")[0] - include_bytes!("right value")[0]) as u32
     }"#,
     );
@@ -1988,6 +2030,25 @@ fn rust_entropy_graph_tracks_transitive_modules_and_includes_across_moves() {
         &["check", "--locked"],
         "rust.native-entropy local inputs changed",
     );
+
+    write(
+        &new,
+        "step/Cargo.toml",
+        &(manifest("step") + "description = 'synthetic=value'\n"),
+    );
+    write(
+        &new,
+        "step/src/data.rs",
+        r#"pub fn amount() -> u32 { env!("CARGO_PKG_DESCRIPTION").len() as u32 }"#,
+    );
+    let output = command(&new, &["check", "--locked"]);
+    assert_eq!(output.status.code(), Some(2));
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        error.contains("compile-time environment input CARGO_PKG_DESCRIPTION"),
+        "{error}"
+    );
+    assert!(!error.contains("synthetic=value"));
 }
 
 #[test]
