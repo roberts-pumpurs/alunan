@@ -21,7 +21,8 @@ checks [Rust destruction](../0132-rust-owners.md) after moves and
 deferred releases. The [generic imports](../0133-rust-generic-imports.md)
 select slice loans and constant lengths. The toolchain admits the
 shared checksum and two [synchronous visitors](../0134-rust-visitors.md)
-in that crate.
+in that crate. The [word counter](../../../examples/rust-std/README.md)
+exercises [native std](../0179-native-rust-std.md).
 
 ## Decisions in this series
 

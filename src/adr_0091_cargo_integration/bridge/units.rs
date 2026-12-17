@@ -59,6 +59,23 @@ fn field<'a>(info: &'a str, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("missing Rust unit identity field {key}"))
 }
 
+fn metadata(text: &str) -> Result<(&str, Vec<Identity>), String> {
+    let (info, deps) = text
+        .split_once("=External Dependencies=")
+        .ok_or("missing Rust runtime evidence")?;
+    let mut identities = Vec::new();
+    for line in deps.lines().filter(|l| !l.is_empty()) {
+        let mut words = line.split_whitespace();
+        let dep = words.nth(1).ok_or("missing Rust dependency name")?;
+        if words.next() != Some("hash") {
+            return Err("missing Rust dependency hash".into());
+        }
+        let hash = words.next().ok_or("missing Rust dependency hash")?;
+        identities.push((dep.to_owned(), hash.to_owned()));
+    }
+    Ok((info, identities))
+}
+
 impl Sysroot {
     pub(super) fn load(tools: &Tools, target: &str) -> Result<Self, String> {
         let mut cmd = tools.rustc();
@@ -83,16 +100,22 @@ impl Sysroot {
             let runtime = match name.split_once('-') {
                 Some(("core" | "compiler_builtins", _)) => Runtime::Core,
                 Some(("alloc", _)) => Runtime::Alloc,
+                Some(("std", _)) => Runtime::Std,
                 _ => continue,
             };
-            let info = inspect(tools, &path)?;
-            if field(&info, "triple ")? != target || field(&info, "name ")? != name {
+            let text = inspect(tools, &path)?;
+            let (info, deps) = metadata(&text)?;
+            if field(info, "triple ")? != target || field(info, "name ")? != name {
                 return Err(format!("wrong Rust target library {}", path.display()));
             }
-            libraries.insert(
-                (name.to_owned(), field(&info, "hash ")?.to_owned()),
-                runtime,
-            );
+            if runtime == Runtime::Std {
+                // Only admit identities in the target std artifact's own closure.
+                // Core and alloc keep their narrower classification in either order.
+                for dep in deps {
+                    libraries.entry(dep).or_insert(Runtime::Std);
+                }
+            }
+            libraries.insert((name.to_owned(), field(info, "hash ")?.to_owned()), runtime);
         }
         Ok(Self(libraries))
     }
@@ -102,6 +125,7 @@ impl Sysroot {
 pub(super) struct Evidence {
     pub fingerprint: String,
     pub allocating: BTreeSet<String>,
+    pub standard: BTreeSet<String>,
 }
 
 impl Build<'_> {
@@ -176,6 +200,7 @@ impl Build<'_> {
         let (messages, mut expected) = self.cargo(None)?;
         let mut crates = BTreeSet::new();
         let mut allocating = BTreeSet::new();
+        let mut standard = BTreeSet::new();
         let mut required = Vec::new();
         let mut finished = false;
         for line in messages.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
@@ -198,9 +223,7 @@ impl Build<'_> {
                         .find(|path| path.extension().is_some_and(|s| s == "rmeta"))
                         .ok_or_else(|| format!("missing compiler metadata for {package_id}"))?;
                     let text = inspect(&self.tools, meta)?;
-                    let (info, deps) = text
-                        .split_once("=External Dependencies=")
-                        .ok_or("missing Rust runtime evidence")?;
+                    let (info, deps) = metadata(&text)?;
                     let name = field(info, "name ")?;
                     if field(info, "triple ")? != self.target
                         || field(info, "required_panic_strategy ")? != "Some(Abort)"
@@ -215,17 +238,16 @@ impl Build<'_> {
                         ));
                     }
                     crates.insert((name.to_owned(), field(info, "hash ")?.to_owned()));
-                    for line in deps.lines().filter(|l| !l.is_empty()) {
-                        let mut words = line.split_whitespace();
-                        let dep = words.nth(1).ok_or("missing Rust dependency name")?;
-                        let hash = words.nth(1).ok_or("missing Rust dependency hash")?;
-                        let identity = (dep.to_owned(), hash.to_owned());
+                    for identity in deps {
                         match self.sysroot.0.get(&identity) {
                             Some(Runtime::Core) => (),
                             Some(Runtime::Alloc) => {
                                 allocating.insert(package_id.clone());
                             }
-                            _ => required.push((name.to_owned(), identity)),
+                            Some(Runtime::Std) => {
+                                standard.insert(package_id.clone());
+                            }
+                            None => required.push((name.to_owned(), identity)),
                         }
                     }
                 }
@@ -237,23 +259,25 @@ impl Build<'_> {
         for (from, dependency) in required {
             if !crates.contains(&dependency) {
                 return Err(format!(
-                    "Rust unit {from} depends on {} outside the supported core and alloc runtimes",
+                    "Rust unit {from} depends on {} outside the target runtime and Cargo graph",
                     dependency.0
                 ));
             }
         }
-        let allocating = self.libraries.allocation_paths(&allocating)?;
+        let standard = self.libraries.runtime_paths(&standard, Runtime::Std)?;
+        let allocating = self.libraries.runtime_paths(&allocating, Runtime::Alloc)?;
         let mut digest = blake3::Hasher::new();
         for (name, hash) in crates {
             digest.update(name.as_bytes());
             digest.update(hash.as_bytes());
         }
-        if boxes || !allocating.is_empty() {
+        if boxes || !allocating.is_empty() || !standard.is_empty() {
             digest.update(blake3::hash(include_bytes!("allocator.rs")).as_bytes());
         }
         Ok(Evidence {
             fingerprint: digest.finalize().to_hex().to_string(),
             allocating,
+            standard,
         })
     }
 }

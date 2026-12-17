@@ -159,6 +159,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0176. Read one file from a WASI 0.2 preopen](0176-wasi-input.md)
 * [0177. Bound solver work per function](0177-proof-work.md)
 * [0178. Consume a buffer in a joined worker scope](0178-worker-buffer.md)
+* [0179. Admit Rust std for a native executable](0179-native-rust-std.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
 * [0157. Share a read deadline across WebSocket fragments](0157-websocket-message-deadlines.md)
 * [0168. Leave room for outbound sockets when accepting a connection](0168-tcp-admission.md)

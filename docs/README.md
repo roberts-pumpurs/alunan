@@ -225,6 +225,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0176. WASI input](adr/0176-wasi-input.md) | Accepted for wasm32-wasip2 | Read one component relative to a single granted directory. |
 | [0177. Solver work](adr/0177-proof-work.md) | Accepted | Share a Z3 resource limit across borrow and arithmetic queries. |
 | [0178. Worker buffer](adr/0178-worker-buffer.md) | Accepted for macOS and Linux | Join one worker before freeing its input on the parent. |
+| [0179. Native Rust std](adr/0179-native-rust-std.md) | Accepted for macOS and Linux | Require a std ceiling on each path and explicit root permission for the native runtime. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

@@ -1652,3 +1652,170 @@ fn rust_visitor_keeps_a_separate_handler_on_each_alunan_worker() {
         .unwrap();
     assert!(status.success());
 }
+
+#[test]
+fn rust_std_needs_the_target_runtime_and_root_authority_even_under_lock() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for file in [
+        "alunan.toml",
+        "alunan.lock",
+        "src/main.alu",
+        "words/Cargo.toml",
+        "words/src/lib.rs",
+    ] {
+        write(
+            dir,
+            file,
+            &fs::read_to_string(Path::new("examples/rust-std").join(file)).unwrap(),
+        );
+    }
+    let manifest = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let host = report(dir, &["--locked"]);
+    assert!(
+        host.contains("Rust std runtime") && host.contains("ceiling std"),
+        "{host}"
+    );
+    ok(dir, &["run", "--locked"]);
+    write(
+        dir,
+        "alunan.toml",
+        &manifest.replace("native-std = true", ""),
+    );
+    for action in ["check", "build", "run"] {
+        err(
+            dir,
+            &[action, "--locked"],
+            "rust.native-std = true in the root package",
+        );
+    }
+    write(
+        dir,
+        "alunan.toml",
+        &manifest.replace("allocator = \"system\"", ""),
+    );
+    err(
+        dir,
+        &["check", "--locked"],
+        "Rust alloc requires rust.allocator",
+    );
+    for ceiling in ["alloc", "core"] {
+        write(
+            dir,
+            "alunan.toml",
+            &manifest.replace("\"std\"", &format!("\"{ceiling}\"")),
+        );
+        err(dir, &["check"], "Rust unit needs std");
+    }
+    write(dir, "alunan.toml", &manifest);
+    let source = fs::read_to_string(dir.join("src/main.alu")).unwrap();
+    write(
+        dir,
+        "src/main.alu",
+        &source.replace("Foreign<rust::words>, ", ""),
+    );
+    err(dir, &["check"], "requires Foreign<rust::words>");
+}
+
+#[test]
+fn rust_std_preserves_abort_and_refuses_unlisted_native_imports() {
+    use std::os::unix::process::ExitStatusExt;
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    let manifest = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let app = manifest
+        .replace(
+            "[rust.dependencies]",
+            "[rust]\nallocator='system'\nnative-std=true\n[rust.dependencies]",
+        )
+        .replace("features =", "runtime = 'std', features =");
+    write(dir, "alunan.toml", &app);
+    let host = report(dir, &[]);
+    assert!(
+        host.contains("Rust core runtime") && !host.contains("Rust std runtime"),
+        "{host}"
+    );
+    write(
+        dir,
+        "checksums/src/lib.rs",
+        "pub fn digest(_: &[u8]) -> u32 { panic!(\"probe failure\") }",
+    );
+    let child = command(dir, &["run", "--locked"]);
+    assert_eq!(child.status.signal(), Some(6), "{child:?}");
+    assert!(String::from_utf8_lossy(&child.stderr).contains("probe failure"));
+    write(
+        dir,
+        "checksums/src/lib.rs",
+        r#"pub fn digest(_: &[u8]) -> u32 {
+        extern "C" { fn putchar(ch: i32) -> i32; }
+        unsafe { putchar(65) as u32 }
+    }"#,
+    );
+    err(
+        dir,
+        &["build", "--locked"],
+        "unexpected native import putchar",
+    );
+}
+
+#[test]
+fn rust_std_checks_each_path_to_a_shared_feature_and_keeps_review_local() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    let root = fs::read_to_string(dir.join("alunan.toml"))
+        .unwrap()
+        .replace(
+            "[rust.dependencies]",
+            "[rust]\nnative-std=true\nallocator='system'\n[rust.dependencies]",
+        )
+        + "\ncodec={path='codec', runtime='std'}\nhelper={path='helper',runtime='alloc'}\n";
+    write(dir, "alunan.toml", &root);
+    write(
+        dir,
+        "codec/Cargo.toml",
+        &(manifest("codec")
+            + "edition='2021'\n[dependencies]\nhelper={path='../helper',features=['tables']}"),
+    );
+    write(
+        dir,
+        "codec/src/lib.rs",
+        "#![no_std]\npub fn digest(bytes: &[u8]) -> u32 { helper::digest(bytes) }",
+    );
+    write(
+        dir,
+        "helper/Cargo.toml",
+        &(manifest("helper") + "edition='2021'\n[features]\ntables=[]"),
+    );
+    write(
+        dir,
+        "helper/src/lib.rs",
+        r#"#![cfg_attr(not(feature="tables"), no_std)]
+pub fn digest(bytes: &[u8]) -> u32 { bytes.iter().map(|&x| u32::from(x)).sum() }
+"#,
+    );
+    write(
+        dir,
+        "src/main.alu",
+        r#"use reviewed rust::checksums::digest;
+use foreign rust::codec::digest as outside;
+fn main() -> Int needs Foreign<rust::codec>, Abort, Stall {
+    if outside(b"ABC") == digest(b"ABC") { 0 } else { 1 }
+}"#,
+    );
+    let failed = command(dir, &["check"]);
+    assert_eq!(failed.status.code(), Some(2));
+    let message = String::from_utf8(failed.stderr).unwrap();
+    for path in [
+        "rust.dependencies.codec -> codec 1.0.0 [] -> helper 1.0.0 [tables] ceiling std",
+        "rust.dependencies.helper -> helper 1.0.0 [tables] ceiling alloc",
+    ] {
+        assert!(message.contains(path), "{message}");
+    }
+    write(
+        dir,
+        "alunan.toml",
+        &root.replace("runtime='alloc'", "runtime='std'"),
+    );
+    ok(dir, &["run"]);
+    assert!(report(dir, &["--locked"]).contains("reviewed byte-sum v1"));
+}

@@ -6,7 +6,12 @@ use crate::adr_0069_compilation_targets::{Backend, LinuxAbi, Target};
 use object::{Architecture, BinaryFormat, NameOrOrdinal, Object, ObjectKind};
 use std::{collections::BTreeSet, path::Path};
 
-pub fn verify(program: &Program, path: &Path, target: Target) -> Result<(), String> {
+pub fn verify(
+    program: &Program,
+    path: &Path,
+    target: Target,
+    native_std: bool,
+) -> Result<(), String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let image = object::File::parse(&*bytes).map_err(|e| e.to_string())?;
     let (format, arch, libraries): (_, _, &[&str]) = match target.backend {
@@ -40,11 +45,89 @@ pub fn verify(program: &Program, path: &Path, target: Target) -> Result<(), Stri
     for library in image.import_libraries().map_err(|e| e.to_string())? {
         let library = library.map_err(|e| e.to_string())?;
         let name = std::str::from_utf8(library.name()).map_err(|e| e.to_string())?;
-        if !libraries.contains(&name) {
+        let backtrace = native_std && format == BinaryFormat::Elf && name == "libdl.so.2";
+        if !libraries.contains(&name) && !backtrace {
             return Err(format!("unexpected native library {name}"));
         }
     }
-    let allowed = imports(program, target.backend)?;
+    let mut allowed = imports(program, target.backend)?;
+    if native_std {
+        // The pinned Rust panic handler formats diagnostics and can read debug
+        // images even under panic=abort. These are process-wide imports.
+        allowed.extend([
+            "close", "getcwd", "getenv", "malloc", "munmap", "realloc", "strlen", "write", "writev",
+        ]);
+        if format == BinaryFormat::MachO {
+            allowed.extend([
+                "_Unwind_Backtrace",
+                "_Unwind_GetDataRelBase",
+                "_Unwind_GetIP",
+                "_Unwind_GetIPInfo",
+                "_Unwind_GetLanguageSpecificData",
+                "_Unwind_GetRegionStart",
+                "_Unwind_GetTextRelBase",
+                "_Unwind_Resume",
+                "_Unwind_SetGR",
+                "_Unwind_SetIP",
+                "_dyld_get_image_header",
+                "_dyld_get_image_name",
+                "_dyld_get_image_vmaddr_slide",
+                "_dyld_image_count",
+                "_tlv_atexit",
+                "closedir",
+                "dirfd",
+                "dispatch_release",
+                "dispatch_semaphore_create",
+                "dispatch_semaphore_signal",
+                "dispatch_semaphore_wait",
+                "fstat",
+                "mmap",
+                "open",
+                "opendir",
+                "pthread_mutex_destroy",
+                "pthread_mutex_init",
+                "pthread_mutex_lock",
+                "pthread_mutex_trylock",
+                "pthread_mutex_unlock",
+                "pthread_mutexattr_destroy",
+                "pthread_mutexattr_init",
+                "pthread_mutexattr_settype",
+                "pthread_threadid_np",
+                "readdir",
+                "strerror_r",
+            ]);
+        } else {
+            allowed.extend([
+                "__cxa_thread_atexit_impl",
+                "__fxstat64",
+                "__xpg_strerror_r",
+                "__xstat64",
+                "dl_iterate_phdr",
+                "dladdr",
+                "dlsym",
+                "fflush",
+                "fprintf",
+                "fwrite",
+                "gettid",
+                "lseek64",
+                "mmap64",
+                "open64",
+                "pthread_key_create",
+                "pthread_key_delete",
+                "pthread_rwlock_rdlock",
+                "pthread_rwlock_unlock",
+                "pthread_rwlock_wrlock",
+                "pthread_setspecific",
+                "read",
+                "readlink",
+                "realpath",
+                "snprintf",
+                "statx",
+                "stderr",
+                "syscall",
+            ]);
+        }
+    }
     for import in image.imports().map_err(|e| e.to_string())? {
         let import = import.map_err(|e| e.to_string())?;
         let NameOrOrdinal::Name(bytes) = import.name() else {

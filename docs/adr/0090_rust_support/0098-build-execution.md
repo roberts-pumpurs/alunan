@@ -156,6 +156,7 @@ to `rust_eh_personality` into the link on both Linux architectures.
 ThinLTO dropped that reference and kept the abort handler. The final
 link must still resolve every required symbol.
 
-An unoptimized Rust profile, the Rust standard library and complete
-attribution of native object code remain open. Checking dynamic
+[Native Rust std](../0179-native-rust-std.md) requires root permission
+and a compatible ceiling on each path. An unoptimized Rust profile
+and complete attribution of native object code remain open. Checking dynamic
 imports cannot bound the behavior of arbitrary foreign instructions.

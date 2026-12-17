@@ -228,6 +228,9 @@ fn workspace_members(dir: &Path) -> Result<Option<Set<PathBuf>>, String> {
         if !manifest.verify.is_empty() {
             return Err(missing("verify"));
         }
+        if manifest.rust.native_std {
+            return Err(missing("rust.native-std"));
+        }
         if manifest.rust.allocator.is_some() {
             return Err(missing("rust.allocator"));
         }

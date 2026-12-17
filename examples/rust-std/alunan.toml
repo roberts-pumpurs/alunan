@@ -1,0 +1,10 @@
+[package]
+name = "rust-std"
+version = "0.1.0"
+
+[rust]
+allocator = "system"
+native-std = true
+
+[rust.dependencies]
+words = { path = "words", runtime = "std" }

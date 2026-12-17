@@ -11,7 +11,7 @@ runs out of memory?
 ```sh
 rg -n 'allocator =|runtime =|Foreign<' examples/rust-median examples/websocket
 rg -n 'try_reserve_exact|NO_SPACE|RustError.Code' examples/rust-median
-rg -n 'allocation_paths|posix_memalign|rust.allocator' src/adr_0091_cargo_integration*
+rg -n 'runtime_paths|posix_memalign|rust.allocator' src/adr_0091_cargo_integration*
 ```
 
 The [median package](../../examples/rust-median/alunan.toml) selects

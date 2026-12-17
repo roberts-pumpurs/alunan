@@ -1,0 +1,8 @@
+use foreign rust::words::distinct;
+
+fn main() -> Int needs Foreign<rust::words>, Abort, Stall {
+    if distinct(b"red blue  red") != 2u32 { return 1; }
+    if distinct(b"") != 0u32 { return 2; }
+    if distinct(b"a\tb\nc") != 3u32 { return 3; }
+    0
+}

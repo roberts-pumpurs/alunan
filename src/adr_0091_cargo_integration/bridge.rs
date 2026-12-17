@@ -19,9 +19,14 @@ use std::{collections::BTreeMap, fmt::Write, fs, path::PathBuf};
 
 const CHANNEL: &str = "nightly-2026-11-25";
 
+pub struct Archive {
+    pub path: PathBuf,
+    pub native_std: bool,
+}
+
 pub struct Bridge {
     _workspace: Workspace,
-    pub archive: PathBuf,
+    pub archive: Archive,
     pub report: String,
 }
 
@@ -33,6 +38,7 @@ struct Build<'a> {
     sysroot: units::Sysroot,
     libraries: Libraries,
     allocator: Option<Allocator>,
+    native_std: bool,
     target: &'static str,
 }
 
@@ -73,6 +79,7 @@ impl Bridge {
             sysroot: units::Sysroot::load(&tools, target.name)?,
             libraries,
             allocator: g.nodes[&root.package].rust.allocator,
+            native_std: g.nodes[&root.package].rust.native_std,
             tools,
             workspace: &workspace,
             metadata,
@@ -107,7 +114,7 @@ impl Build<'_> {
         &self,
         selection: &Selection,
         bindings: &mut Bindings,
-    ) -> Result<(PathBuf, String), String> {
+    ) -> Result<(Archive, String), String> {
         let dir = self.workspace.path();
         let manifest = dir.join("Cargo.toml");
         let mut cargo = fs::read_to_string(&manifest).map_err(|e| e.to_string())?;
@@ -302,15 +309,31 @@ impl Build<'_> {
                 Ok(path) => format!("{error}\nGenerated Rust sources {}", path.display()),
                 Err(e) => format!("{error}\nCannot preserve generated sources: {e}"),
             })?;
-        let mut root = String::from(
-            r#"#![no_std]
-extern "C" { fn abort() -> !; }
-#[panic_handler]
+        let native_std = !evidence.standard.is_empty();
+        let mut root = String::from("#![no_std]\nextern \"C\" { fn abort() -> !; }\n");
+        if native_std {
+            let paths = evidence
+                .standard
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !self.native_std {
+                return Err(format!(
+                    "Rust std requires rust.native-std = true in the root package\n{paths}"
+                ));
+            }
+            writeln!(report, "Rust std runtime, native panic diagnostics and backtraces with ambient process access\n{paths}").unwrap();
+            root.push_str("extern crate std;\n");
+        } else {
+            root.push_str(
+                r#"#[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! { unsafe { abort() } }
 "#,
-        );
+            );
+        }
         let fingerprint = &evidence.fingerprint;
-        if evidence.allocating.is_empty() && !boxes {
+        if evidence.allocating.is_empty() && !boxes && !native_std {
             report.push_str("Rust core runtime\n");
         } else {
             let paths = evidence
@@ -417,7 +440,13 @@ pub unsafe extern "C" fn {1}(ptr: *mut c_void) {{
             "Rust dependency fingerprint {fingerprint}, executable link checks pending"
         )
         .unwrap();
-        Ok((archive, report))
+        Ok((
+            Archive {
+                path: archive,
+                native_std,
+            },
+            report,
+        ))
     }
 
     // Publish only generated text. Cargo never opens this directory.

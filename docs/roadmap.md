@@ -9,6 +9,31 @@ test. Partial means a smaller contract works. Missing means the next
 test needs implementation. Deferred identifies a prerequisite or a
 separate design decision.
 
+## Implementation order
+
+Keep P0 green throughout. Work through these five contracts before
+the remaining P2 extensions.
+
+1. **Verified for the native profile.** [Rust std](adr/0179-native-rust-std.md)
+   runs the word counter on all three native targets. Run
+   `sh tests/rust-std.sh` and `cargo test --locked --test packages rust::`.
+   Reject a shared unit under any narrower edge and a missing root grant.
+2. **Partial.** [Automatic obligations](adr/0100_formal_verification/0103-obligations.md)
+   need generated goals and discharge for ordinary functions beyond
+   the hand-written matcher. Show the failing branch and its hypotheses
+   after changing an arithmetic guard.
+3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
+   needs a general step view of the checked graph. Preserve both sites
+   of a duplicated write, compare each step with the operational semantics
+   and retain the source span for every instruction and exit.
+4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
+   must connect [interleavings](adr/0100_formal_verification/0108-concurrency.md)
+   to server dispatch and storage. Reject a shared fragment slot and a
+   wrong echo opcode while another connection has an unfinished message.
+5. **Missing.** [Rust proof](adr/0100_formal_verification/0113-rust.md)
+   needs Charon and Aeneas extraction for the checksum, then a separate
+   bridge theorem. Mutate the implementation and the bridge independently.
+
 ## P0. Keep the reference programs working
 
 | Status | Contract and source | Acceptance test |
@@ -43,4 +68,4 @@ separate design decision.
 | Missing | The [Rust proof proposal](adr/0100_formal_verification/0113-rust.md) requires extraction and a proof about the generated bridge. The native checksum test only checks executions. | Change the Rust sum and require the extracted proof to fail. Change only the bridge length and require composition to fail while the Rust theorem still holds. |
 | Deferred | Registry resolution and reproducible remote source pinning need a package source policy beyond [local paths](adr/0068-packages.md). | Resolve two versions, then refuse changed bytes under the same lock offline. |
 | Deferred | TLS, negotiated extensions and subprotocols require decisions beyond the [plain WebSocket pair](../examples/websocket/README.md). | Before enabling TLS, require explicit trust inputs and reject a wrong peer name before sending an upgrade. Keep rejecting unsolicited extensions and protocols. |
-| Deferred | General closures, independent resource policies in one record, Rust std and public foreign layouts need contracts beyond the [existing examples](../IDEAS.md). | Start with two separately granted fields. Reject swapping their grants through a helper. For a foreign owner specify who releases it on each exit before adding a new layout. |
+| Deferred | General closures, independent resource policies in one record and public foreign layouts need contracts beyond the [existing examples](../IDEAS.md). | Start with two separately granted fields. Reject swapping their grants through a helper. For a foreign owner specify who releases it on each exit before adding a new layout. |

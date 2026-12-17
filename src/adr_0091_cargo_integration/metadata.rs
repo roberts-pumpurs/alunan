@@ -101,17 +101,19 @@ pub(super) struct Libraries {
 }
 
 impl Libraries {
-    pub fn allocation_paths(&self, compiled: &Set<String>) -> Result<Set<String>, String> {
+    pub fn runtime_paths(
+        &self,
+        compiled: &Set<String>,
+        runtime: Runtime,
+    ) -> Result<Set<String>, String> {
         let mut paths = Set::new();
         let mut conflicts = Set::new();
         for id in compiled {
             let incoming = self
                 .paths
                 .get(id)
-                .ok_or_else(|| format!("unattributed Rust allocator requirement for {id}"))?;
-            let denied = incoming
-                .iter()
-                .any(|(ceiling, _)| *ceiling == Runtime::Core);
+                .ok_or_else(|| format!("unattributed Rust runtime requirement for {id}"))?;
+            let denied = incoming.iter().any(|(ceiling, _)| *ceiling < runtime);
             for (ceiling, chain) in incoming {
                 let path = format!("{chain} ceiling {}", ceiling.name());
                 if denied {
@@ -123,14 +125,21 @@ impl Libraries {
         }
         if !conflicts.is_empty() {
             return Err(format!(
-                "Rust unit needs alloc under a core ceiling\n{}",
+                "Rust unit needs {} under {}\n{}",
+                runtime.name(),
+                if runtime == Runtime::Std {
+                    "a core or alloc ceiling"
+                } else {
+                    "a core ceiling"
+                },
                 conflicts.into_iter().collect::<Vec<_>>().join("\n")
             ));
         }
         if !compiled.is_empty() && paths.is_empty() {
-            return Err(
-                "generated Rust adapter requires alloc without an allocating dependency".into(),
-            );
+            return Err(format!(
+                "generated Rust adapter requires {} without a matching dependency",
+                runtime.name()
+            ));
         }
         Ok(paths)
     }
@@ -170,7 +179,7 @@ impl Metadata {
         for (index, (owner, edges)) in requests.iter().enumerate() {
             let declaring = base.join(owner).canonicalize().map_err(|e| e.to_string())?;
             let adapter = node(root.dependency(&format!("alunan_adapter_{index}"))?)?;
-            // The generated adapter may refer to independent core and alloc edges.
+            // The generated adapter may refer to edges with independent ceilings.
             // Attribute its requirements through the compiled libraries below.
             paths.insert(adapter.id.clone(), Vec::new());
             let mut selected = Map::new();

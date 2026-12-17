@@ -25,7 +25,8 @@ Install both toolchains to run the full compiler test suite.
 The [hex decoder](examples/rust-hex/README.md) shows how Alunan
 handles a Rust error after a partial write. The
 [median example](examples/rust-median/README.md) selects the system
-allocator for a Rust vector. The [owner example](examples/rust-owner/README.md)
+allocator for a Rust vector. The [word counter](examples/rust-std/README.md)
+opts into native Rust std. The [owner example](examples/rust-owner/README.md)
 borrows a Rust checksum across calls and checks its destructor count.
 The [visitor command](examples/rust-checksum/README.md#stop-a-rust-scan-from-alunan)
 passes a callback to Rust and stops a scan on an error.

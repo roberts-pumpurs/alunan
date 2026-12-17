@@ -14,7 +14,12 @@ fn xcrun(args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-pub fn build(c: &str, output: &Path, trace: bool, archive: Option<&Path>) -> Result<(), String> {
+pub fn build(
+    c: &str,
+    output: &Path,
+    trace: bool,
+    archive: Option<&crate::adr_0091_cargo_integration::Archive>,
+) -> Result<(), String> {
     use crate::adr_0069_compilation_targets::{Backend, current};
     let target = current();
     match target.backend {
@@ -40,7 +45,8 @@ pub fn build(c: &str, output: &Path, trace: bool, archive: Option<&Path>) -> Res
                     "-fno-sanitize=undefined",
                 ])
                 .arg(src)
-                .args(archive)
+                .args(archive.map(|a| &a.path))
+                .args(archive.filter(|a| a.native_std).map(|_| "-lunwind"))
                 .arg("-o")
                 .arg(output)
                 .status()
@@ -103,8 +109,9 @@ pub fn build(c: &str, output: &Path, trace: bool, archive: Option<&Path>) -> Res
     }
     let mut link = Command::new(clang);
     link.args(["-isysroot", &sdk, "-std=c11", "-O2", "-x", "c", "-"]);
-    if let Some(path) = archive {
-        link.args(["-x", "none", "-Wl,-dead_strip"]).arg(path);
+    if let Some(archive) = archive {
+        link.args(["-x", "none", "-Wl,-dead_strip"])
+            .arg(&archive.path);
     }
     let mut child = link
         .arg("-o")

@@ -2,7 +2,7 @@
 //! roots whose Alunan dependency closure contains no Rust edges.
 mod bridge;
 mod metadata;
-pub use bridge::Bridge;
+pub use bridge::{Archive, Bridge};
 #[cfg(test)]
 mod tests;
 mod workspace;
@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub allocator: Option<Allocator>,
+    #[serde(default, rename = "native-std")]
+    pub native_std: bool,
     #[serde(default)]
     pub dependencies: Map<String, Dependency>,
 }
@@ -46,7 +48,7 @@ pub struct Request {
     runtime: Runtime,
 }
 
-#[derive(Clone, Copy, PartialEq, Default, Deserialize, Serialize)]
+#[derive(Clone, Copy, PartialEq, PartialOrd, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Runtime {
     #[default]

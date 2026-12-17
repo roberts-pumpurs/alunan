@@ -161,18 +161,16 @@ impl Checked {
         let target = targets::current().name;
         let program = &self.program;
         let c = native::emit(program, &self.sources.text)?;
-        distribution::build(
-            &c,
-            exe,
-            trace,
-            self.bridge.as_ref().map(|b| b.archive.as_path()),
-        )
-        .map_err(|e| format!("target {target}: {e}"))?;
+        distribution::build(&c, exe, trace, self.bridge.as_ref().map(|b| &b.archive))
+            .map_err(|e| format!("target {target}: {e}"))?;
         match targets::current().backend {
             targets::Backend::Wasi(version) => crate::host::wasi::verify(program, exe, version),
-            targets::Backend::Darwin | targets::Backend::Linux(_) => {
-                crate::host::linked::verify(program, exe, targets::current())
-            }
+            targets::Backend::Darwin | targets::Backend::Linux(_) => crate::host::linked::verify(
+                program,
+                exe,
+                targets::current(),
+                self.bridge.as_ref().is_some_and(|b| b.archive.native_std),
+            ),
             targets::Backend::Thumb => Ok(()), // The firmware linker already checks the load map.
         }
         .map_err(|e| format!("target {target}: {e}"))
