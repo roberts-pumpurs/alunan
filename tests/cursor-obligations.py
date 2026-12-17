@@ -1,4 +1,4 @@
-"""Check the full receiver range and the outstanding loop obligation."""
+"""Check totality and receiver progress for every valid initial count."""
 
 import os
 import shutil
@@ -37,9 +37,21 @@ def prove(item, source, options=()):
     return result.stdout
 
 
-def check_scan(bits, options):
+def full_range(bits):
+    return f"""
+example : ∀ n : Nat, n < 2^{bits} → ∃ fuel,
+    (match program.run fuel [.cell n] with
+    | some (.returned v []) => v.valid {bits} program.root.result
+    | _ => false) = true := Obligations.total
+"""
+
+
+def check_open_scan(bits, options):
+    unbounded = work / "Unbounded.alu"
+    guard = "if self.left > 2 { return Err(Fault.Broken); }"
+    unbounded.write_text(SOURCE.read_text().replace(guard, "").replace("left == 1", "left != 0"))
     result = subprocess.run(
-        [ALUNAN, "prove-lean", "--item", "scan", *options, SOURCE],
+        [ALUNAN, "prove-lean", "--item", "scan", *options, unbounded],
         capture_output=True, text=True,
     )
     assert result.returncode == 2, result.stderr
@@ -49,13 +61,43 @@ def check_scan(bits, options):
         "Value.cell x0", "∃ fuel", "fn scan(src: &mut Counter)",
     ]:
         assert expected in result.stderr, result.stderr
-    source = SOURCE.read_bytes()
+    source = unbounded.read_bytes()
     call = b"src.next()"
     for start in [source.index(call), source.rindex(call)]:
         assert any(
             line.startswith("-- inst 0 ") and line.endswith(f" {start} {start + len(call)}")
             for line in result.stderr.splitlines()
         ), result.stderr
+
+
+def check_scan(bits, options):
+    total = prove("scan", SOURCE, options)
+    graph = subprocess.check_output(
+        [ALUNAN, "dump-lean", "--item", "scan", *options, SOURCE], text=True,
+    )
+    subject(graph)
+    proof = work / "Obligations.lean"
+    proof.write_text(total + full_range(bits))
+    lean(proof.name)
+    proof.write_text(total)
+    for old, new, failed in [
+        # Store the old count. The first call can still return a valid result.
+        (".storeField 0 12", ".storeField 0 11", "advances"),
+        # Store one forever, so the loop keeps receiving Some(255).
+        (".storeField 0 12", ".storeField 0 10", "explore"),
+        # The second move reads a slot the first move cleared.
+        ("⟨11, .take 4⟩", "⟨11, .take 4⟩, ⟨11, .take 4⟩", "explore"),
+    ]:
+        assert graph.count(old) == 1
+        subject(graph.replace(old, new))
+        failure = lean(proof.name, status=1)
+        assert failed in failure and "rfl" in failure, failure
+
+    longer = work / "Longer.alu"
+    longer.write_text(SOURCE.read_text().replace("scan", "consume").replace("Counter", "Stream")
+                      .replace("left > 2", "left > 4").replace("left == 1", "left == 3"))
+    prove("consume", longer, options)
+    check_open_scan(bits, options)
 
 
 with tempfile.TemporaryDirectory() as directory:
@@ -73,12 +115,7 @@ with tempfile.TemporaryDirectory() as directory:
         graph = graphs[bits]
         subject(graph)
         proof = work / "Obligations.lean"
-        proof.write_text(total + f"""
-example : ∀ n : Nat, n < 2^{bits} → ∃ fuel,
-    (match program.run fuel [.cell n] with
-    | some (.returned v []) => v.valid {bits} program.root.result
-    | _ => false) = true := Obligations.total
-
+        proof.write_text(total + full_range(bits) + f"""
 private def name (s : String) := s.toUTF8.data.toList.map UInt8.toNat
 example : program.run 32 [.cell 2] =
     some (.returned (.ok (.optionalByte (some 255))) []) := by decide +kernel
@@ -96,7 +133,7 @@ example : program.run 32 [.cell (2^{bits})] = none := by decide +kernel
         failure = lean(proof.name, status=1)
         assert f"program.bits = {bits}" in failure, failure
         check_scan(bits, options)
-        print(f"Checked {bits}-bit next, unsafe subtraction, width mismatch and open scan")
+        print(f"Checked {bits}-bit next, finite scans, mutations and open unbounded scan")
 
     step = work / "Step.alu"
     step.write_text("""struct Gauge { remaining: usize }
