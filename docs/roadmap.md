@@ -113,12 +113,13 @@ claim to its source, tests and counterexamples.
    progress and a double move. [Cursor induction](adr/0273-cursor-induction.md)
    proves the variant that removes the upper guard and tests for zero
    after the decrement. Reverse the exhaustion edge and require a
-   failure. Change `left != 0` to `left != 3` and check the open goal
-   shows the input bound and both call sites. [Guarded induction](adr/0278-guarded-cursor-induction.md)
-   splits on the result of the comparison. The same proof covers a
-   cutoff of seven or one billion. Reject a subtraction of two when
-   only one byte remains. Next, prove progress when `left != 3` selects
-   the byte and when the two return paths take different numbers of steps.
+   failure. [Guarded induction](adr/0278-guarded-cursor-induction.md)
+   covers a cutoff of seven or one billion. Reject a subtraction of two
+   when only one byte remains. [Both byte returns](adr/0281-cursor-byte-paths.md)
+   preserve progress with `left != 3` or a reversed comparison. Check
+   that each path reads only its own initialized slots. With three
+   return paths and no upper guard, require the open goal to show the
+   input bound and both call sites.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins

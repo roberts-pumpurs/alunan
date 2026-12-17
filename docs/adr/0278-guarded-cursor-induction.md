@@ -56,14 +56,11 @@ for every count that fits the target word. It leaves the answer unspecified.
 
 ## Limits and checks
 
-The generator recognizes equality with a literal and inequality with
-zero after the update. Splitting on the comparisons separately makes
-Lean check both byte paths even when only one is reachable at a
-particular count. Both returns must take the same number of steps.
-Other graphs can still use the finite proof within its existing
-budget. With a billion as the upper bound, changing the byte test to
-`left != 3` leaves the fuel goal open with the input bound and both
-call sites.
+Splitting on the comparisons separately makes Lean check both byte
+paths even when only one is reachable at a particular count.
+[ADR 0281](0281-cursor-byte-paths.md) extends the proof to `left != 3`
+and byte returns that take different numbers of steps. A third path
+can still use the finite proof within its existing budget.
 
 Run `cargo build --locked` and `python3 -Bu tests/cursor-obligations.py`.
 The [test](../../tests/cursor-obligations.py) checks a cutoff of seven

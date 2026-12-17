@@ -314,6 +314,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0278. Split on the cursor guard during induction](adr/0278-guarded-cursor-induction.md) | Accepted for the prototype | Check both byte returns and the error path without enumerating the counts below the guard. |
 | [0279. Divide one buffer loan among a chosen number of workers](adr/0279-partition-worker-loan.md) | Accepted for macOS and Linux | Check that every worker changes only its assigned bytes and the parent waits for every join. |
 | [0280. Check the original lending cursor caller](adr/0280-lending-cursor-caller.md) | Accepted for the prototype | Keep the argument list and check the borrowed byte before and after the call. |
+| [0281. Check both byte returns during cursor induction](adr/0281-cursor-byte-paths.md) | Accepted for the prototype | Check that either return restores a smaller count, even when one path needs another step. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

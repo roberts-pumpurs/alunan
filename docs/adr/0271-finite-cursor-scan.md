@@ -56,9 +56,10 @@ scan returns.
 
 The finite proof grows with the literal bound. [ADR 0273](0273-cursor-induction.md)
 limits the work spent splitting cases and proves a scan without an upper
-guard by induction. The [test](../../tests/cursor-obligations.py) changes
-the second comparison to `left != 3` and checks that the open goal
-retains the input bound and both call sites.
+guard by induction. With [three byte returns](0281-cursor-byte-paths.md),
+the [test](../../tests/cursor-obligations.py) checks that the finite proof
+handles a limit of two. Removing the guard leaves an open goal with
+the input bound and both call sites.
 
 Run `cargo build --locked` and `python3 -Bu tests/cursor-obligations.py`.
 At both widths the test also proves a scan with a limit of four.

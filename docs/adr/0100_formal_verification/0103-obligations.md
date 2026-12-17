@@ -29,6 +29,7 @@ calls](../0195-repeated-loop-calls.md) can pass a scalar result into the next lo
 [Finite cursor scans](../0271-finite-cursor-scan.md) check the restored count after each successful byte pull.
 [Cursor induction](../0273-cursor-induction.md) covers the scan without an upper guard when both pulls test for zero before and after decrementing the count.
 [Guarded induction](../0278-guarded-cursor-induction.md) proves the scan with a literal upper bound, including a billion, by checking both comparison outcomes.
+[Both byte returns](../0281-cursor-byte-paths.md) must restore a smaller count even when the comparison is reversed or one path is longer.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

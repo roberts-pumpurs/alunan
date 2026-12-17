@@ -292,6 +292,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0271. Prove totality for a bounded cursor scan](0271-finite-cursor-scan.md)
 * [0273. Prove a cursor scan by induction on the restored count](0273-cursor-induction.md)
 * [0278. Split on the cursor guard during induction](0278-guarded-cursor-induction.md)
+* [0281. Check both byte returns during cursor induction](0281-cursor-byte-paths.md)
 * [0104. State machine extraction](0100_formal_verification/0104-machines.md)
 * [0181. Extract every step of a checked function](0181-machine-paths.md)
 * [0185. Account for installed operations across the graph](0185-operation-selectors.md)

@@ -67,9 +67,8 @@ target word limit and leaves the Boolean answer unspecified.
 ## Limits and evidence
 
 This proof depends on the shape of the graph. The generator follows
-one path past early returns and expects equal costs for both byte
-returns. A different test such as `left != 3` needs another argument.
-It leaves the fuel goal open with the input bound and both call spans.
+one path past early returns. [ADR 0281](0281-cursor-byte-paths.md)
+extends the proof to byte paths of different lengths.
 
 [Guarded induction](0278-guarded-cursor-induction.md) handles a literal
 upper guard before the generator tries a finite proof. The fallback
@@ -92,5 +91,5 @@ Run `cargo build --locked` and `python3 -Bu tests/cursor-obligations.py`.
 At 64 and 32 bits the test checks the full theorem type and replays
 the proof against changed graphs. Lean rejects storing the old count,
 storing one forever and following the byte edge on exhaustion. The test
-also checks that `left != 3` leaves an open goal both without a guard
-and with a limit of one billion.
+also checks that a third byte path leaves an open goal both without
+a guard and with a limit of one billion.
