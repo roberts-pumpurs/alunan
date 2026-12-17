@@ -25,3 +25,12 @@ static ssize_t scripted_write(int fd, const void *bytes, size_t count) {
     default: abort();
     }
 }
+
+static void parked(Task *s) {
+    fputs("park ", stderr);
+    if (attempts == 4 && !strcmp(getenv("OUTCOME"), "cancelled")) raise(SIGTERM);
+}
+
+static void resumed(Task *s) {
+    fputs(atomic_load(&stopping) ? "stop " : "ready ", stderr);
+}

@@ -59,13 +59,63 @@ private def render : Event → String
   | .request .. | .reply .. => ""
   | _ => "unexpected event"
 
-def trace (outcome : Outcome) : String := Id.run do
-  let some (result, events) := observe outcome | return "incomplete run"
+private def renderRun (run : Option (Value × List Event)) : String := Id.run do
+  let some (result, events) := run | return "incomplete run"
   let status := match result with
     | .ok (.scalar .unit 0) => "ok"
     | .error (.uncertain n .BrokenPipe) => s!"broken {n}"
     | .error (.uncertain n .Cancelled) => s!"cancelled {n}"
     | _ => "unexpected result"
   return String.join (events.map render) ++ status
+
+def trace (outcome : Outcome) := renderRun (observe outcome)
+
+private def untilPark : Nat → State → Option Machine
+  | fuel+1, .running m =>
+    if m.answers.isEmpty then
+      match m.trace.getLast? with
+      | some (.parkWrite _) => some m
+      | _ => none
+    else untilPark fuel (step program m)
+  | _, _ => none
+
+private def park (count : Nat) : Option Machine := do
+  let m ← program.hostEntry [.bytes input]
+    [.writePrefix (.count count), .writePrefix (.error .WouldBlock)]
+  untilPark 64 (.running m)
+
+private def resume (m : Machine) (wake : WriteWake) (remaining : Nat) :
+    Option (Value × List Event) := do
+  let answers := match wake with
+    | .ready => [.host (.wakeWrite .ready), .host (.writePrefix (.count remaining))]
+    | .cancelled => [.host (.wakeWrite .cancelled)]
+  let (_, .returned value events) ← MachineView.extract program 64 (some {m with answers}) | none
+  return (value, events)
+
+private def pair (wake : WriteWake) := do
+  let a ← park 2
+  let b ← park 3
+  return (← resume a wake 4, ← resume b wake 3)
+
+private def pairAgrees (wake : WriteWake) : Bool := Id.run do
+  let [site] := MachineView.candidates program ("Output.write".toUTF8.data.toList.map UInt8.toNat)
+    | return false
+  let expected := fun (n : Nat) (suffix : List Nat) =>
+    let before : List Event := [
+      .request site [.bytes input], .writePrefix input (.count n), .reply site (.ok (.scalar .usize n)),
+      .request site [.bytes suffix], .parkWrite suffix, .wakeWrite wake]
+    match wake with
+    | .ready => (Value.ok (.scalar .unit 0), before ++ [
+        .writePrefix suffix (.count suffix.length), .reply site (.ok (.scalar .usize suffix.length))])
+    | .cancelled => (Value.error (.uncertain n .Cancelled),
+        before ++ [.reply site (.error (.write .Cancelled))])
+  return decide (pair wake = some (expected 2 second, expected 3 third))
+
+theorem bothReady : pairAgrees .ready = true := by decide +kernel
+theorem bothCancelled : pairAgrees .cancelled = true := by decide +kernel
+
+def pairTrace (wake : WriteWake) : String := Id.run do
+  let some (a, b) := pair wake | return "incomplete pair"
+  return renderRun (some a) ++ "\n" ++ renderRun (some b)
 
 end ReadyChecks
