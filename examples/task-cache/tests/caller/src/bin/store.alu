@@ -1,0 +1,39 @@
+use core::bytes::equal;
+use std::fs::publish::{PublishError, FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename};
+use std::io::{Stdin, readExact};
+use task_cache::{NameError, StoreError, invalidate, publishSuccess};
+
+fn status(result: Result<Unit, StoreError>) -> Int {
+    match move result {
+        Ok(_) => 0,
+        Err(NameError.Invalid) => 3,
+        Err(PublishError.Destination(_, _)) => 4,
+        Err(PublishError.Create(_, _)) => 5,
+        Err(PublishError.Write(_, _)) => 6,
+        Err(PublishError.Sync(_, _)) => 7,
+        Err(PublishError.Close(_, _)) => 8,
+        Err(PublishError.Rename(_, _)) => 9,
+        Err(PublishError.UnknownProgress(_, _)) => 10,
+        Err(PublishError.Published(_, _)) => 11,
+        Err(PublishError.PublishedClose(_, _)) => 12,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int
+    needs Stdin, Stall, FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename {
+    if argv.len() != 3 { return 64; }
+    if equal(argv[1], b"miss") {
+        let code = status(invalidate(argv[2]));
+        if code != 0 { return code; }
+        let mut outcome = [0u8; 1];
+        let Ok(next) = readExact(&mut outcome) else { return 64; };
+        if outcome[0] == b'F' { return 20; }
+        if outcome[0] == b'C' { return 21; }
+        if outcome[0] != b'S' { return 64; }
+    } else {
+        if !equal(argv[1], b"success") { return 64; }
+    }
+    let mut digests = [0u8; 64];
+    let Ok(read) = readExact(&mut digests) else { return 64; };
+    status(publishSuccess(argv[2], &digests[0..32], &digests[32..64]))
+}
