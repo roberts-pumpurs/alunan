@@ -503,6 +503,16 @@ The tests also reject a view that escapes a local cursor, an implicit
 option move and a counter reset on a repeating path. They compare cached
 and clean diagnostics with run, build and both compiler dumps.
 
+Can a task still use `tail` after another task runs? Search the
+[connection handler](../../tests/library/task-output.alu) for
+`tail`, `writeWhenReady` and `pairs.next`. The [native test](../../tests/library/task-output.py)
+fills both output pipes. A third peer receives `556done` while two
+writers wait. Draining stdout lets the first writer return `112done`.
+Shutdown cancels the stderr write and the second writer returns
+`334stop`. Each writer sends its saved byte before pulling the next
+pair. Run `cargo test --locked --test packages task_output` to check
+both replies and reject an early pull in the cancellation arm.
+
 Lending loops accept an inherent method on a named cursor. The
 [trait checker](../../src/adr_0036_compiler_architecture/resolve/traits.rs)
 still rejects borrowed views and owners. Fallible loops and direct

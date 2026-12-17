@@ -34,9 +34,12 @@ the remaining P2 extensions.
    local library manifests, modules and included data. Change
    `duplicates += 1` to `duplicates += 2` and preserve the timestamp.
    Locked check, build and run must reject the edit. Moving the checkout
-   or adding an unused file must still work. The check assumes stable
-   inputs during compilation. It cannot restrict how foreign code uses
-   the process.
+   or adding an unused file must still work. The [regex example](../examples/rust-regex/README.md)
+   matches byte logs with only the crate's `std` feature. Enable
+   `perf-backtrack` to invalidate the graph grant. Change `ERROR` to
+   `DEBUG` to invalidate the source digest. Both edits leave the lock
+   unchanged. The check assumes stable inputs during compilation.
+   It cannot restrict how foreign code uses the process.
 2. **Partial.** [Automatic totality](adr/0180-automatic-totality.md)
    handles acyclic graphs and [counting loops](adr/0184-counted-loops.md).
    Run `python3 -Bu tests/obligations.py` for changed guards, byte reads,
@@ -191,8 +194,8 @@ the remaining P2 extensions.
 ## Language and tooling proposals
 
 The compiler supports direct `else if`, borrowed `if let`, field shorthand,
-trailing commas, integer matches, `let else` and byte cursors with fallible
-steps. Run `cargo test --locked else_if`,
+trailing commas, integer matches, `let else`, fallible byte cursors and
+lending cursors. Run `cargo test --locked else_if`,
 `cargo test --locked --test field_initializers` and
 `cargo test --locked --test integer_match`. The [lint tests](../tests/lint.rs)
 cover four default warnings, one opt-in rule and approved WebAssembly
@@ -204,7 +207,8 @@ rules for discards. These designs still await review.
 | [Field shorthand and trailing commas](adr/0228-syntax-conveniences.md) | The [constructor tests](../tests/field_initializers.rs) compare interpreted results, native output and generated C for both spellings. Calls and signatures accept trailing commas. | A single bare field needs a comma in `Label { text, }`. Keep ownership transfers explicit. Run `cargo test --locked chained_cleanup` to check release order. |
 | [Integer matches](adr/0225-numeric-match.md) | [Both engines](../tests/integer_match.rs) agree with [validClose](../examples/websocket/src/frames.alu) for all 65,536 values. Overlaps point to both arms. | After `32..=4294967295`, the wildcard proves a 32-bit shift safe on wasm32. On a 64-bit target the compiler reports the missing bound. Named constants still need unambiguous syntax. |
 | [Let-else](adr/0227-let-else.md) | Run `cargo test --locked let_else`. The [reader](../tests/incremental.rs) calls the second operation only after a successful first call. Both engines check [release order](../tests/support/let_else.rs) when a failure exits an attempt. | Bind `Ok(name)` or `Some(name)` from a call or an explicit move, as in `let Some(x) = move opt else { return 1; };`. Failure must exit and account for every owner. Use `match` to recover an error. |
-| [Iterators](adr/0224-iterators.md) | Run `cargo test --locked value_cursor`. The [scan](../tests/programs/value-cursor.alu) stops at zero and resumes with the next byte. The checker rejects a stalled step and resets through aliases. | [Prefix](../tests/programs/prefix-cursor.alu) stops calling its input after the first `None`. [Lending](adr/0224-iterators.md#stage-4-lending-remains-open) must reject another step until the last use of a derived view. |
+| [Iterators](adr/0224-iterators.md) | Run `cargo test --locked value_cursor`. The [scan](../tests/programs/value-cursor.alu) stops at zero and resumes with the next byte. The checker rejects a stalled step and resets through aliases. | [Prefix](../tests/programs/prefix-cursor.alu) stops calling its input after the first `None`. [Lending](adr/0224-iterators.md#stage-4-lending-byte-pairs) yields `ab` and `bc` from `abc`. Reject a step before the last read of a derived view. |
+| [Lending cursor loans](../tests/programs/lending-cursor.alu) | Run `cargo test --locked lending_cursor`. A `None` branch can reset the receiver. Both engines accept another pull after the last read on the `Some` branch. | Run `cargo test --locked --test packages task_output`. Two [writers](../tests/library/task-output.alu) retain independent views while a third peer finishes. The [pipe test](../tests/library/task-output.py) checks the bytes after resumption and cancellation. Borrowed trait results and fallible lending remain outside this prototype. |
 | [Fallible cursors](adr/0224-iterators.md#stage-3-fallible-steps) | Run `cargo test --locked cursor`. The [reader](../tests/programs/fallible-cursor.alu) makes two requests on cancellation, one on exhaustion and one on body failure. The body releases its buffer before the catch. | The [finite cursor](../tests/programs/fallible-finite-cursor.alu) needs no `Stall`. Reject counter resets through a mutable trait call on a repeating path. A generic trait bound alone cannot prove progress. |
 | [Extensible lints](adr/0229-extensible-lints.md) | [The WebSocket test](../tests/verification.py) requires a server proof even for client linting. Only the workspace reports both injected warnings. An open proof suppresses both. Each exception must identify one finding and give a reason. | The [pinned rule](adr/0246-project-lint-rules.md) checks up to 16,384 discards per function. A stale pin, forbidden import or exhausted budget gives status 2. Rules cannot inspect helper bodies or diagnostic text. |
 | [Default lints](adr/0231-default-lints.md) | The [header example](research/clippy-and-dylint.md#a-passing-program-can-hide-two-mistakes) reports both `end = end` and `end != end` even though the program exits 0. Separate branches stay quiet. A bad index fails before linting. | The [policy example](adr/0231-default-lints.md#prototype) denies a discarded result only in `lint`. Expect status 1 for denial, 0 with one exact exception and 2 after moving the statement. |
