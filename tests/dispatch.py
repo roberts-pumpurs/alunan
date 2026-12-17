@@ -262,7 +262,7 @@ def masked(header, data):
     )
 
 
-def trace(binary, source, reuse=False, parallel=False, admission=None):
+def trace(binary, source, reuse=False, parallel=False, admission=None, storage=None):
     if admission is not None:
         source = observe_admission(source, fail_first=reuse)
     subprocess.run(
@@ -288,6 +288,12 @@ def trace(binary, source, reuse=False, parallel=False, admission=None):
                 assert select.select([server.stderr], [], [], 5)[0], "no dispatch"
                 line = server.stderr.readline().decode().split()
                 assert line, server.poll()
+                if storage is not None:
+                    if line[0] in ("allocate", "release"):
+                        storage.append(line)
+                        continue
+                    if line[0] == "frame":
+                        storage.append(["read", *line[1:10]])
                 if admission is None:
                     return line
                 admission.append(line)
@@ -333,10 +339,24 @@ def trace(binary, source, reuse=False, parallel=False, admission=None):
                 assert read() == ["park", *bindings[actor]]
             size = row[-1]
             assert size <= 125
-            output = peers[actor].recv(size, socket.MSG_WAITALL) if size else b""
-            records.append(
-                (actor, row[:9], frame, list(wire), list(output), row[9:12], row[12:15])
+            recipient = actor
+            if storage is not None and size:
+                live = [peer for peer in peers if peer.fileno() >= 0]
+                (reader,) = select.select(live, [], [], 3)[0]
+                recipient = peers.index(reader)
+            output = peers[recipient].recv(size, socket.MSG_WAITALL) if size else b""
+            record = (
+                actor,
+                row[:9],
+                frame,
+                list(wire),
+                list(output),
+                row[9:12],
+                row[12:15],
             )
+            if storage is not None:
+                record += (recipient if size else None,)
+            records.append(record)
 
         try:
             for step in SCHEDULE[:2]:
@@ -349,7 +369,20 @@ def trace(binary, source, reuse=False, parallel=False, admission=None):
                 assert bindings[0][2] == bindings[1][2]
                 assert server.stdin.write(b"xx") == 2
                 assert sorted([read(), read()]) == [["park", *b] for b in bindings]
-            if reuse:
+            if storage is not None:
+                admit()
+                dispatch(2, "StartText", 1, b"a")
+                retire(1)
+                admit()
+                assert bindings[3][1:3] == bindings[1][1:3]
+                dispatch(3, "StartBinary", 2, b"a")
+                dispatch(2, "Ping", 137, b"?")
+                for actor in (3, 0, 2):
+                    dispatch(actor, "Finish", 128, b"b")
+                retire(3)
+                retire(0)
+                retire(2)
+            elif reuse:
                 retire(0)
                 admit()
                 assert bindings[2][1:3] == bindings[0][1:3]
@@ -362,7 +395,8 @@ def trace(binary, source, reuse=False, parallel=False, admission=None):
                 for step in SCHEDULE[2:]:
                     dispatch(*step)
                 retire(0)
-            retire(1)
+            if storage is None:
+                retire(1)
             server.terminate()
             assert server.wait(timeout=5) == 0
             if admission is not None:
@@ -651,8 +685,7 @@ example : {witness(wrong)} = false := by decide +kernel
 """)
 
 
-def main(work):
-    check(work)
+def compile_models(work):
     packages = VERIFY / "protocol/.lake/packages"
     paths = [work, *(p / ".lake/build/lib/lean" for p in sorted(packages.iterdir()))]
     env = dict(os.environ, LEAN_PATH=os.pathsep.join(map(str, paths)))
@@ -672,8 +705,12 @@ def main(work):
             env=env,
             check=True,
         )
+    return env
+
+
+def observations(work, env, name):
     result = subprocess.run(
-        ["lean", "Observed.lean"],
+        ["lean", name],
         cwd=work,
         env=env,
         text=True,
@@ -682,6 +719,12 @@ def main(work):
     )
     print(result.stdout)
     result.check_returncode()
+    return result
+
+
+def main(work):
+    check(work)
+    result = observations(work, compile_models(work), "Observed.lean")
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
     assert len(audits) == 17
     for axioms in audits:
