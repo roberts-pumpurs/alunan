@@ -3,7 +3,8 @@
 Status: Proposed
 
 [Native dispatch](../0182-native-dispatch.md) checks two live
-connections on one worker against the fragment model.
+connections on one worker against the fragment model, including
+[slot reuse](../0186-slot-reuse.md).
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

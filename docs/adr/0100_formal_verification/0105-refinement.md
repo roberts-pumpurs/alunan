@@ -3,7 +3,8 @@
 Status: Proposed
 
 [Native dispatch](../0182-native-dispatch.md) checks two live
-connections on one worker against the fragment model.
+connections on one worker against the fragment model, including
+[slot reuse](../0186-slot-reuse.md).
 
 [The first refinement](../0139-report-refinement.md) transfers a
 request bound from a single report action to the checked program.

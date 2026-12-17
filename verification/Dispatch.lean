@@ -7,6 +7,7 @@ namespace Dispatch
 -- Two live connections on the same worker, from acceptance to the first
 -- complete message on each. A new admission needs a new binding.
 structure Binding where
+  admission : Nat
   slot : Nat
   fd : Nat
   base : Nat
@@ -21,8 +22,22 @@ def Binding.valid (b : Binding) : Bool :=
   b.stack ≤ b.fragment && b.fragment < b.limit
 
 def separate (a b : Binding) : Bool :=
-  a.valid && b.valid && a.slot != b.slot && a.fd != b.fd &&
+  a.valid && b.valid && a.admission != b.admission && a.slot != b.slot && a.fd != b.fd &&
   (a.limit ≤ b.base || b.limit ≤ a.base)
+
+def tag : Kind → Nat
+  | .Idle => 0
+  | .Text => 1
+  | .Binary => 2
+
+structure Progress where
+  active : Nat
+  used : Nat
+  validated : Nat
+
+def represents (p : Progress) (s : Snapshot) : Bool :=
+  p.active == tag s.active && p.used == (if s.active == .Idle then 0 else 1) &&
+  p.validated == (if s.active == .Text then 1 else 0)
 
 structure Sample where
   actor : Nat
@@ -30,13 +45,8 @@ structure Sample where
   frame : Frame
   input : List Nat
   output : List Nat
-  active : Nat
-  used : Nat
-
-def tag : Kind → Nat
-  | .Idle => 0
-  | .Text => 1
-  | .Binary => 2
+  entry : Progress
+  result : Progress
 
 def matchesStep (before after : Snapshot) (s : Sample) : Bool :=
   match interleaved.stream with
@@ -44,12 +54,12 @@ def matchesStep (before after : Snapshot) (s : Sample) : Bool :=
   | some (_, encode) =>
     let bytes := encode before s.frame after
     bytes.input == s.input && bytes.output == s.output &&
-      s.active == tag after.active && s.used == (if after.active == .Idle then 0 else 1)
+      represents s.entry before && represents s.result after
 
 abbrev Pool := Nat → Snapshot
 
 def bound (a b : Binding) (s : Sample) : Bool :=
-  decide (s.actor < 2 ∧ s.storage = (if s.actor = 0 then a else b))
+  decide (s.actor = s.storage.admission ∧ (s.storage = a ∨ s.storage = b))
 
 def replay (a b : Binding) (pool : Pool) : List Sample → Option Pool
   | [] => some pool
@@ -62,7 +72,7 @@ def replay (a b : Binding) (pool : Pool) : List Sample → Option Pool
 inductive Follows (a b : Binding) : Pool → List Sample → Pool → Prop where
   | stop (p) : Follows a b p [] p
   | advance {p q : Pool} {s : Sample} {rest : List Sample} {next : Snapshot}
-      (bound : s.actor < 2 ∧ s.storage = (if s.actor = 0 then a else b))
+      (bound : s.actor = s.storage.admission ∧ (s.storage = a ∨ s.storage = b))
       (step : interleaved.reference (p s.actor) s.frame = some next)
       (bytes : matchesStep (p s.actor) next s)
       (tail : Follows a b (fun i => if i = s.actor then next else p i) rest q) :
@@ -91,31 +101,85 @@ theorem sessions {a b : Binding} {p q : Pool} {samples : List Sample}
 
 def initial : Pool := fun _ => interleaved.initial
 
+theorem untouched {a b : Binding} {p q : Pool} {samples : List Sample}
+    (run : Follows a b p samples q) {i : Nat}
+    (ha : i ≠ a.admission) (hb : i ≠ b.admission) : q i = p i := by
+  induction run with
+  | stop => rfl
+  | @advance p q s rest next live _ _ _ ih =>
+    have other : i ≠ s.actor := by
+      rcases live with ⟨eq, rfl | rfl⟩ <;> simp_all
+    simpa [other] using ih
+
+def complete (q : Pool) (a b : Binding) : Bool :=
+  (q a.admission).delivered != .Idle && (q b.admission).delivered != .Idle
+
+def Delivered (q : Pool) (a b : Binding) : Prop :=
+  ∀ i, i = a.admission ∨ i = b.admission →
+    (q i).delivered = (q i).expected ∧ (q i).delivered ≠ .Idle
+
+theorem delivered {q : Pool} {a b : Binding} (history : Sessions q)
+    (done : complete q a b) : Delivered q a b := by
+  intro i hi
+  have same := sameTypeAcrossSessions history i
+  change (q i).delivered = .Idle ∨ (q i).delivered = (q i).expected at same
+  simp [complete] at done
+  have sent : (q i).delivered ≠ .Idle := by rcases hi with rfl | rfl <;> simp_all
+  exact ⟨same.resolve_left sent, sent⟩
+
 def accepts (a b : Binding) (samples : List Sample) : Bool :=
   separate a b && match replay a b initial samples with
     | none => false
-    | some q => (q 0).delivered != .Idle && (q 1).delivered != .Idle
+    | some q => complete q a b
 
 def Verified (a b : Binding) (samples : List Sample) : Prop :=
-    separate a b ∧ ∃ q, Follows a b initial samples q ∧
-      ∀ i, i < 2 → (q i).delivered = (q i).expected ∧ (q i).delivered ≠ .Idle
+  separate a b ∧ ∃ q, Follows a b initial samples q ∧ Delivered q a b
 
 theorem refines {a b : Binding} {samples : List Sample} (h : accepts a b samples) :
     Verified a b samples := by
-  unfold accepts at h
   obtain ⟨apart, done⟩ := Bool.and_eq_true_iff.mp h
   cases result : replay a b initial samples with
   | none => simp [result] at done
   | some q =>
     have run := checked result
-    refine ⟨apart, q, run, ?_⟩
-    intro i hi
-    have same := sameTypeAcrossSessions (sessions .start run) i
-    change (q i).delivered = .Idle ∨ (q i).delivered = (q i).expected at same
-    simp [result] at done
-    have delivered : (q i).delivered ≠ .Idle := by
-      have : i = 0 ∨ i = 1 := by omega
-      rcases this with rfl | rfl <;> simp_all
-    exact ⟨same.resolve_left delivered, delivered⟩
+    exact ⟨apart, q, run, delivered (sessions .start run) (by simpa [result] using done)⟩
+
+-- The dispatcher retires a and admits c in its slot. Only b stays live.
+def replaces (a b c : Binding) : Prop :=
+  separate a b ∧ separate c b ∧ a.slot = c.slot ∧ a.admission < b.admission ∧ b.admission < c.admission
+
+instance (a b c : Binding) : Decidable (replaces a b c) := by unfold replaces; infer_instance
+
+def reuse (a b c : Binding) (earlier later : List Sample) : Bool :=
+  decide (replaces a b c) && match replay a b initial earlier with
+    | none => false
+    | some p => pending (p a.admission) && pending (p b.admission) &&
+      match replay c b p later with
+      | none => false
+      | some q => complete q c b
+
+def Reused (a b c : Binding) (earlier later : List Sample) : Prop :=
+  replaces a b c ∧ ∃ p q, Follows a b initial earlier p ∧
+    pending (p a.admission) ∧ pending (p b.admission) ∧
+    p c.admission = interleaved.initial ∧ Follows c b p later q ∧
+    q a.admission = p a.admission ∧ Delivered q c b
+
+theorem reused {a b c : Binding} {earlier later : List Sample}
+    (h : reuse a b c earlier later) : Reused a b c earlier later := by
+  obtain ⟨slots, done⟩ := Bool.and_eq_true_iff.mp h
+  have live := of_decide_eq_true slots
+  obtain ⟨_, _, _, ab, bc⟩ := live
+  cases first : replay a b initial earlier with
+  | none => simp [first] at done
+  | some p =>
+    cases second : replay c b p later with
+    | none => simp [first, second] at done
+    | some q =>
+      simp only [first, second, Bool.and_eq_true] at done
+      have left := checked first
+      have right := checked second
+      exact ⟨of_decide_eq_true slots, p, q, left, done.1.1, done.1.2,
+        untouched left (by omega) (by omega), right, untouched right (by omega) (by omega),
+        delivered (sessions (sessions .start left) right) done.2⟩
 
 end Dispatch

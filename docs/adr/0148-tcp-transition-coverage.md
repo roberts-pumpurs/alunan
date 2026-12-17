@@ -3,7 +3,8 @@
 Status: Accepted for finite TCP safety checks on macOS
 
 [Native dispatch](0182-native-dispatch.md) also checks storage and
-wire observations from two interleaved connections.
+wire observations from two interleaved connections and a
+[replacement in the same slot](0186-slot-reuse.md).
 
 ## Question
 

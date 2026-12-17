@@ -50,9 +50,11 @@ def instrument():
         source,
         marker,
         "static _Thread_local Task *observed;\nstatic _Thread_local size_t sent[MAX_STREAMS];\n"
+        + "static _Thread_local unsigned serial, observed_id[MAX_STREAMS];\n"
         + marker
         + r"""
-  fprintf(stderr, "start %d %d\n", index, tasks[index].incoming.fd);""",
+  observed_id[index] = serial++;
+  fprintf(stderr, "start %u %d %d\n", observed_id[index], index, tasks[index].incoming.fd);""",
     )
     # Locate the actual state, array and stream passed by Session.readPhase.
     (name,) = re.findall(
@@ -77,7 +79,11 @@ def instrument():
     source = once(
         source,
         call,
-        "sent[current_task - tasks] = 0;\n    "
+        rf"""{{
+    sent[current_task - tasks] = 0;
+    unsigned active = (unsigned){state}->f0;
+    size_t used = {state}->f1, validated = {state}->f2;
+    """
         + call
         + rf"""
     {{
@@ -86,10 +92,12 @@ def instrument():
       observed = t;
       if (resolve_stream({stream}) != &t->incoming || {array}.len != 1048576)
         abort();
-      fprintf(stderr, "frame %td %d %zu %zu %zu %zu %zu %u %zu %zu\n",
-              t - tasks, t->incoming.fd, (size_t)t->mapping, (size_t){array}.data,
+      fprintf(stderr, "frame %u %td %d %zu %zu %zu %zu %zu %u %zu %zu %u %zu %zu %zu\n",
+              observed_id[t - tasks], t - tasks, t->incoming.fd, (size_t)t->mapping, (size_t){array}.data,
               (size_t)t->task.base, (size_t)&{state}->f0,
-              (size_t)t->mapping + t->length, (unsigned){state}->f0, {state}->f1, sent[t - tasks]);
+              (size_t)t->mapping + t->length, active, used, validated,
+              (unsigned){state}->f0, {state}->f1, {state}->f2, sent[t - tasks]);
+    }}
     }}""",
     )
     source = once(
@@ -99,7 +107,7 @@ def instrument():
       if (current_task != s) abort();
       if (observed) {
         if (observed != s) abort();
-        fprintf(stderr, "%s %u %d\n", s->done ? "done" : "park", i, s->incoming.fd);
+        fprintf(stderr, "%s %u %u %d\n", s->done ? "done" : "park", observed_id[i], i, s->incoming.fd);
         observed = NULL;
       }
       current_task = NULL;""",
@@ -109,7 +117,7 @@ def instrument():
         "s->mapping = NULL;",
         r"""
         s->mapping = NULL;
-        fprintf(stderr, "free %u\n", i);""",
+        fprintf(stderr, "free %u %u\n", observed_id[i], i);""",
     )
 
 
@@ -122,7 +130,7 @@ def masked(header, data):
     )
 
 
-def trace(binary, source):
+def trace(binary, source, reuse=False):
     subprocess.run(
         ["cc", "-std=c11", "-O1", "-x", "c", "-", "-o", binary],
         input=source,
@@ -149,41 +157,66 @@ def trace(binary, source):
 
         def sample(binding):
             row = read()
-            assert row[:3] == ["frame", *binding], row
+            assert row[:4] == ["frame", *binding], row
             return list(map(int, row[1:]))
 
+        peers, bindings, records = [], [], []
+
+        def admit():
+            peer = stack.enter_context(connect(server, (host, port)))
+            peers.append(peer)
+            peer.sendall(REQUEST)
+            response = b""
+            while not response.endswith(b"\r\n\r\n"):
+                chunk = peer.recv(256)
+                assert chunk
+                response += chunk
+            assert response.startswith(b"HTTP/1.1 101 ")
+            event, actor, slot, fd = read()
+            assert event == "start" and int(actor) == len(bindings)
+            bindings.append([actor, slot, fd])
+
+        def retire(actor):
+            peer, binding = peers[actor], bindings[actor]
+            peer.sendall(masked(136, b"\x03\xe8"))
+            sample(binding)
+            assert read() == ["done", *binding]
+            assert read() == ["free", *binding[:2]]
+            assert peer.recv(4, socket.MSG_WAITALL) == b"\x88\x02\x03\xe8"
+            assert peer.recv(1) == b""
+            peer.close()
+
+        def dispatch(actor, frame, header, data):
+            wire = masked(header, data)
+            peers[actor].sendall(wire)
+            row = sample(bindings[actor])
+            assert read() == ["park", *bindings[actor]]
+            size = row[-1]
+            assert size <= 125
+            output = peers[actor].recv(size, socket.MSG_WAITALL) if size else b""
+            records.append(
+                (actor, row[:8], frame, list(wire), list(output), row[8:11], row[11:14])
+            )
+
         try:
-            peers, bindings, records = [], [], []
-            for _ in range(2):
-                peer = stack.enter_context(connect(server, (host, port)))
-                peers.append(peer)
-                peer.sendall(REQUEST)
-                response = b""
-                while not response.endswith(b"\r\n\r\n"):
-                    chunk = peer.recv(256)
-                    assert chunk
-                    response += chunk
-                assert response.startswith(b"HTTP/1.1 101 ")
-                event, slot, fd = read()
-                assert event == "start"
-                bindings.append([slot, fd])
-            for actor, frame, header, data in SCHEDULE:
-                wire = masked(header, data)
-                peers[actor].sendall(wire)
-                *binding, active, used, size = sample(bindings[actor])
-                assert read() == ["park", *bindings[actor]]
-                assert size <= 125
-                output = peers[actor].recv(size, socket.MSG_WAITALL) if size else b""
-                records.append(
-                    (actor, binding, frame, list(wire), list(output), active, used)
-                )
-            for peer, binding in zip(peers, bindings):
-                peer.sendall(masked(136, b"\x03\xe8"))
-                sample(binding)
-                assert read() == ["done", *binding]
-                assert read() == ["free", binding[0]]
-                assert peer.recv(4, socket.MSG_WAITALL) == b"\x88\x02\x03\xe8"
-                assert peer.recv(1) == b""
+            admit()
+            admit()
+            for step in SCHEDULE[:2]:
+                dispatch(*step)
+            if reuse:
+                retire(0)
+                admit()
+                assert bindings[2][1] == bindings[0][1]
+                dispatch(2, "StartBinary", 2, b"a")
+                dispatch(1, "Ping", 137, b"?")
+                dispatch(2, "Finish", 128, b"b")
+                dispatch(1, "Finish", 128, b"b")
+                retire(2)
+            else:
+                for step in SCHEDULE[2:]:
+                    dispatch(*step)
+                retire(0)
+            retire(1)
             server.terminate()
             assert server.wait(timeout=5) == 0
             return records
@@ -192,16 +225,26 @@ def trace(binary, source):
                 server.kill()
 
 
-def witness(records):
-    def binding(values):
-        return "⟨" + ", ".join(map(str, values)) + "⟩"
+def fields(values):
+    return "⟨" + ", ".join(map(str, values)) + "⟩"
 
-    a, b = [binding(row[1]) for row in records[:2]]
+
+def samples(records):
     rows = ",\n".join(
-        f"  ⟨{i}, {binding(place)}, .{frame}, {wire}, {out}, {tag}, {used}⟩"
-        for i, place, frame, wire, out, tag, used in records
+        f"  ⟨{i}, {fields(place)}, .{frame}, {wire}, {out}, {fields(entry)}, {fields(result)}⟩"
+        for i, place, frame, wire, out, entry, result in records
     )
-    return f"accepts {a} {b} [\n{rows}]"
+    return f"[\n{rows}]"
+
+
+def witness(records):
+    a, b = [fields(row[1]) for row in records[:2]]
+    return f"accepts {a} {b} {samples(records)}"
+
+
+def recycled(records):
+    a, b, c = [fields(row[1]) for row in records[:3]]
+    return f"reuse {a} {b} {c} {samples(records[:2])} {samples(records[2:])}"
 
 
 def check(work):
@@ -230,12 +273,34 @@ def check(work):
         work / "text", once(source, body, once(body, "UINT64_C(2)", "UINT64_C(1)"))
     )
     assert wrong[-2][4] == [129, 2, 97, 98]
+    recycled_run = trace(work / "reuse", source, reuse=True)
+    # Carry the previous text validation offset into the new binary reader.
+    # Binary echo ignores that offset, so the replies alone still agree.
+    (state,) = re.findall(r"unsigned active = \(unsigned\)(v\d+)->f0;", source)
+    marker = f"unsigned active = (unsigned){state}->f0;"
+    stale = once(
+        source,
+        marker,
+        f"if (observed_id[current_task - tasks] == 2 && !{state}->f1) {state}->f2 = 1;\n    "
+        + marker,
+    )
+    leaked = trace(work / "stale", stale, reuse=True)
+    assert leaked[2][5] == [0, 0, 1]
+    assert [r[4] for r in leaked] == [r[4] for r in recycled_run]
+    # Try attributing the final continuation to the retired admission.
+    retired = recycled_run.copy()
+    retired[4] = (0, retired[0][1], *retired[4][2:])
     (work / "Observed.lean").write_text(f"""import Dispatch
 open Dispatch
 set_option maxHeartbeats 4000000
 theorem observed : {witness(records)} = true := by decide +kernel
 theorem execution : {witness(records).replace("accepts", "Verified")} := refines observed
 #print axioms execution
+theorem replacement : {recycled(recycled_run)} = true := by decide +kernel
+theorem continued : {recycled(recycled_run).replace("reuse", "Reused")} := reused replacement
+#print axioms continued
+example : {recycled(leaked)} = false := by decide +kernel
+example : {recycled(retired)} = false := by decide +kernel
 example : {witness(alias)} = false := by decide +kernel
 example : {witness(wrong)} = false := by decide +kernel
 """)
@@ -269,10 +334,12 @@ def main(work):
     )
     print(result.stdout)
     result.check_returncode()
-    (axioms,) = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
+    audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
+    assert len(audits) == 2
+    for axioms in audits:
+        assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
-        "Two suspended tasks, eight checked steps. Rejected shared bytes and a binary echo sent as text."
+        "Checked eight interleaved frames and six across slot reuse. Rejected four mutations."
     )
 
 

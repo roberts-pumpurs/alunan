@@ -50,7 +50,8 @@ continuations. A different payload plan needs a different length check.
 
 This is evidence about sampled executions. It trusts the probes, C
 compiler and host. It cannot rule out transient changes between probes,
-other schedules, slot reuse or cross-worker races. A completed frame
+other schedules or cross-worker races. A [second run](0186-slot-reuse.md)
+checks slot reuse. A completed frame
 does not make the intervening instructions atomic.
 
 ## Check
