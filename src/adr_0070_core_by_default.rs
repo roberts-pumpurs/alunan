@@ -88,6 +88,7 @@ pub const SOURCES: &[Source] = &[
         "writeBig"
     ),
     library!("core::fmt", "formatInto", "formatInto"),
+    library!("core::fmt", "formatMatchInto", "formatMatchInto"),
     library!(
         "core::uri",
         "uri",
