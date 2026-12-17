@@ -2,14 +2,18 @@
 
 Add `search_filters = { path = "../search-filters" }` under
 `[dependencies]` in a sibling package. The [example caller](tests/caller/src/main.alu)
-uses both functions without filesystem grants.
+matches paths and applies rules without filesystem grants.
 
 Supply a nonempty path relative to the search root. Separate components
 with `/`. Omit leading and trailing slashes, empty components, `.` and
-`..`. The caller supplies the entry kind. Neither function checks whether
-the path exists or whether the caller can open it.
+`..`. The caller supplies the entry kind. The filters do not check
+whether the path exists or whether the caller can open it.
 
 ## Match a path
+
+`supportedGlob(pattern)` checks the syntax without a path. The
+[recursive command](../search/README.md#select-recursive-inputs) uses it
+to reject invalid globs even when the directory is empty.
 
 `glob(path, pattern)` returns `Glob.Match`, `Glob.Miss` or
 `Glob.Unsupported`. It compares bytes exactly, including invalid UTF-8.

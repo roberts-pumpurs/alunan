@@ -89,7 +89,12 @@ need no directory or stream grants.
 
 ## Recursive search
 
-`recursive [--json | --color] [--] PATTERN` searches every regular file under one directory.
+```text
+recursive [--json | --color] [--ignore] [-g GLOB] [--] PATTERN
+```
+
+By default, `recursive` searches every regular file under one directory,
+including hidden files and files named in ignore rules.
 Set all four grants to the same managed absolute path. Keep output files
 outside the tree.
 
@@ -100,8 +105,8 @@ ALUNAN_DIR_LIST="$root" ALUNAN_DIR_INSPECT="$root" \
     target/recursive openChecked
 ```
 
-The command includes hidden and ignored files. It skips links and other
-nonregular entries. It sorts names before opening files and prints
+The command skips links and other nonregular entries.
+It sorts names before opening files and prints
 `./` before each relative path. It compares raw bytes one component at
 a time, so `./a/f` precedes `./a.txt`. A separate read grant lets the
 launcher choose a different directory for file contents. The runtime
@@ -109,10 +114,45 @@ checks that the three traversal grants agree.
 
 Both commands use the same literal pattern, line rules and exit codes.
 The output modes include the same `./` prefix in the displayed path or
-encoded path bytes. Both commands run serially. Globs, regular expressions
-and Unicode case folding remain separate work. See
+encoded path bytes. Both commands run serially. See
 [ADR 0331](../../docs/adr/0331-recursive-search.md) for the storage costs
 and path limits.
+
+### Select recursive inputs
+
+Quote the glob so the shell passes it to the command. This example
+searches Alunan files under `examples` and respects nested `.ignore` files.
+
+```sh
+root="managed:$PWD/examples"
+ALUNAN_DIR_LIST="$root" ALUNAN_DIR_INSPECT="$root" \
+    ALUNAN_DIR_DESCEND="$root" ALUNAN_DIR_READ_SearchRoot="$root" \
+    target/recursive --ignore -g '*.alu' -- openChecked
+```
+
+Use `--` before a literal pattern such as `-g` or `--ignore`.
+Use `-g` once with a positive glob. A pattern without a slash matches
+basenames at any depth. A slash anchors the pattern to the search root.
+Within a component, `?` matches one byte and `*` matches zero or more.
+Use `src/**/main.alu` to match `src/main.alu` and deeper copies.
+
+With `--ignore`, each regular `.ignore` file supplies rules relative to
+its directory. The command applies rules from the root down. The last
+matching line wins. A trailing slash restricts a rule to directories.
+A leading `!` restores a match unless an ancestor directory remains
+excluded. The command skips all file reads below an excluded directory,
+including nested rule files. It still lists the tree and reports listing
+errors.
+
+The glob filters the files that survive these rules, regardless of option
+order. It cannot restore an ignored file. A rule file can itself appear
+in the results. The command reads no Git or global ignore settings.
+
+Empty globs, negative globs, bracket classes, braces, escapes and
+embedded double stars such as `a**b` are unsupported. An invalid glob,
+an unsupported rule in a loaded file or a failed read returns 2.
+See the [pattern syntax](../search-filters/README.md) and
+[ADR 0332](../../docs/adr/0332-recursive-selection.md).
 
 ## Compare with ripgrep
 
@@ -166,6 +206,7 @@ pause or close the pipe.
 python3 -B examples/search/verify_order.py target/recursive
 python3 -B examples/search/verify_stream.py target/recursive
 python3 -B examples/search/verify_recursive.py target/recursive
+python3 -B examples/search/verify_selection.py target/recursive
 ```
 
 The [snapshot check](verify_recursive.py) runs the
@@ -173,3 +214,8 @@ The [snapshot check](verify_recursive.py) runs the
 on the full archive. It compares stdout in program order and checks both
 exit codes. On that snapshot, `openChecked` produces 3,877 bytes and exits
 0. The absent pattern produces no output and exits 1.
+
+The [selection check](verify_selection.py) compares the same snapshot
+with `-g '*.alu'` against ripgrep. Expect ten matching lines in six files.
+On the [31-file tree](../search-filters/verify.py), `--ignore` selects
+18 files and `-g '*.alu'` selects 12. Together they select nine.

@@ -6,3 +6,11 @@ version = "0.1.0"
 source = "."
 
 [package.dependencies]
+search_filters = "../search-filters"
+
+[[package]]
+name = "search_filters"
+version = "0.1.0"
+source = "../search-filters"
+
+[package.dependencies]

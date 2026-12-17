@@ -1,0 +1,157 @@
+use alloc::*;
+use core::bytes::{equal, fieldEnd, readBig, writeBig};
+use search_filters::{Decision, Glob, applyIgnore, glob};
+use std::fs::*;
+
+fn below(path: Bytes, dir: Bytes) -> Bool {
+    dir.len() == 0 || (path.len() > dir.len() && path[dir.len()] == b'/' && equal(&path[0..dir.len()], dir))
+}
+
+// Names such as !first sort before .ignore. Look ahead within this subtree
+// before deciding its first entry. Only regular files appear in paths.
+fn ignorePath(paths: Bytes, dir: Bytes) -> Bytes from paths {
+    let mut start = 0;
+    while start < paths.len() {
+        let end = fieldEnd(paths, start, 0u8);
+        let path = &paths[start..end];
+        if path.len() <= dir.len() || !below(path, dir) { break; }
+        let name = if dir.len() == 0 { 0 } else { dir.len() + 1 };
+        if name >= path.len() || path[name] > b'.' { break; }
+        if equal(&path[name..path.len()], b".ignore") { return path; }
+        if end == paths.len() { break; }
+        start = end + 1;
+    }
+    &paths[0..0]
+}
+
+struct Choice { decision: Decision, active: usize }
+
+// Each record holds the directory, NUL, an eight-byte length and the raw
+// rules. Sibling directories share the prefix of records for their ancestors.
+fn decide(path: Bytes, isDir: Bool, records: Bytes) -> Choice {
+    let mut decision = Decision.Include;
+    let mut start = 0;
+    while start < records.len() {
+        let end = fieldEnd(records, start, 0u8);
+        let dir = &records[start..end];
+        if !below(path, dir) { break; }
+        if records.len() - end < 9 {
+            return Choice { decision: Decision.Unsupported, active: 0 };
+        }
+        let n = match readBig(&records[end + 1..end + 9]) {
+            Ok(value) => value,
+            Err(_) => { return Choice { decision: Decision.Unsupported, active: 0 }; },
+        };
+        let data = end + 9;
+        if n > records.len() - data { return Choice { decision: Decision.Unsupported, active: 0 }; }
+        decision = applyIgnore(path, isDir, dir, &records[data..data + n], decision);
+        start = data + n;
+    }
+    Choice { decision, active: start }
+}
+
+fn push<A>(records: &mut Buffer<A>, active: usize, dir: Bytes, rules: Bytes, alloc: &mut Allocator<A>)
+    -> Result<Unit, OutOfMemory | Overflow> needs Alloc<A>, Free<A> {
+    let data = records.bytes();
+    if active < data.len() {
+        let mut kept: Buffer<A> = Buffer.empty();
+        defer Buffer.free(move kept, alloc);
+        appendGrowing(&mut kept, &data[0..active], alloc)?;
+        Buffer.swap(records, &mut kept);
+    }
+    let mut header = [0u8; 9];
+    if !writeBig(&mut header[1..9], rules.len()) { return Err(Overflow); }
+    appendGrowing(records, dir, alloc)?;
+    appendGrowing(records, &header[0..9], alloc)?;
+    appendGrowing(records, rules, alloc)?;
+    Ok(())
+}
+
+fn enter<S, A>(
+    root: &ReadDir<S>, paths: Bytes, dir: Bytes, records: &mut Buffer<A>, active: usize, alloc: &mut Allocator<A>
+) -> Bool needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Alloc<A>, Free<A>, Stall {
+    let path = ignorePath(paths, dir);
+    if path.len() == 0 { return true; }
+    let rules = match readFile(root, path, alloc) {
+        Ok(buf) => move buf,
+        Err(FinishError.Cleanup(buf, _)) => {
+            Buffer.free(move buf, alloc);
+            return false;
+        },
+        Err(_: OpenError) => { return false; },
+        Err(FinishError.Work(_)) => { return false; },
+        Err(FinishError.Both(_, _)) => { return false; },
+    };
+    defer Buffer.free(move rules, alloc);
+    match push(records, active, dir, rules.bytes(), alloc) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+// All descendants are contiguous in component order.
+fn skipSubtree(paths: Bytes, start: usize, dir: Bytes) -> { n: usize | n >= start } {
+    let mut next = start;
+    while next < paths.len() {
+        let end = fieldEnd(paths, next, 0u8);
+        if end == paths.len() || !below(&paths[next..end], dir) { break; }
+        next = end + 1;
+    }
+    next
+}
+
+// Input and output use orderedPaths' NUL-delimited format. Supply an empty out.
+pub fn selectPaths<S, A>(
+    root: &ReadDir<S>, paths: Bytes, ignore: Bool, pattern: Bytes, out: &mut Buffer<A>, alloc: &mut Allocator<A>
+) -> Bool needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Alloc<A>, Free<A>, Stall {
+    let mut records: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move records, alloc);
+    if ignore && !enter(root, paths, b"", &mut records, 0, alloc) { return false; }
+
+    let mut start = 0;
+    let mut previous = 0;
+    while start < paths.len() {
+        let end = fieldEnd(paths, start, 0u8);
+        if end == paths.len() { return false; }
+        let path = &paths[start..end];
+        let mut next = end + 1;
+        let mut included = true;
+        if ignore {
+            if previous > start { return false; }
+            let last = &paths[previous..start];
+            // Shared directories already loaded their rules on the previous path.
+            let mut i = 0;
+            while i < path.len() && i < last.len() && path[i] == last[i] { i += 1; }
+            while i < path.len() {
+                let slash = fieldEnd(path, i, b'/');
+                if slash == path.len() { break; }
+                let dir = &path[0..slash];
+                let choice = decide(dir, true, records.bytes());
+                if choice.decision == Decision.Unsupported { return false; }
+                if choice.decision == Decision.Exclude {
+                    next = skipSubtree(paths, next, dir);
+                    included = false;
+                    break;
+                }
+                if !enter(root, &paths[start..paths.len()], dir, &mut records, choice.active, alloc) {
+                    return false;
+                }
+                i = slash + 1;
+            }
+            if included {
+                let choice = decide(path, false, records.bytes());
+                if choice.decision == Decision.Unsupported { return false; }
+                included = choice.decision == Decision.Include;
+            }
+        }
+        if included && (pattern.len() == 0 || glob(path, pattern) == Glob.Match) {
+            match appendGrowing(out, &paths[start..end + 1], alloc) {
+                Ok(_) => {},
+                Err(_) => { return false; },
+            };
+        }
+        previous = start;
+        start = next;
+    }
+    true
+}
