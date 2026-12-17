@@ -174,6 +174,28 @@ with tempfile.TemporaryDirectory() as directory:
         assert "omega" in failure and "i0" in failure and "x1" in failure, failure
     print("Lean rejected a stall and a step away from the target in each arm of seek")
 
+    (work / "Obligations.lean").write_text(prove("reducePair").stdout)
+    graph = subprocess.check_output(
+        [ALUNAN, "dump-lean", "--item", "reducePair", SOURCE], text=True,
+    )
+    # Each subtraction pays for an increment. Removing the break also
+    # permits that increment on the largest word, even as the sum falls.
+    for before, after in [
+        ("16, .constant 2", "16, .constant 1"),
+        ("21, .constant 2", "21, .constant 1"),
+        ("16, .constant 2", "16, .constant 3"),
+        ("21, .constant 2", "21, .constant 3"),
+        (".binary .ge 13 14", ".binary .lt 13 14"),
+    ]:
+        assert graph.count(before) == 1
+        (work / "Subject.lean").write_text(graph.replace(before, after))
+        lean("-o", "Subject.olean", "Subject.lean")
+        failure = lean("Obligations.lean", status=1)
+        assert "omega could not prove" in failure, failure
+    print("Lean rejected unchanged sums, underflow in each arm and overflow after a missed break")
+
+prove("reducePair", "--target", "wasm32-wasip2")
+prove("full", "--target", "wasm32-wasip2")
 prove("seek", "--target", "wasm32-wasip2")
 prove("countBackAndForth", "--target", "wasm32-wasip2")
 prove("chooseSearch", "--target", "wasm32-wasip2")
@@ -187,9 +209,9 @@ prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
 prove("parity")
-loop = prove("reducePair", status=2)
+loop = prove("resetPair", status=2)
 for expected in [
-    "open obligation for reducePair",
+    "open obligation for resetPair",
     "obligations.alu",
     "-- exit",
     "unsolved goals",
@@ -199,4 +221,4 @@ for expected in [
 ]:
     assert expected in loop.stderr, loop.stderr
 assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
-print("Proved seek at wasm32 width. A sum of two counters still leaves a fuel goal.")
+print("Proved reducePair at both widths. A counter reset still leaves a fuel goal.")

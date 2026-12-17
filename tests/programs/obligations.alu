@@ -169,3 +169,34 @@ fn reducePair(a: usize, b: usize) -> Bool {
     }
     left == 0
 }
+
+fn resetPair(rows: usize, columns: usize) -> usize {
+    let mut row = rows;
+    let mut column = columns;
+    while row > 0 || column > 0 {
+        if column > 0 {
+            column -= 1;
+        } else {
+            row -= 1;
+            column = columns;
+        }
+    }
+    row
+}
+
+fn mergePairs(a: usize, b: usize, initial: usize) -> usize {
+    let mut left = a;
+    let mut right = b;
+    let mut made = initial;
+    while left > 0 && right > 0 {
+        if made >= 100 { break; }
+        left -= 1;
+        right -= 1;
+        made += 1;
+    }
+    made
+}
+
+fn full(a: usize, b: usize, initial: usize) -> Bool {
+    mergePairs(a, b, initial) == 100
+}

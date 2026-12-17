@@ -9,7 +9,7 @@ use crate::{
     compiler::Program,
     data::{Binary, BlockId, Body, Exit, LocalId, Op, Target, Ty},
 };
-use std::fmt::Write;
+use std::{collections::BTreeSet, fmt::Write};
 
 struct Level {
     parent: Option<usize>,
@@ -196,6 +196,84 @@ pub(super) fn prove(
     ))
 }
 
+fn sum_induction(
+    call: &Invocation,
+    body: &Body,
+    layout: &Layout,
+    bits: u32,
+    exit: &ExitProof,
+) -> Option<String> {
+    let entry = &body.blocks[body.entry];
+    let Exit::Jump(header) = entry.exit else {
+        return None;
+    };
+    let repeated = body.repeated_blocks();
+    if !repeated.contains(&header) {
+        return None;
+    }
+    let initialized = entry
+        .instructions
+        .iter()
+        .map(|i| i.dest)
+        .collect::<BTreeSet<_>>();
+    let mut counters = BTreeSet::new();
+    for block in repeated {
+        for inst in &body.blocks[block].instructions {
+            let x = inst.dest;
+            if body.locals[x].0 != Ty::Usize || !initialized.contains(&x) {
+                continue;
+            }
+            if !matches!(inst.op, Op::Binary(Binary::Add | Binary::Sub, y, _) if y == x) {
+                return None;
+            }
+            counters.insert(layout.slots[x]);
+        }
+    }
+    if counters.len() < 2 {
+        return None;
+    }
+    let mut slots = Vec::new();
+    let mut other = Vec::new();
+    let mut names = Vec::new();
+    let mut bounds = String::new();
+    let mut intro = String::new();
+    for slot in 0..layout.slots.iter().count() {
+        if counters.contains(&slot) {
+            names.push(format!("i{slot}"));
+            write!(bounds, " i{slot} < 2^{bits} →").unwrap();
+            write!(intro, " h{slot}").unwrap();
+            slots.push(format!("some (.scalar .usize i{slot})"));
+        } else if let Some(arg) = call.params.get(slot) {
+            slots.push(format!("some ({arg})"));
+        } else {
+            other.push(format!("s{slot}"));
+            slots.push(format!("s{slot}"));
+        }
+    }
+    // One traversal to a return or back edge visits each instruction
+    // and exit at most once. Lean must still close every resulting goal.
+    let steps = body
+        .blocks
+        .values()
+        .map(|b| b.instructions.len() + 1)
+        .sum::<usize>();
+    Some(format!(
+        include_str!("sum.lean"),
+        names = names.join(" "),
+        sum = names.join(" + "),
+        bounds = bounds,
+        intro = intro,
+        slots = slots.join(", "),
+        other = other.join(" "),
+        header = layout.blocks[header],
+        steps = steps,
+        start = entry.instructions.len() + 1,
+        function = call.function,
+        callers = call.callers.join(", "),
+        on_exit = indent(&indent(&exit.after(0))),
+    ))
+}
+
 impl Invocation {
     fn prove(
         &self,
@@ -207,7 +285,8 @@ impl Invocation {
         let layout = export.layouts.get(self.function)?;
         let body = &program.bodies[layout.function];
         if matches!(body.blocks[body.entry].exit, Exit::Jump(_)) {
-            return induction(self, body, layout, bits, exit);
+            return induction(self, body, layout, bits, exit)
+                .or_else(|| sum_induction(self, body, layout, bits, exit));
         }
         self.calls(program, export, bits, body.entry, exit)
     }
