@@ -342,6 +342,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0901. Reuse an unchanged Darwin executable](0901-unchanged-native-builds.md)
 * [0902. Measure repeated arithmetic checks in the WebSocket server](0902-websocket-checking.md)
 * [1000. Freeze ten tasks before comparing agent repairs](1000-agent-tasks.md)
+* [1001. Share the comma rule for enum variants and match arms](1001-language-audit.md)
 * [1200. Pair language rules with executable cases](1200-language-reference.md)
 * [1201. Check ownership at the transfer, the last use and the exit](1201-ownership-conformance.md)
 * [1300. Lower checked scalar branches and calls through MLIR](1300-checked-scalar-mlir.md)

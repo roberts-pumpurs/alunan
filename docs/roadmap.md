@@ -304,6 +304,11 @@ attempt gets its own project. A private runner rebuilds the submission
 and checks its behavior. The controls test the runner. Only fresh
 agent attempts count toward the comparison.
 
+The [caller audit](research/language-audit.md) found 91 enum declarations
+and 206 matches. They now use [one comma rule](adr/1001-language-audit.md)
+without source changes. A rejected `&state` in the scheduler now points
+to the full slice that `ready` expects.
+
 ### Library boundaries
 
 The [library inventory](research/library-inventory.md) records 250 public

@@ -243,6 +243,8 @@ needs one observable result across the service, database and live clients.
 - [x] [Freeze ten prompts and check the evaluator](adr/1000-agent-tasks.md).
       Export the 30 projects and verify that the runner detects a leaking
       starter in each language.
+- [x] [Unify the comma rule for variants and arms](adr/1001-language-audit.md).
+      Keep the empty-list diagnostics and show the scheduler’s missing byte slice.
 - [ ] Run the 30 fresh attempts. Report failures and timeouts alongside
       passing submissions. Preserve the first diagnostic and repair.
 

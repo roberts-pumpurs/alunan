@@ -489,6 +489,22 @@ fn disjoint_writes_preserve_the_first_conflict_across_a_safe_write() {
 }
 
 #[test]
+fn bytes_arguments_distinguish_arrays_from_existing_views() {
+    for (ty, message) in [
+        ("&mut [u8]", "pass a slice such as `&state[0..state.len()]`"),
+        ("Bytes", "`state` is already Bytes, pass it without `&`"),
+        ("Int", "expected Bytes, found Int"),
+    ] {
+        let source = format!(
+            "fn ready(bytes: Bytes) -> Bool {{ bytes.len() == 0 }}
+             fn caller(state: {ty}) -> Bool {{ ready(&state) }}"
+        );
+        let diagnostic = rejection("borrowed-argument", &source);
+        assert!(diagnostic.contains(message), "{diagnostic}");
+    }
+}
+
+#[test]
 fn mutable_slices_report_both_ranges_and_the_call() {
     let source = include_str!("programs/split-overlap.alu");
     let message = rejection("split-overlap", source);

@@ -2536,6 +2536,17 @@ impl Builder<'_> {
                 Ok(id)
             }
             (_, Ty::ByteArray) => Err(Error::new(span.clone(), "expected `&mut` and a byte array")),
+            (Kind::Shared(name), Ty::Bytes) => {
+                let (id, _) = self.lookup(name, span)?;
+                let message = match self.ty(id) {
+                    Ty::ByteArray => {
+                        format!("expected Bytes, pass a slice such as `&{name}[0..{name}.len()]`")
+                    }
+                    Ty::Bytes => format!("`{name}` is already Bytes, pass it without `&`"),
+                    actual => return Err(self.mismatch(span, ty, actual)),
+                };
+                Err(Error::new(span.clone(), message))
+            }
             (Kind::Slice(name, start, end), Ty::Bytes) => {
                 let (array, _) = self.lookup(name, span)?;
                 if !matches!(self.ty(array), Ty::ByteArray | Ty::Bytes) {
