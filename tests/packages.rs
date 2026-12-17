@@ -1369,9 +1369,13 @@ fn main() -> Int needs WallNow, MonoNow, Entropy, Stdout {
 
 fn with_faults(dir: &Path, caller: &str, faults: &str) -> Command {
     write(dir, "caller.alu", caller);
-    write(dir, "faults.c", faults);
     let c = ok(dir, &["dump-c", "caller.alu"]);
-    fs::write(dir.join("caller.c"), c.stdout).unwrap();
+    compile_with_faults(dir, &c.stdout, faults)
+}
+
+fn compile_with_faults(dir: &Path, c: &[u8], faults: &str) -> Command {
+    write(dir, "faults.c", faults);
+    fs::write(dir.join("caller.c"), c).unwrap();
     let built = Command::new("cc")
         .current_dir(dir)
         .args([
@@ -3163,7 +3167,6 @@ fn checked_library_composes_borrowed_and_owned_file_transfers() {
     for (name, src, count) in [
         ("records", include_str!("library/basic.alu"), 0),
         ("copy", include_str!("library/copy.alu"), 7),
-        ("load", include_str!("library/readall.alu"), 8193),
     ] {
         write(dir, "libtest.alu", src);
         write(dir, "config.toml", &"x".repeat(count));
@@ -3179,6 +3182,23 @@ fn checked_library_composes_borrowed_and_owned_file_transfers() {
         fs::read(dir.join("app/today.log")).unwrap(),
         b"oldabcdefxxxxxxx"
     );
+}
+
+#[test]
+fn whole_file_read_crosses_two_full_scratch_buffers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "config.toml", &"x".repeat(8193));
+    let binary = dir.join("load");
+    ok(
+        Path::new("tests/packages/readall"),
+        &["build", "--locked", "-o", binary.to_str().unwrap()],
+    );
+    let run = Command::new(binary)
+        .env("ALUNAN_DIR_READ_Config", managed(dir))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{run:?}");
 }
 
 #[test]
@@ -4139,11 +4159,8 @@ fn interrupted_file_close_keeps_work_and_cleanup_and_never_retries_the_number() 
         .unwrap();
     assert!(status.success());
 
-    let mut read = with_faults(
-        dir,
-        include_str!("library/readall.alu"),
-        include_str!("library/file-errors.c"),
-    );
+    let c = ok(Path::new("tests/packages/readall"), &["dump-c", "--locked"]);
+    let mut read = compile_with_faults(dir, &c.stdout, include_str!("library/file-errors.c"));
     write(dir, "config.toml", &"x".repeat(8193));
     assert_eq!(
         read.env("ALUNAN_DIR_READ_Config", managed(dir))

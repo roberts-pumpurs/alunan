@@ -96,7 +96,7 @@ checks the path, file kind and both symlink positions. The
 [fault provider](../../tests/library/file-errors.c) reuses the number
 before reporting interruption. It checks that the new descriptor
 survives. The [writer](../../tests/library/file-errors.alu) matches
-both the work failure and the cleanup failure. The [reader](../../tests/library/readall.alu)
+both the work failure and the cleanup failure. The [reader](../../tests/packages/readall/src/main.alu)
 checks the full buffer length after a failed close. It also handles a
 refused second allocation. The provider counts live allocations on
 both paths.

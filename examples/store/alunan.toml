@@ -3,4 +3,5 @@ name = "store"
 version = "0.1.0"
 
 [dependencies]
+file_reader = { path = "../file-reader" }
 store_log = { path = "../store-log" }

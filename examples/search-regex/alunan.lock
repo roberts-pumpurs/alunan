@@ -9,11 +9,19 @@ source = "."
 search = "../search"
 
 [[package]]
+name = "file_reader"
+version = "0.1.0"
+source = "../file-reader"
+
+[package.dependencies]
+
+[[package]]
 name = "search"
 version = "0.1.0"
 source = "../search"
 
 [package.dependencies]
+file_reader = "../file-reader"
 search_filters = "../search-filters"
 
 [[package]]

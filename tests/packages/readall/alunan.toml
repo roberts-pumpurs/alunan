@@ -1,0 +1,6 @@
+[package]
+name = "readall"
+version = "0.1.0"
+
+[dependencies]
+file_reader = { path = "../../../examples/file-reader" }

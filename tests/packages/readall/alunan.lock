@@ -1,0 +1,16 @@
+version = 1
+
+[[package]]
+name = "readall"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+file_reader = "../../../examples/file-reader"
+
+[[package]]
+name = "file_reader"
+version = "0.1.0"
+source = "../../../examples/file-reader"
+
+[package.dependencies]

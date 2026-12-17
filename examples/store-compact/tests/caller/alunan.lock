@@ -21,11 +21,19 @@ store_log = "../../../store-log"
 store_publication = "../../../store-publication"
 
 [[package]]
+name = "file_reader"
+version = "0.1.0"
+source = "../../../file-reader"
+
+[package.dependencies]
+
+[[package]]
 name = "store"
 version = "0.1.0"
 source = "../../../store"
 
 [package.dependencies]
+file_reader = "../../../file-reader"
 store_log = "../../../store-log"
 
 [[package]]

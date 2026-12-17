@@ -201,7 +201,7 @@ fn locked_search_reports_the_saved_token_and_clears_it_without_runtime_grants() 
     }
 
     let tmp = tempfile::tempdir().unwrap();
-    for name in ["search", "search-filters"] {
+    for name in ["search", "search-filters", "file-reader"] {
         let from = Path::new("examples").join(name);
         let to = tmp.path().join(name);
         copy_sources(&from.join("src"), &to.join("src"));

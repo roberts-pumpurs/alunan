@@ -79,7 +79,7 @@ function! s:Check(package, file, original) abort
 endfunction
 
 try
-  call system('cp -R examples/issue-api examples/search examples/search-filters ' . shellescape(s:dir))
+  call system('cp -R examples/issue-api examples/search examples/search-filters examples/file-reader ' . shellescape(s:dir))
   call assert_equal(0, v:shell_error)
   call s:Check('issue-api', 'routes.alu', 'let n = ifMatch.len();')
   call s:Check('search', 'main.alu', 'let i = args.index;')

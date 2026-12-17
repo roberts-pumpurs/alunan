@@ -15,7 +15,15 @@ version = "0.1.0"
 source = ".."
 
 [package.dependencies]
+file_reader = "../../file-reader"
 store_log = "../../store-log"
+
+[[package]]
+name = "file_reader"
+version = "0.1.0"
+source = "../../file-reader"
+
+[package.dependencies]
 
 [[package]]
 name = "store_log"

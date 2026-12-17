@@ -3,4 +3,5 @@ name = "search"
 version = "0.1.0"
 
 [dependencies]
+file_reader = { path = "../file-reader" }
 search_filters = { path = "../search-filters" }

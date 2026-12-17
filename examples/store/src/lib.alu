@@ -1,4 +1,5 @@
 use alloc::{Allocator, Buffer};
+use file_reader::readFile;
 use std::fs::*;
 use store_log::{Recovery, Stop, readTransaction, recover};
 
