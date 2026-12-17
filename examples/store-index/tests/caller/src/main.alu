@@ -1,0 +1,91 @@
+use alloc::*;
+use core::bytes::readBig;
+use std::io::{Stdin, readExact, readToEnd};
+use store_index::{Entry, Index, Missing, emptyIndex, entryAt, lookup, rebuild};
+use store_log::Stop;
+
+enum Failure { Input }
+
+fn number() -> Result<usize, Failure> needs Stdin, Stall {
+    let mut buf = [0u8; 2];
+    let Ok(_read) = readExact(&mut buf) else { return Err(Failure.Input); };
+    let Ok(n) = readBig(&buf[0..2]) else { return Err(Failure.Input); };
+    Ok(n)
+}
+
+fn sized(buf: &mut [u8]) -> Result<{ n: usize | n <= buf.len() }, Failure> needs Stdin, Stall {
+    let n = number()?;
+    if n > buf.len() { return Err(Failure.Input); }
+    let Ok(_read) = readExact(&mut buf[0..n]) else { return Err(Failure.Input); };
+    Ok(n)
+}
+
+fn offset(iterated: usize, found: usize) -> Bool needs Stdin, Stall {
+    let Ok(expected) = number() else { return false; };
+    iterated == expected && found == expected
+}
+
+fn checkEntries(index: &Index, entries: &[Entry], data: Bytes) -> Bool needs Stdin, Stall {
+    let Ok(count) = number() else { return false; };
+    let mut key = [0u8; 256];
+    let mut at = 0;
+    while at <= count {
+        match entryAt(index, entries, at) {
+            Err(Missing.Absent) => { break; },
+            Ok(entry) => {
+                if at == count { return false; }
+                let Ok(n) = sized(&mut key) else { return false; };
+                let Ok(hit) = lookup(index, entries, data, &key[0..n]) else { return false; };
+                if !offset(entry.keyStart, hit.keyStart) || !offset(entry.keyEnd, hit.keyEnd) ||
+                    !offset(entry.valueStart, hit.valueStart) || !offset(entry.valueEnd, hit.valueEnd) { return false; }
+                at += 1;
+            },
+        };
+    }
+    if at != count { return false; }
+    let Ok(misses) = number() else { return false; };
+    let mut i = 0;
+    while i < misses {
+        let Ok(n) = sized(&mut key) else { return false; };
+        match lookup(index, entries, data, &key[0..n]) {
+            Err(Missing.Absent) => (),
+            Ok(_) => { return false; },
+        };
+        i += 1;
+    }
+    true
+}
+
+fn readCase<A>(alloc: &mut Allocator<A>) -> Bool needs Stdin, Stall, Alloc<A>, Free<A> {
+    let mut buf = [0u8; 1024];
+    let Ok(n) = sized(&mut buf) else { return false; };
+    let data = &buf[0..n];
+    let mut index = emptyIndex();
+    let Ok(entries) = rebuild(data, &mut index, alloc) else { return false; };
+    defer Sequence.free(move entries, alloc);
+    let mut stop = [0u8; 1];
+    let Ok(_read) = readExact(&mut stop) else { return false; };
+    let Ok(end) = number() else { return false; };
+    let reason = match index.stop {
+        Stop.End => b'E',
+        Stop.Incomplete => b'I',
+        Stop.Corrupt => b'C',
+    };
+    index.end == end && stop[0] == reason && checkEntries(&index, entries.items(), data)
+}
+
+fn caseFailure(index: usize) -> Int {
+    if index < 250 { toInt(5 + index) } else { 3 }
+}
+
+fn main<A>(alloc: &mut Allocator<A>) -> Int needs Stdin, Stall, Alloc<A>, Free<A> {
+    let Ok(count) = number() else { return 1; };
+    let mut i = 0;
+    while i < count {
+        if !readCase(alloc) { return caseFailure(i); }
+        i += 1;
+    }
+    let mut extra = [0u8; 1];
+    let Ok(n) = readToEnd(&mut extra) else { return 4; };
+    if n == 0 { 0 } else { 4 }
+}
