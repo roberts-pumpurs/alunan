@@ -32,7 +32,7 @@ Accept scalar literals and immutable scalar names, including locals.
 Check each literal against the parameter type as in an ordinary call.
 Each execution of a loop can bind a different value. In
 [the socket test](../../tests/library/nested-streams.alu),
-`visit(bind(inner, b'b', 17))` binds a byte and an Int. The callback
+`visit(bind(inner, b'b', first))` binds a byte and a Reply. The callback
 still needs the stream argument.
 
 Accept byte literals, immutable Bytes names and the command argument

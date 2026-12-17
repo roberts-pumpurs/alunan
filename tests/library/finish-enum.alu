@@ -1,0 +1,19 @@
+enum Phase { Upgrade, Sent, Replied }
+enum Open { Failed }
+enum Close { Interrupted }
+fn perform() -> (Result<Phase, Open>, Result<Unit, Close>) {
+    (Ok(Phase.Replied), Err(Close.Interrupted))
+}
+fn settle() -> Result<Phase, FinishError<Phase, Open, Close>> {
+    let (result, closed) = perform();
+    finish(move result, move closed)
+}
+fn main() -> Int {
+    match settle() {
+        Err(FinishError.Cleanup(phase, close)) => {
+            if phase != Phase.Replied { return 1; }
+            match move close { Close.Interrupted => 0, }
+        },
+        Err(_) => 2, Ok(_) => 3,
+    }
+}

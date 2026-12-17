@@ -110,9 +110,11 @@ The client reserves stdout for reply bytes. It writes diagnostics to
 [stderr](../../docs/adr/0125-standard-error.md) after the TCP scope
 returns. Status 1 covers input and WebSocket failures. Status 2 covers
 usage errors, an oversized input, connection setup and cleanup failures.
-The [scope result](../../docs/adr/0126-tcp-scope-results.md) distinguishes
-a refused connection from a reply followed by a failed close. A diagnostic
-can report both a failed exchange and a failed close.
+The [scope result](../../docs/adr/0145-typed-tcp-results.md) keeps the
+client's `Exchange` value even when close fails. Follow `SessionError`
+in the frame loop to distinguish a malformed reply from a failed
+delivery to stdout. If sending a frame and closing the socket both
+fail, the client reports each failure on a separate line.
 If the launcher refuses a grant, it exits with status 2 before `main`
 can print a diagnostic. A malformed close can produce status 1 after
 the client has already printed the reply.

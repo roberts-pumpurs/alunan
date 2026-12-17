@@ -5,6 +5,7 @@ use crate::{
 };
 use std::cell::RefCell;
 
+#[derive(Clone)]
 pub struct Field {
     pub name: (String, Span),
     pub access: Access,

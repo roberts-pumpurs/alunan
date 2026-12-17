@@ -5,7 +5,7 @@ use std::net::{SendFailure, ReceiveFailure};
 use std::random::{Entropy, RandomError};
 
 pub enum Role { Client, Server }
-pub enum Outcome { CloseConfirmed, PeerClosed, Disconnected, Failed }
+pub enum Outcome { CloseConfirmed, PeerClosed, Disconnected }
 pub enum Opcode { Continuation, Text, Binary, Close, Ping, Pong }
 pub enum CloseCode { Normal, GoingAway, ProtocolError, InvalidText, TooLarge }
 
@@ -34,7 +34,7 @@ pub effect Peer {
 }
 
 pub enum FrameError { Length }
-enum IncomingError { Protocol, InvalidText, TooLarge }
+pub enum SessionError { Protocol, InvalidText, TooLarge, Delivery, Send }
 
 impl Opcode {
     fn wire(self) -> u8 {
@@ -53,7 +53,7 @@ impl Opcode {
     }
 }
 
-fn parseOpcode(first: u8) -> Result<Opcode, IncomingError> {
+fn parseOpcode(first: u8) -> Result<Opcode, SessionError> {
     // Keep the reserved bits. The handshake negotiates no extensions.
     let code = bitAnd(first, 0x7fu8);
     if code == 0u8 { return Ok(Opcode.Continuation); }
@@ -62,7 +62,7 @@ fn parseOpcode(first: u8) -> Result<Opcode, IncomingError> {
     if code == 8u8 { return Ok(Opcode.Close); }
     if code == 9u8 { return Ok(Opcode.Ping); }
     if code == 10u8 { return Ok(Opcode.Pong); }
-    Err(IncomingError.Protocol)
+    Err(SessionError.Protocol)
 }
 
 fn prefix(stream: &TcpStream, opcode: Opcode, n: usize, role: Role)
@@ -127,31 +127,31 @@ fn validClose(data: Bytes) -> Bool {
 }
 
 fn readLength(stream: &TcpStream, second: u8)
-    -> Result<usize, IncomingError | ReceiveFailure> needs NetReceive, Stall, Suspend {
+    -> Result<usize, SessionError | ReceiveFailure> needs NetReceive, Stall, Suspend {
     let n = widenUsize(bitAnd(second, 0x7fu8));
     if n < 126 { return Ok(n); }
     let mut ext = [0u8; 8];
     if n == 126 {
         readExact(stream, &mut ext[0..2])?;
         let count = readShort(&ext[0..2]);
-        if count < 126 { return Err(IncomingError.Protocol); }
+        if count < 126 { return Err(SessionError.Protocol); }
         return Ok(count);
     }
     readExact(stream, &mut ext)?;
     let count = match readBig(&ext[0..8]) {
         Ok(value) => value,
-        Err(_) => { return Err(IncomingError.Protocol); },
+        Err(_) => { return Err(SessionError.Protocol); },
     };
-    if ext[0] >= 128u8 || count < 65536 { return Err(IncomingError.Protocol); }
+    if ext[0] >= 128u8 || count < 65536 { return Err(SessionError.Protocol); }
     Ok(count)
 }
 
 struct Header { opcode: Opcode, fin: Bool, length: usize }
 
 fn decodeHeader(stream: &TcpStream, role: Role, first: u8, second: u8)
-    -> Result<Header, IncomingError | ReceiveFailure> needs NetReceive, Stall, Suspend {
+    -> Result<Header, SessionError | ReceiveFailure> needs NetReceive, Stall, Suspend {
     let masked = second >= 128u8;
-    if masked != (role == Role.Server) { return Err(IncomingError.Protocol); }
+    if masked != (role == Role.Server) { return Err(SessionError.Protocol); }
     let opcode = parseOpcode(first)?;
     let n = readLength(stream, second)?;
     Ok(Header { opcode: opcode, fin: first >= 128u8, length: n })
@@ -173,23 +173,23 @@ struct MessageState { fragment: Fragment, used: usize }
 impl MessageState {
     fn idle(&self) -> Bool { self.fragment == Fragment.Idle }
 
-    fn next(&self, opcode: Opcode) -> Result<Fragment, IncomingError> {
+    fn next(&self, opcode: Opcode) -> Result<Fragment, SessionError> {
         if self.idle() {
             if opcode == Opcode.Text { return Ok(Fragment.Text); }
             if opcode == Opcode.Binary { return Ok(Fragment.Binary); }
         } else {
             if opcode == Opcode.Continuation { return Ok(self.fragment); }
         }
-        Err(IncomingError.Protocol)
+        Err(SessionError.Protocol)
     }
 
     fn append(&mut self, stream: &TcpStream, role: Role, frame: &Header, message: &mut [u8])
-        -> Result<{ end: usize | end <= message.len() }, IncomingError | ReceiveFailure>
+        -> Result<{ end: usize | end <= message.len() }, SessionError | ReceiveFailure>
         needs NetReceive, Stall, Suspend {
         let next = self.next(frame.opcode)?;
         let start = self.used;
         if start > message.len() || frame.length > message.len() - start {
-            return Err(IncomingError.TooLarge);
+            return Err(SessionError.TooLarge);
         }
         let end = start + frame.length;
         readPayload(stream, &mut message[start..end], role)?;
@@ -198,15 +198,15 @@ impl MessageState {
         Ok(end)
     }
 
-    fn finish(&mut self, data: Bytes) -> Result<Message, IncomingError> from data {
+    fn finish(&mut self, data: Bytes) -> Result<Message, SessionError> from data {
         let kind = self.fragment;
         self.fragment = Fragment.Idle;
         self.used = 0;
-        if kind == Fragment.Text && !validUtf8(data) { return Err(IncomingError.InvalidText); }
+        if kind == Fragment.Text && !validUtf8(data) { return Err(SessionError.InvalidText); }
         match kind {
             Fragment.Text => Ok(Message { opcode: Opcode.Text, data: data }),
             Fragment.Binary => Ok(Message { opcode: Opcode.Binary, data: data }),
-            Fragment.Idle => Err(IncomingError.Protocol),
+            Fragment.Idle => Err(SessionError.Protocol),
         }
     }
 }
@@ -215,34 +215,36 @@ enum CloseState { Open, Sent }
 struct Session { role: Role, close: CloseState }
 
 impl Session {
-    fn fail(&self, stream: &TcpStream, code: CloseCode) -> Outcome needs Peer, Suspend {
+    fn fail(&self, stream: &TcpStream, code: CloseCode) -> Unit needs Peer, Suspend {
         if self.close == CloseState.Open {
             discard Peer.send(stream, Opcode.Close, code.payload());
         }
-        Outcome.Failed
     }
 
     fn onClose(&self, stream: &TcpStream, data: Bytes)
-        -> Result<Outcome, IncomingError> needs Peer, Suspend {
-        if !validClose(data) { return Err(IncomingError.Protocol); }
-        if data.len() >= 2 && !validUtf8(&data[2..data.len()]) { return Err(IncomingError.InvalidText); }
+        -> Result<Outcome, SessionError> needs Peer, Suspend {
+        if !validClose(data) { return Err(SessionError.Protocol); }
+        if data.len() >= 2 && !validUtf8(&data[2..data.len()]) { return Err(SessionError.InvalidText); }
         if self.close == CloseState.Sent { return Ok(Outcome.CloseConfirmed); }
-        discard Peer.send(stream, Opcode.Close, data);
+        if !Peer.send(stream, Opcode.Close, data) { return Err(SessionError.Send); }
         Ok(Outcome.PeerClosed)
     }
 
-    fn onMessage(&mut self, stream: &TcpStream, message: &Message) -> Bool needs Peer, Suspend {
-        if self.close == CloseState.Sent { return true; }
-        if !Peer.deliver(stream, &message) { return false; }
+    fn onMessage(&mut self, stream: &TcpStream, message: &Message)
+        -> Result<Unit, SessionError> needs Peer, Suspend {
+        if self.close == CloseState.Sent { return Ok(()); }
+        if !Peer.deliver(stream, &message) { return Err(SessionError.Delivery); }
         if self.role == Role.Client {
-            if !Peer.send(stream, Opcode.Close, CloseCode.Normal.payload()) { return false; }
+            if !Peer.send(stream, Opcode.Close, CloseCode.Normal.payload()) {
+                return Err(SessionError.Send);
+            }
             self.close = CloseState.Sent;
         }
-        true
+        Ok(())
     }
 
     fn run(&mut self, stream: &TcpStream)
-        -> Result<Outcome, IncomingError | ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
+        -> Result<Outcome, SessionError | ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
         let mut head = [0u8; 2];
         let mut message = [0u8; 1048576];
         let mut state = MessageState { fragment: Fragment.Idle, used: 0 };
@@ -265,19 +267,19 @@ impl Session {
             let frame = decodeHeader(stream, self.role, head[0], head[1])?;
             if frame.opcode.isControl() {
                 let n = frame.length;
-                if !frame.fin || n > control.len() { return Err(IncomingError.Protocol); }
+                if !frame.fin || n > control.len() { return Err(SessionError.Protocol); }
                 readPayload(stream, &mut control[0..n], self.role)?;
                 let data = &control[0..n];
                 if frame.opcode == Opcode.Close { return Ok(self.onClose(stream, data)?); }
                 if frame.opcode == Opcode.Ping && !Peer.send(stream, Opcode.Pong, data) {
-                    return Ok(Outcome.Failed);
+                    return Err(SessionError.Send);
                 }
             } else {
                 let end = state.append(stream, self.role, &frame, &mut message)?;
                 if frame.fin {
                     let data = &message[0..end];
                     let complete = state.finish(data)?;
-                    if !self.onMessage(stream, &complete) { return Ok(Outcome.Failed); }
+                    self.onMessage(stream, &complete)?;
                 }
             }
         }
@@ -285,13 +287,22 @@ impl Session {
 }
 
 pub fn receive(stream: &TcpStream, role: Role)
-    -> Result<Outcome, ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
+    -> Result<Outcome, SessionError | ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
     let mut session = Session { role: role, close: CloseState.Open };
     match session.run(stream) {
         Ok(outcome) => Ok(outcome),
-        Err(IncomingError.Protocol) => Ok(session.fail(stream, CloseCode.ProtocolError)),
-        Err(IncomingError.InvalidText) => Ok(session.fail(stream, CloseCode.InvalidText)),
-        Err(IncomingError.TooLarge) => Ok(session.fail(stream, CloseCode.TooLarge)),
-        Err(e: ReceiveFailure) => Err(move e),
+        Err(SessionError.Protocol) => {
+            session.fail(stream, CloseCode.ProtocolError);
+            Err(SessionError.Protocol)
+        },
+        Err(SessionError.InvalidText) => {
+            session.fail(stream, CloseCode.InvalidText);
+            Err(SessionError.InvalidText)
+        },
+        Err(SessionError.TooLarge) => {
+            session.fail(stream, CloseCode.TooLarge);
+            Err(SessionError.TooLarge)
+        },
+        Err(e) => Err(move e),
     }
 }

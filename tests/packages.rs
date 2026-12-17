@@ -730,6 +730,53 @@ fn tcp_setup_and_close_keep_both_causes_and_the_callback_status() {
 }
 
 #[test]
+fn enum_cleanup_preserves_the_completed_value_in_both_engines() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    write(path, "main.alu", include_str!("library/finish-enum.alu"));
+    ok(path, &["run", "main.alu"]);
+    ok(path, &["build", "main.alu", "-o", "settle"]);
+    assert!(
+        Command::new(path.join("settle"))
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+fn tcp_visitor_preserves_nominal_types_and_rejects_escaping_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let source = include_str!("library/connection-errors.alu");
+    for (before, after, diagnostic) in [
+        (
+            "value != Delivery.Complete",
+            "value != Stage.Reply",
+            "expected Delivery, found Stage",
+        ),
+        (
+            "-> Delivery { Delivery.Complete }",
+            "-> Bytes { b\"no\" }",
+            "a connection callback must return",
+        ),
+        (
+            "-> Delivery {",
+            "-> Delivery needs Panic {",
+            "violates NoRaise",
+        ),
+        (
+            "withConnection(deliver)",
+            "withConnection(fraction)",
+            "expected Float, found Delivery",
+        ),
+    ] {
+        write(path, "main.alu", &source.replace(before, after));
+        err(path, &["check", "main.alu"], diagnostic);
+    }
+}
+
+#[test]
 fn tcp_clock_failure_preserves_confirmed_bytes_and_stops_before_the_next_transfer() {
     let tmp = tempfile::tempdir().unwrap();
     let status = with_faults(

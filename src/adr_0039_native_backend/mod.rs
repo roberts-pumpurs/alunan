@@ -244,6 +244,16 @@ fn io_code(failure: Failure) -> &'static str {
     }
 }
 
+// Pack a successful value identically in an ordinary Ok and a native
+// visitor. Only a scalar union needs a runtime member tag.
+fn success_fields(value: &str, layout: Ty) -> String {
+    match layout {
+        Ty::Union(_) => format!(".variant={value}.tag, .value={value}.value"),
+        Ty::Float => format!(".value=float_bits({value})"),
+        _ => format!(".value={value}"),
+    }
+}
+
 fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let local = |id| binding(id, captures);
     let scalar_bits = |id: LocalId| {
@@ -798,13 +808,6 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             };
             format!("{writer}.call({writer}.context, {})", local(*x))
         }
-        Op::Ok(x) if matches!(body.locals[*x].0, Ty::Union(_)) => {
-            let from = local(*x);
-            format!(
-                "({}){{.variant={from}.tag, .value={from}.value}}",
-                ty(body.locals[inst.dest].0)
-            )
-        }
         Op::Ok(x) if body.locals[inst.dest].0.text_result() => {
             format!("(TextResult){{.error=OK,.text={}}}", local(*x))
         }
@@ -835,9 +838,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             )
         }
         Op::Ok(x) => format!(
-            "({}){{.value={}}}",
+            "({}){{{}}}",
             ty(body.locals[inst.dest].0),
-            scalar_bits(*x)
+            success_fields(&local(*x), body.locals[*x].0)
         ),
         Op::Failure(failure) => {
             let variant_tag;
@@ -1597,6 +1600,25 @@ static {result} alu_rust_{index}({view}) {{
     for i in used {
         let sig = &program.signatures[i];
         let body = &program.bodies[i];
+        let connection = sig.name == crate::host::CONNECTION_RESULTS
+            && program.aliases.visibility.toolchain(&sig.span);
+        if connection {
+            // Call through the exact function pointer type. The provider
+            // sees only the packed result and borrows this context until close.
+            let service = sig.callbacks[0].service;
+            let result = program.interfaces[service].operations[0].result;
+            writeln!(
+                c,
+                "static Result connected{i}(void *ctx, const TcpStream *stream) {{
+    S{service} *visit = ctx;
+    {} value = visit->op0(visit->ctx0, stream);
+    return (Result){{{}}};
+}}",
+                ty(result),
+                success_fields("value", result)
+            )
+            .unwrap();
+        }
         writeln!(
             c,
             "\n// {} at line {}\n{} {{",
@@ -1605,18 +1627,15 @@ static {result} alu_rust_{index}({view}) {{
             prototype(&program.signatures[i], i, methods.contains(&i))
         )
         .unwrap();
-        if program.aliases.visibility.toolchain(&sig.span)
-            && matches!(
-                sig.name.as_str(),
-                crate::host::SERVE | crate::host::CONNECTION_RESULTS
-            )
-        {
+        if connection {
             let slot = services(sig).count() - 1;
-            let action = if sig.name == crate::host::SERVE {
-                current().backend.adapter("NetAccept", "next")?
-            } else {
-                current().backend.adapter("NetConnect", "open")?
-            };
+            let action = current().backend.adapter("NetConnect", "open")?;
+            writeln!(c, "    return {action}(&s{slot}, connected{i});\n}}").unwrap();
+            continue;
+        }
+        if sig.name == crate::host::SERVE && program.aliases.visibility.toolchain(&sig.span) {
+            let slot = services(sig).count() - 1;
+            let action = current().backend.adapter("NetAccept", "next")?;
             writeln!(c, "    return {action}(s{slot}.ctx0, s{slot}.op0);\n}}").unwrap();
             continue;
         }

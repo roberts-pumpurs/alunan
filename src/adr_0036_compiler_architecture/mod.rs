@@ -54,12 +54,14 @@ fn lower_declarations(
     visibility: crate::explicit::sources::Visibility,
     hints: Option<(&crate::explicit::sources::Sources, bool)>,
 ) -> Result<Graphs> {
+    let mut resolved = resolve::resolve(declarations, visibility)?;
+    let instances = resolve::instances::resolve(&mut resolved)?;
     let resolve::Resolved {
         mut signatures,
         mut trees,
-        mut defs,
-    } = resolve::resolve(declarations, visibility)?;
-    let instances = resolve::instances::resolve(&mut defs, &mut signatures, &trees)?;
+        defs,
+        ..
+    } = resolved;
     for sig in &signatures {
         if sig.can_raise() {
             if sig.name == "main" {

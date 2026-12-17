@@ -188,6 +188,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0142. TCP trace replay](adr/0142-stream-replay.md) | Accepted for one connection on macOS | Compare the checked server with a model under three transfer limits. |
 | [0143. Interrupted TCP transfers](adr/0143-stream-interruptions.md) | Accepted for one connection on macOS | Require declared TCP replays before package installation or launch. |
 | [0144. Eventual completion](adr/0144-progress.md) | Accepted for finite Veil models on macOS | Check pending obligations under named fairness assumptions and replay a repeating wait. |
+| [0145. Typed TCP results](adr/0145-typed-tcp-results.md) | Accepted for native outbound TCP | Preserve the visitor's enum, scalar or scalar union across socket cleanup. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

@@ -9,7 +9,7 @@
 
 // Keep real descriptors but control connection setup, adoption and close.
 static int attempt, active = -1;
-static void check_released(void) { assert(active == -1 && attempt == 8); }
+static void check_released(void) { assert(active == -1 && attempt == 12); }
 
 static int test_socket(int family, int type, int protocol) {
   assert(active == -1);
@@ -25,7 +25,7 @@ static int test_socket(int family, int type, int protocol) {
 }
 static int test_connect(int fd, const struct sockaddr *addr, socklen_t len) {
   assert(fd == active);
-  if (attempt == 8) {
+  if (attempt == 12) {
     raise(SIGTERM);
     errno = EINPROGRESS;
     return -1;
@@ -60,7 +60,7 @@ static int test_close(int fd) {
   assert(active >= 0 && fd == active);
   active = -1;
   assert(!close(fd));
-  if (attempt == 2 || attempt == 4 || attempt == 5) {
+  if (attempt == 2 || attempt == 4 || attempt == 5 || attempt == 9) {
     errno = attempt == 4 ? EINTR : 4321;
     return -1;
   }

@@ -11,6 +11,20 @@ fn run(status: Int) -> Result<Int, FinishError<Int, ConnectError, SocketCloseErr
     withConnection(bind(visit, status))
 }
 
+enum Stage { Request, Reply }
+enum Delivery { Failed, Complete }
+
+fn stage(value: Stage, stream: &TcpStream) -> Stage { value }
+fn deliver(stream: &TcpStream) -> Delivery { Delivery.Complete }
+fn fraction(stream: &TcpStream) -> Float { -0.75 }
+fn number(stream: &TcpStream) -> Float | u64 { 18446744073709551615u64 }
+
+fn forward<E: NoRaise>(action: fn(&TcpStream) -> Stage needs E)
+    -> Result<Stage, FinishError<Stage, ConnectError, SocketCloseError>>
+    needs NetConnect, NetClose, Stall, E {
+    withConnection(action)
+}
+
 fn main() -> Int needs NetConnect, NetClose, Stall, Stdout {
     match run(2) {
         Ok(n) => { if n != 2 { return 1; } },
@@ -61,6 +75,32 @@ fn main() -> Int needs NetConnect, NetClose, Stall, Stdout {
     };
     match run(0) {
         Ok(status) => { if status != 0 { return 25; } }, Err(_) => {return 26;},
+    };
+    let reply = Stage.Reply;
+    match forward(bind(stage, reply)) {
+        Ok(value) => { if value != Stage.Reply { return 30; } },
+        Err(_) => { return 31; },
+    };
+    match withConnection(deliver) {
+        Err(FinishError.Cleanup(value, close)) => {
+            if value != Delivery.Complete { return 32; }
+            match move close {
+                SocketCloseError.Io(code) => { if code != 4321 { return 33; } },
+                _: SocketCloseError => { return 34; },
+            }
+        },
+        Err(_) => { return 35; }, Ok(_) => { return 36; },
+    };
+    match withConnection(fraction) {
+        Ok(value) => { if value != -0.75 { return 37; } },
+        Err(_) => { return 38; },
+    };
+    match withConnection(number) {
+        Ok(value) => match move value {
+            x: u64 => { if x != 18446744073709551615u64 { return 39; } },
+            _: Float => { return 40; },
+        },
+        Err(_) => { return 41; },
     };
     match run(0) {
         Err(FinishError.Work(open)) => match move open {

@@ -162,6 +162,13 @@ reserves a separate word for the error offset only when the error
 can contain an owner. As with other struct results, the package must
 own storage and contain no borrowed views.
 
+## Returning an enum after failed cleanup
+
+In [finish-enum.alu](../../tests/library/finish-enum.alu), closing fails
+after the reply. The caller recovers `Phase.Replied` from the first field
+of `FinishError.Cleanup`. The [TCP scope](0145-typed-tcp-results.md)
+uses this rule to keep the callback's result across a failed close.
+
 ## Returning a union after failed cleanup
 
 Which value survives if the work returns `1u8` and the close fails?

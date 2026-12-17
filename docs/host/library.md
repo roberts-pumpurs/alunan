@@ -104,7 +104,9 @@ any uncertain progress on the last write.
 combines the callback status or setup error with the result of close.
 Match [FinishError](../adr/0126-tcp-scope-results.md) to distinguish
 a refused connection, a failure after a reply and two failures in
-the same scope. The callback can return any Int.
+the same scope. The [visitor result](../adr/0145-typed-tcp-results.md)
+can be a scalar, a scalar union or a fieldless enum. The caller receives
+the same type in `Ok` and in the first field of `FinishError.Cleanup`.
 
 `NetReceive.wait(stream)` now returns `Result<Unit, ReadError>`.
 Match `Ok(_)` before reading. An idle connection can report

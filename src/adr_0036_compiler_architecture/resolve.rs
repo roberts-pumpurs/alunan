@@ -9,8 +9,25 @@ use crate::{
     diagnostic::{Error, Result},
     effects::{Definitions, Effect, Handler, Service},
     identity,
-    syntax::{Declaration, Function, Header, Stmt, TypeName},
+    syntax::{Declaration, Expr, Function, Header, Kind, Stmt, TypeName},
 };
+
+pub(super) fn callback_input(arg: &Expr) -> Result<(&String, &[Expr])> {
+    match &arg.kind {
+        Kind::Name(name) => Ok((name, &[][..])),
+        Kind::Call(bind, args)
+            if bind == "bind"
+                && args.len() >= 2
+                && let Kind::Name(name) = &args[0].kind =>
+        {
+            Ok((name, &args[1..]))
+        }
+        _ => Err(Error::new(
+            arg.span.clone(),
+            "expected a named callback or bind(function, parameter)",
+        )),
+    }
+}
 
 pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()> {
     if matches!(
@@ -459,6 +476,7 @@ pub struct Resolved {
     pub defs: Definitions,
     pub signatures: Vec<Signature>,
     pub trees: Vec<Vec<Stmt>>,
+    pub scoped: Vec<Function>,
 }
 
 impl Resolved {
@@ -952,6 +970,15 @@ pub fn resolve(
     // bodies. Do not validate aliases or lower calls against a partial table.
     let mut errors = Vec::new();
     for f in functions {
+        // The socket library binds T from the visitor at each call site.
+        if matches!(
+            f.header.name.as_str(),
+            crate::host::CONNECT | crate::host::CONNECTION_RESULTS
+        ) && out.defs.aliases.visibility.toolchain(&f.header.span)
+        {
+            out.scoped.push(f);
+            continue;
+        }
         match callbacks::resolve(&mut out.defs, f.header) {
             Ok(sig) => {
                 out.add(sig, f.body);

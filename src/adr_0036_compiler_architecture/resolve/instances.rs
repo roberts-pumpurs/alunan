@@ -261,17 +261,114 @@ fn specialize(defs: &mut Definitions, sig: &mut Signature, record: Record) {
     sig.name = format!("{}<{}>", sig.name, defs.aliases.records.get(record).name);
 }
 
-pub fn resolve(
+// Scoped library functions share one parsed body. Resolve the header with
+// the visitor's actual result type before checking arguments and effects.
+fn visitor_result(
+    defs: &Definitions,
+    caller: &Signature,
+    signatures: &[Signature],
+    names: &HashMap<String, usize>,
+    site: &Site<'_>,
+) -> Result<Ty> {
+    let [arg] = site.args else {
+        return Err(Error::new(
+            site.span.clone(),
+            "expected one connection callback",
+        ));
+    };
+    let (name, _) = callback_input(arg)?;
+    let result = if let Some(callback) = caller.callbacks.iter().find(|c| c.name == *name) {
+        defs.services[callback.service].operations[0].result
+    } else {
+        defs.aliases.visibility.check(name, &arg.span)?;
+        let Some(&id) = names.get(name) else {
+            return Err(Error::new(
+                arg.span.clone(),
+                format!("expected a function, found `{name}`"),
+            ));
+        };
+        signatures[id].result
+    };
+    if crate::data::ResultShape::from_value(result)
+        .and_then(crate::recover::CompletedValue::from_shape)
+        .is_none()
+    {
+        return Err(Error::new(
+            arg.span.clone(),
+            "a connection callback must return a scalar, scalar union or fieldless enum",
+        ));
+    }
+    Ok(result)
+}
+
+fn instantiate_visitor(
     defs: &mut Definitions,
-    signatures: &mut Vec<Signature>,
-    trees: &[Vec<Stmt>],
-) -> Result<Vec<Instance>> {
+    mut header: Header,
+    result: Ty,
+) -> Result<Signature> {
+    let Some(parameter) = header.generics.first() else {
+        return Err(Error::new(header.span, "missing visitor result parameter"));
+    };
+    let parameter = parameter.name.clone();
+    header.generics.remove(0);
+    let [
+        crate::syntax::Parameter::Callback {
+            result: Some(value),
+            ..
+        },
+    ] = header.params.as_mut_slice()
+    else {
+        return Err(Error::new(
+            header.span,
+            "expected a scoped library callback",
+        ));
+    };
+    let mut pending = vec![value, &mut header.result];
+    while let Some(ty) = pending.pop() {
+        if ty.name == parameter {
+            if let Ty::Union(set) = result {
+                ty.name = "|".into();
+                ty.args = set
+                    .members()
+                    .map(|m| TypeName {
+                        name: m.ty().name(&defs.aliases),
+                        args: vec![],
+                        bound: None,
+                        span: ty.span.clone(),
+                    })
+                    .collect();
+            } else {
+                ty.name = result.name(&defs.aliases);
+            }
+        } else {
+            pending.extend(&mut ty.args);
+        }
+    }
+    callbacks::resolve(defs, header)
+}
+
+pub fn resolve(resolved: &mut Resolved) -> Result<Vec<Instance>> {
+    let Resolved {
+        defs,
+        signatures,
+        trees,
+        scoped,
+    } = resolved;
     let mut instances: Vec<_> = (0..trees.len())
         .map(|source| Instance {
             source,
             ..Instance::default()
         })
         .collect();
+    let templates = scoped
+        .drain(..)
+        .map(|function| {
+            let source = trees.len();
+            trees.push(function.body);
+            (function.header.name.clone(), (source, function.header))
+        })
+        .collect::<HashMap<_, _>>();
+    let mut specializations = HashMap::new();
     let names = signatures
         .iter()
         .enumerate()
@@ -319,9 +416,6 @@ pub fn resolve(
                 .insert((base, record.id), target);
         }
         for site in sites.calls {
-            let Some(&base) = names.get(site.name) else {
-                continue;
-            };
             if signatures[caller]
                 .callbacks
                 .iter()
@@ -335,6 +429,34 @@ pub fn resolve(
                 }
                 continue;
             }
+            if let Some((source, header)) = templates.get(site.name) {
+                defs.aliases.visibility.check(site.name, site.span)?;
+                if site.policy.is_some() {
+                    return Err(Error::new(
+                        site.span.clone(),
+                        "this function takes no policy argument",
+                    ));
+                }
+                let ty = visitor_result(defs, &signatures[caller], signatures, &names, &site)?;
+                let target = match specializations.entry((*source, ty)) {
+                    std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        let sig = instantiate_visitor(defs, header.clone(), ty)?;
+                        let id = signatures.len();
+                        signatures.push(sig);
+                        instances.push(Instance {
+                            source: *source,
+                            ..Instance::default()
+                        });
+                        *e.insert(id)
+                    }
+                };
+                instances[caller].targets.insert(site.span.clone(), target);
+                continue;
+            }
+            let Some(&base) = names.get(site.name) else {
+                continue;
+            };
             defs.aliases.visibility.check(site.name, site.span)?;
             let policy = match (&signatures[base].policy, site.policy) {
                 (Some(p), Some(arg)) => defs.constants.instantiate(

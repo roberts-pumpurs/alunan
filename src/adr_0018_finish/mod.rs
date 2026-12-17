@@ -4,14 +4,14 @@ use crate::{
     aliases::Aliases,
     data::{Errors, RecoveryValue, ResultShape, Span, Ty},
     diagnostic::{Error, Result},
-    recover::{CleanupOwner, Field, Payload},
+    recover::{CleanupOwner, CompletedValue, Field, Payload},
     syntax::{self, Declaration, Function, Parameter, TypeName},
 };
 use std::cell::OnceCell;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Work {
-    Value(crate::unions::Scalars),
+    Value(CompletedValue),
     // The enclosing Result supplies the allocator or file scope. Renaming
     // its parameters at a call does not change the runtime error tag.
     Owner(CleanupOwner),
@@ -19,7 +19,7 @@ enum Work {
 
 impl Work {
     fn resolve(shape: Option<ResultShape>, site: &Span) -> Result<Self> {
-        if let Some(set) = shape.and_then(crate::unions::Scalars::from_shape) {
+        if let Some(set) = shape.and_then(CompletedValue::from_shape) {
             return Ok(Self::Value(set));
         }
         match shape {
@@ -32,7 +32,7 @@ impl Work {
             }
             _ => Err(Error::new(
                 site.clone(),
-                "finish requires a scalar, scalar union, Buffer, String, AppendFile, owned pair or owned struct work value",
+                "finish requires a scalar, scalar union, fieldless enum, Buffer, String, AppendFile, owned pair or owned struct work value",
             )),
         }
     }
@@ -215,7 +215,9 @@ impl Arguments {
                 if let Some(i) = params.iter().position(|p| p.name == t.name) {
                     t.name = names[i].clone();
                     let members: Vec<String> = match (i, self.value) {
-                        (0, Work::Value(set)) if matches!(set.shape(), ResultShape::Union(_)) => {
+                        (0, Work::Value(CompletedValue::Scalars(set)))
+                            if matches!(set.shape(), ResultShape::Union(_)) =>
+                        {
                             set.members().map(|m| m.ty().name(aliases)).collect()
                         }
                         (1, _) if !self.work.single() => {

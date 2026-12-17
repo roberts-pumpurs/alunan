@@ -44,7 +44,7 @@ the token with its slot and checks the address when resolving a loan.
 There is no descriptor conversion. A visitor returns before the slot
 can be reused. It must exclude escaping raises. Close runs once on
 normal return, including an early error. An [outbound call](0126-tcp-scope-results.md)
-preserves the callback status or setup error alongside any release
+preserves the [callback value](0145-typed-tcp-results.md) or setup error alongside any release
 failure. A server release failure requests shutdown and makes the
 worker return 2.
 A process abort cannot guarantee protocol cleanup.
@@ -88,8 +88,9 @@ The report gives two slots per thread. The [peer](../../tests/library/nested-str
 waits for one connection from every worker. It sends two bytes on the
 outer connection. Each worker reads the first byte, opens and closes
 two inner connections in sequence, then reads the remaining byte.
-The first inner callback returns 17. The peer checks the reply and
-end of stream on all three sockets.
+The outer callback returns Int. The two inner callbacks return
+`Reply.First` and `Reply.Second` through the same forwarding helper.
+The peer checks the reply and end of stream on all three sockets.
 
 The WebSocket client needs one slot. Its generated code has no depth
 counter. The WebSocket server reserves 32 incoming slots per worker

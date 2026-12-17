@@ -159,7 +159,7 @@ impl Aliases {
                             "expected a scalar, a scalar union or an error as the first field",
                         ));
                     };
-                    Field::Value(set)
+                    Field::Value(crate::recover::CompletedValue::Scalars(set))
                 }
                 _ => Field::Error(cause(&types[0])?),
             };

@@ -97,22 +97,7 @@ impl<'a> Builder<'a> {
         values: &[LocalId],
         caught: bool,
     ) -> Result<Provider> {
-        let (name, bound) = match &arg.kind {
-            Kind::Name(name) => (name, &[][..]),
-            Kind::Call(bind, args)
-                if bind == "bind"
-                    && args.len() >= 2
-                    && let Kind::Name(name) = &args[0].kind =>
-            {
-                (name, &args[1..])
-            }
-            _ => {
-                return Err(Error::new(
-                    arg.span.clone(),
-                    "expected a named callback or bind(function, parameter)",
-                ));
-            }
-        };
+        let (name, bound) = super::super::resolve::callback_input(arg)?;
         let expected = &self.defs.services[formal.service].operations[0];
         let caller_policy = |i: usize| scopes::file(self.ty(values[formal.file_inputs[i]]));
         let caller_brand =

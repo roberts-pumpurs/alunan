@@ -38,17 +38,21 @@ def unused_port():
         return sock.getsockname()[1]
 
 
-async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b"", executable=BIN / "client"):
+async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b"", executable=BIN / "client",
+                 fail_send=False, stdout=asyncio.subprocess.PIPE):
     address = f"{HOST}:{port}"
     args = [executable, address, "/echo", message]
     if binary:
         args.append("--binary")
-    proc = await asyncio.create_subprocess_exec(*args, env=dict(BASE, ALUNAN_CONNECT=address),
-                                                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+    env = dict(BASE, ALUNAN_CONNECT=address)
+    if fail_send:
+        env["FAIL_SEND"] = "1"
+    proc = await asyncio.create_subprocess_exec(*args, env=env,
+                                                stdin=asyncio.subprocess.PIPE, stdout=stdout,
                                                 stderr=asyncio.subprocess.PIPE)
     try:
         out, err = await asyncio.wait_for(proc.communicate(stdin), 6)
-        assert proc.returncode == status, (proc.returncode, out[:50], err)
+        assert proc.returncode == status, (proc.returncode, (out or b"")[:50], err)
         assert err == diagnostic, err
         return out
     finally:
@@ -101,10 +105,10 @@ async def independent_server(failing_close):
 
     async with await asyncio.start_server(wrong_accept, HOST, 0) as bad:
         assert await client(bad.sockets[0].getsockname()[1], "rejected", status=1,
-                            diagnostic=b"WebSocket exchange failed\n") == b""
+                            diagnostic=b"WebSocket upgrade failed\n") == b""
         if failing_close:
             assert await client(bad.sockets[0].getsockname()[1], "rejected", executable=failing_close, status=2,
-                                diagnostic=b"WebSocket exchange and TCP close failed\n") == b""
+                                diagnostic=b"WebSocket upgrade failed\nTCP close failed\n") == b""
     if failing_close:
         assert await client(unused_port(), "refused", executable=failing_close, status=2,
                             diagnostic=b"TCP connection setup and close failed\n") == b""
@@ -113,7 +117,7 @@ async def independent_server(failing_close):
                         diagnostic=b"TCP connection refused\n") == b""
 
 
-async def client_protocol_errors():
+async def client_protocol_errors(failing_close):
     async def masked(reader, opcode):
         head, size = await reader.readexactly(2)
         assert head == opcode and 128 <= size <= 253
@@ -122,15 +126,15 @@ async def client_protocol_errors():
         return bytes(b ^ key[i % 4] for i, b in enumerate(data))
 
     @asynccontextmanager
-    async def rejected_exchange(output):
+    async def rejected_exchange(diagnostic, output=b"", status=1, **options):
         accepted = asyncio.get_running_loop().create_future()
 
         def connected(reader, writer):
             accepted.set_result((reader, writer))
 
         async with asyncio.TaskGroup() as tasks, await asyncio.start_server(connected, HOST, 0) as bad:
-            response = tasks.create_task(client(bad.sockets[0].getsockname()[1], "test", status=1,
-                                                diagnostic=b"WebSocket exchange failed\n"))
+            response = tasks.create_task(client(bad.sockets[0].getsockname()[1], "test", status=status,
+                                                diagnostic=diagnostic, **options))
             reader, writer = await asyncio.wait_for(accepted, 2)
             try:
                 async with asyncio.timeout(3):
@@ -149,28 +153,56 @@ async def client_protocol_errors():
 
     for extra in [lambda accept: accept, lambda _: b"Sec-WebSocket-Protocol: chat\r\n",
                   lambda _: b"Sec-WebSocket-Extensions: permessage-deflate\r\n"]:
-        async with rejected_exchange(b"") as (reader, writer, accept):
+        async with rejected_exchange(b"WebSocket upgrade failed\n") as (reader, writer, accept):
             writer.write(extra(accept) + b"\r\n")
             await writer.drain()
             assert await reader.read() == b"", "client sent a frame after a rejected upgrade"
 
-    for invalid, expected, output in [
-        (frame(129, b"wrong mask"), 1002, b""),
-        (b"\x81\x01\xff", 1007, b""),
-        (b"\x88\x02\x03\xe8", 1000, b""),
-        (b"\x82\x7f" + struct.pack("!Q", 1 << 63), 1002, b""),
-        (b"\x82\x7f" + struct.pack("!Q", 1048577), 1009, b""),
-        # A reply starts the client's close handshake. An invalid reply
-        # to that close must fail without sending a second close.
-        (b"\x81\x01x\x88\x01x", 1000, b"x"),
+    protocol = b"Invalid WebSocket frame\n"
+    for invalid, expected, output, diagnostic in [
+        (frame(129, b"wrong mask"), 1002, b"", protocol),
+        (b"\x81\x01\xff", 1007, b"", b"Invalid UTF-8 in WebSocket frame\n"),
+        (b"\x88\x02\x03\xe8", 1000, b"", b"Peer closed before sending a reply\n"),
+        (b"\x82\x7f" + struct.pack("!Q", 1 << 63), 1002, b"", protocol),
+        (b"\x82\x7f" + struct.pack("!Q", 1048577), 1009, b"", b"WebSocket reply exceeds 1 MiB\n"),
+        # An invalid response to our close must fail without a second close.
+        (b"\x81\x01x\x88\x01x", 1000, b"x", protocol),
     ]:
-        async with rejected_exchange(output) as (reader, writer, _):
+        async with rejected_exchange(diagnostic, output) as (reader, writer, _):
             writer.write(b"\r\n")
             assert await masked(reader, 129) == b"test"
             writer.write(invalid)
             await writer.drain()
             assert await masked(reader, 136) == struct.pack("!H", expected)
             assert await reader.read() == b"", "client sent bytes after close"
+
+    for partial, diagnostic in [
+        (b"", b"Peer disconnected without a WebSocket close\n"),
+        (b"\x81\x02x", b"Could not read WebSocket frame\n"),
+    ]:
+        async with rejected_exchange(diagnostic) as (reader, writer, _):
+            writer.write(b"\r\n")
+            assert await masked(reader, 129) == b"test"
+            writer.write(partial)
+            writer.write_eof()
+            assert await reader.read() == b""
+
+    r, w = os.pipe()
+    os.close(r)
+    with os.fdopen(w, "wb", buffering=0) as broken:
+        async with rejected_exchange(b"Could not write reply to standard output\n",
+                                     output=None, stdout=broken) as (reader, writer, _):
+            writer.write(b"\r\n")
+            assert await masked(reader, 129) == b"test"
+            writer.write(b"\x81\x01x")
+            assert await reader.read() == b""
+
+    if failing_close:
+        async with rejected_exchange(b"Could not send WebSocket frame\nTCP close failed\n",
+                                     status=2, executable=failing_close, fail_send=True) as (reader, writer, _):
+            writer.write(b"\r\n")
+            assert await reader.read() == b""
+    print("typed client diagnostics distinguished protocol, read, delivery and cleanup failures", flush=True)
 
 
 async def blocked_diagnostic():
@@ -732,11 +764,13 @@ async def main():
             await asyncio.to_thread(build_test_binary, failing_close, "client", "client-close.c")
             await shutdown_faults(server)
             await independent_server(failing_close)
+            await client_protocol_errors(failing_close)
     else:
         if len(sys.argv) >= 3:
             await shutdown_faults(sys.argv[2])
-        await independent_server(sys.argv[3] if len(sys.argv) >= 4 else None)
-    await client_protocol_errors()
+        failing_close = sys.argv[3] if len(sys.argv) >= 4 else None
+        await independent_server(failing_close)
+        await client_protocol_errors(failing_close)
     await blocked_diagnostic()
     await client_shutdown()
     port = unused_port()

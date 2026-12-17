@@ -3,7 +3,7 @@ use std::net::{TcpStream, ConnectError};
 use std::net::{withConnection, NetConnect, NetReceive, NetSend, NetClose};
 use std::io::{Stdin, Stdout, Stderr, writeAll};
 use std::random::Entropy;
-use websocket::{Peer, Message, Role, Opcode, Outcome, requestUpgrade, receive, sendClient};
+use websocket::{Peer, Message, Role, Opcode, Outcome, SessionError, requestUpgrade, receive, sendClient};
 
 handler Client implements Peer {
     fn send(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs NetSend, Entropy, Stall, Suspend {
@@ -14,20 +14,51 @@ handler Client implements Peer {
     }
 }
 
-fn connected(host: Bytes, path: Bytes, message: Bytes, opcode: Opcode, stream: &TcpStream) -> Int
+enum Exchange {
+    Complete, UpgradeFailed, SendFailed, ReadFailed, OutputFailed,
+    EarlyClose, Disconnected, Protocol, InvalidText, TooLarge,
+}
+
+impl Exchange {
+    fn report(self) -> Int needs Stderr {
+        match self {
+            Exchange.Complete => 0,
+            Exchange.UpgradeFailed => fail(b"WebSocket upgrade failed", 1),
+            Exchange.SendFailed => fail(b"Could not send WebSocket frame", 1),
+            Exchange.ReadFailed => fail(b"Could not read WebSocket frame", 1),
+            Exchange.OutputFailed => fail(b"Could not write reply to standard output", 1),
+            Exchange.EarlyClose => fail(b"Peer closed before sending a reply", 1),
+            Exchange.Disconnected => fail(b"Peer disconnected without a WebSocket close", 1),
+            Exchange.Protocol => fail(b"Invalid WebSocket frame", 1),
+            Exchange.InvalidText => fail(b"Invalid UTF-8 in WebSocket frame", 1),
+            Exchange.TooLarge => fail(b"WebSocket reply exceeds 1 MiB", 1),
+        }
+    }
+}
+
+fn connected(host: Bytes, path: Bytes, message: Bytes, opcode: Opcode, stream: &TcpStream) -> Exchange
     needs Entropy, NetSend, NetReceive, Stdout, Stall, Suspend {
     match requestUpgrade(stream, host, path) {
         Ok(_) => {},
-        Err(_) => { return 1; },
+        Err(_) => { return Exchange.UpgradeFailed; },
     };
-    match sendClient(stream, opcode, message) { Ok(_) => {}, Err(_) => { return 1; }, };
+    match sendClient(stream, opcode, message) {
+        Ok(_) => {},
+        Err(_) => { return Exchange.SendFailed; },
+    };
     let result = handle receive(stream, Role.Client) with Client;
     match move result {
-        Ok(outcome) => {
-            if outcome == Outcome.CloseConfirmed { return 0; }
-            1
+        Ok(outcome) => match outcome {
+            Outcome.CloseConfirmed => Exchange.Complete,
+            Outcome.PeerClosed => Exchange.EarlyClose,
+            Outcome.Disconnected => Exchange.Disconnected,
         },
-        Err(_) => 1,
+        Err(SessionError.Protocol) => Exchange.Protocol,
+        Err(SessionError.InvalidText) => Exchange.InvalidText,
+        Err(SessionError.TooLarge) => Exchange.TooLarge,
+        Err(SessionError.Delivery) => Exchange.OutputFailed,
+        Err(SessionError.Send) => Exchange.SendFailed,
+        Err(_) => Exchange.ReadFailed,
     }
 }
 
@@ -41,18 +72,15 @@ fn exchange(host: Bytes, path: Bytes, message: Bytes, opcode: Opcode) -> Int
     // Release the socket before waiting for a diagnostic writer.
     let result = withConnection(bind(connected, host, path, message, opcode));
     match move result {
-        Ok(status) => {
-            if status == 0 { return 0; }
-            fail(b"WebSocket exchange failed", status)
-        },
+        Ok(outcome) => outcome.report(),
         Err(FinishError.Work(cause)) => match move cause {
             ConnectError.Refused => fail(b"TCP connection refused", 2),
             ConnectError.TimedOut => fail(b"TCP connection timed out", 2),
             ConnectError.Cancelled => fail(b"TCP connection cancelled", 2),
             _: ConnectError => fail(b"TCP connection setup failed", 2),
         },
-        Err(FinishError.Cleanup(status, _)) => {
-            if status != 0 { return fail(b"WebSocket exchange and TCP close failed", 2); }
+        Err(FinishError.Cleanup(outcome, _)) => {
+            discard outcome.report();
             fail(b"TCP close failed", 2)
         },
         Err(FinishError.Both(_, _)) => fail(b"TCP connection setup and close failed", 2),

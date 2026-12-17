@@ -205,7 +205,7 @@ static int connect_remote(int fd) {
 }
 
 static ResultPair with_connection(void *ctx,
-                                  intptr_t (*visit)(void *, const TcpStream *)) {
+                                  Result (*visit)(void *, const TcpStream *)) {
   ResultPair outcome = {0};
   int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
   if (fd < 0) {
@@ -228,7 +228,7 @@ static ResultPair with_connection(void *ctx,
 #if ALU_OUTBOUND_STREAMS > 1
   depth++;
 #endif
-  outcome.p0.value = (uint64_t)visit(ctx, &slot->token);
+  outcome.p0 = visit(ctx, &slot->token);
 #if ALU_OUTBOUND_STREAMS > 1
   depth--;
 #endif

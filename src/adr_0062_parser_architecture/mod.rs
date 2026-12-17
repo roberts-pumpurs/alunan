@@ -113,6 +113,7 @@ pub struct Function {
     pub body: Vec<Stmt>,
 }
 
+#[derive(Clone)]
 pub enum Parameter {
     Value {
         mutable: bool,
@@ -130,17 +131,20 @@ pub enum Parameter {
     },
 }
 
+#[derive(Clone)]
 pub struct Generic {
     pub arguments: Vec<String>,
     pub name: String,
     pub bound: Option<(String, Span)>,
 }
 
+#[derive(Clone)]
 pub struct Need {
     pub ty: TypeName,
     pub alias: Option<Span>,
 }
 
+#[derive(Clone)]
 pub struct Header {
     pub forbids: Vec<String>,
     pub generics: Vec<Generic>,
@@ -154,6 +158,7 @@ pub struct Header {
 
 pub type LimitClause = Vec<(LimitExpr, Binary, LimitExpr)>;
 
+#[derive(Clone)]
 pub enum Bound {
     Stored(Option<crate::ownership::Access>, Vec<(String, Span)>),
     ValueFields(Vec<(String, (String, Span))>),
@@ -176,6 +181,7 @@ pub enum Bound {
     Apply(Vec<LimitExpr>),
 }
 
+#[derive(Clone)]
 pub enum LimitExpr {
     Call(String, Vec<LimitExpr>),
     Literal(usize),
@@ -183,6 +189,7 @@ pub enum LimitExpr {
     Length(String, String),
 }
 
+#[derive(Clone)]
 pub struct TypeName {
     pub bound: Option<Bound>,
     pub name: String,

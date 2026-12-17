@@ -5,7 +5,7 @@ Status: Accepted for the prototype
 ## Question
 
 Did the WebSocket client fail to connect, or did it print the reply
-and then fail to close? What if the callback itself returns 2?
+and then fail to close? What if an Int callback itself returns 2?
 
 ```sh
 rg -n 'fn exchange|withConnection|FinishError' examples/websocket/src/bin/client.alu
@@ -24,15 +24,17 @@ to see which system call failed and when it consumed the descriptor.
 ## Decision
 
 Keep the [stream loan and grants](0083-scoped-streams.md). The callback
-returns an Int. The native scope returns two values, one for setup and
-the callback, the other for cleanup. The public `std::net::withConnection`
-returns `Result<Int, FinishError<Int, ConnectError, SocketCloseError>>`.
+originally returned an Int. [ADR 0145](0145-typed-tcp-results.md)
+generalizes that value to T. The native scope returns two values,
+one for setup and the callback, the other for cleanup.
+The public `std::net::withConnection`
+returns `Result<T, FinishError<T, ConnectError, SocketCloseError>>`.
 
 | Outcome | Meaning |
 | --- | --- |
-| Ok(status) | The callback returned this value and close succeeded. |
+| Ok(value) | The callback returned this value and close succeeded. |
 | Err(FinishError.Work(open)) | Setup failed. Either no socket existed or its release succeeded. |
-| Err(FinishError.Cleanup(status, close)) | The callback returned this value and close failed. |
+| Err(FinishError.Cleanup(value, close)) | The callback returned this value and close failed. |
 | Err(FinishError.Both(open, close)) | Setup failed and releasing the partially prepared socket also failed. |
 
 Only a completed setup can call the visitor. Keep every callback value,
@@ -59,8 +61,8 @@ Retrying the exchange could repeat an application operation.
 Run `cargo test --locked tcp_setup_and_close` and `sh tests/linux.sh`.
 The [fault provider](../../tests/library/connection-errors.c) keeps
 real descriptors and controls the system call results. The
-[caller](../../tests/library/connection-errors.alu) checks eight scopes.
-Exactly three enter the callback. One returns 2 with a successful close.
+[caller](../../tests/library/connection-errors.alu) checks twelve scopes.
+Seven enter a callback. Three return Int. One returns 2 with a successful close.
 Another returns -7 and a close error. A failed socket option and a failed
 close preserve two distinct native codes. A signal during a pending
 connection returns cancellation and releases the socket.

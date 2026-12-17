@@ -1,11 +1,35 @@
 use crate::{
-    data::{Errors, Span, Ty},
+    data::{Errors, ResultShape, Span, Ty},
     diagnostic::{Error, Result},
 };
 
+// Values carried by a pair of completed operations or by FinishError.Cleanup.
+// A fieldless enum retains its declaration identity even when it fits in a byte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CompletedValue {
+    Scalars(crate::unions::Scalars),
+    Enum(crate::aliases::EnumId),
+}
+
+impl CompletedValue {
+    pub fn from_shape(shape: ResultShape) -> Option<Self> {
+        match shape {
+            ResultShape::Enum(id) => Some(Self::Enum(id)),
+            _ => crate::unions::Scalars::from_shape(shape).map(Self::Scalars),
+        }
+    }
+
+    pub fn shape(self) -> ResultShape {
+        match self {
+            Self::Scalars(set) => set.shape(),
+            Self::Enum(id) => ResultShape::Enum(id),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ResultPair {
-    successes: [crate::unions::Scalars; 2],
+    successes: [CompletedValue; 2],
     errors: [crate::data::Errors; 2],
 }
 
@@ -15,11 +39,11 @@ impl ResultPair {
             let Ty::Result(shape, errors) = part else {
                 return None;
             };
-            Some((crate::unions::Scalars::from_shape(shape)?, errors))
+            Some((CompletedValue::from_shape(shape)?, errors))
         }) else {
             return Err(Error::new(
                 site.clone(),
-                "expected two Results with scalar or scalar union success values",
+                "expected two Results with scalar, scalar union or fieldless enum success values",
             ));
         };
         Ok(Self {
@@ -42,7 +66,7 @@ pub enum CleanupOwner {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
-    Value(crate::unions::Scalars),
+    Value(CompletedValue),
     Owner(CleanupOwner),
     Error(Errors),
 }
