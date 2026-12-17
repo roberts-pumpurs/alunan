@@ -69,3 +69,18 @@ Review the locked selection with `alunan explain --host --locked` in
 `examples/search-regex`. Check the local Cargo manifest and Rust library
 as well as the resolved features. The root grants native entropy to
 that graph. Foreign Rust retains process authority.
+
+## Checks
+
+Run the [offline checks](../../examples/search-regex/README.md#check-the-command-offline).
+The real provider must reject a missing entropy grant. Neither
+`compile` nor `find` qualifies for a `reviewed` import.
+
+The [test matcher](../../examples/search-regex/tests/matcher.rs)
+limits offsets to one byte to trigger overflow at byte 256.
+The [verifier](../../examples/search-regex/verify_cleanup.py) expects
+one compile and one release for a hit, a miss, a later open failure,
+stdin success, overflow, a failed read and a failed write. A malformed
+pattern produces one compile and zero releases. The counts check how
+the caller handles an owner. They cannot establish what the real regex
+library frees inside its destructor.

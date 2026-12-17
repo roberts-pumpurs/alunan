@@ -53,3 +53,28 @@ selection. Use `[0-9]` for ASCII digits.
 
 See [ADR 0361](../../docs/adr/0361-streaming-regex-search.md) for the
 Rust grant, line storage and cleanup rules.
+
+## Check the command offline
+
+Run these checks here after the build. They need Python 3, ripgrep,
+Git, tar and the [snapshot](../search/README.md#compare-with-ripgrep)
+in local Git history.
+
+```sh
+alunan check --locked
+alunan fmt --check
+python3 -B verify_rg.py target/search-regex
+python3 -B verify_cleanup.py "$(command -v alunan)"
+```
+
+The [comparison](verify_rg.py) runs the locked command and ripgrep on
+the same inputs. It compares stdout and exit codes for generated cases
+and 1,652 files in `2969554b928b2f01bb2112f06f0926d08a897505`.
+`openC[he]+cked` selects 41 lines. `absent-pattern-296955[4]-zz`
+selects none. For each directory, the verifier grants that directory
+and passes the same ordered basenames to both programs.
+
+The [cleanup check](verify_cleanup.py) builds temporary copies. It
+checks the real Rust import restrictions, then substitutes a
+[single-byte matcher](tests/matcher.rs) to count calls to `compile`
+and `Drop`. The command source stays the same.
