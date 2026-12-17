@@ -270,6 +270,12 @@ driver and interrupt APIs to the rules they depend on.
 | [0221. Read a fixed-size reply from one WASI TCP peer](adr/0221-wasi-loopback.md) | Accepted for the prototype | Require an exact loopback grant before opening a WASI 0.2.12 TCP connection. |
 | [0222. Check which dispatcher branches return a reservation](adr/0222-admission-returns.md) | Accepted for the prototype | Check the paths that return a reservation after setup failure or retirement in optimized code. |
 | [0223. Keep the event byte borrowed through DMA cancellation](adr/0223-scoped-event-dma.md) | Accepted for the prototype | Keep the destination byte on loan until virtual Chip A acknowledges DMA completion or cancellation. |
+| [0224. Iterate by calling a named cursor's next method](adr/0224-iterators.md) | Proposed | Keep the cursor and the call that advances it visible. Prove progress and preserve the cursor on early exit. |
+| [0225. Match integers by value and range](adr/0225-numeric-match.md) | Proposed | Match integer literals and bounded ranges. Reject overlap and report uncovered values for the target width. |
+| [0226. Allow `else if` and inspect a borrowed result with `if let`](adr/0226-conditionals.md) | Proposed | Add direct `else if`, then one borrowed `Result` pattern followed by optional Boolean guards. |
+| [0227. Bind a payload with let-else when failure leaves the block](adr/0227-let-else.md) | Proposed | Bind a successful payload after a failure path that cannot fall through. Account for every owner. |
+| [0228. Shorten same-name fields and allow trailing commas in signatures and calls](adr/0228-syntax-conveniences.md) | Proposed | Shorten same-name initializers while preserving explicit moves. Allow trailing commas in parameters and calls. |
+| [0229. Run built-in and project lints on checked Alunan source](adr/0229-extensible-lints.md) | Proposed | Run advisory built-ins and pinned project rules separately from required checks. Give extensions only versioned facts. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

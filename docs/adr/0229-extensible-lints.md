@@ -2,6 +2,8 @@
 
 Status: Proposed
 
+Primary scope: [Compiler and tooling](README.md#compiler-and-tooling).
+
 ## Question
 
 Why can the WebSocket client ignore a failed write to standard error?

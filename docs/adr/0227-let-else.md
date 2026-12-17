@@ -2,6 +2,8 @@
 
 Status: Proposed
 
+Primary scope: [Language guarantees](README.md#language-guarantees).
+
 ## Question
 
 Can a bad text fragment advance `self.validated`? What happens if the
@@ -30,6 +32,10 @@ that suffix. The caller needs the [bound on the count](0161-utf8-prefix.md)
 to prove that the addition fits.
 
 ## Decision
+
+Use [`if let`](0226-conditionals.md) to inspect a borrowed result
+inside a branch. Use this declaration when the successful binding
+must stay in scope after the failure block.
 
 Allow a local declaration to bind one payload when the other case
 cannot reach the next statement. In the frame reader, bind `count`

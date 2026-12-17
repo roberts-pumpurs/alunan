@@ -47,6 +47,8 @@ a hardware-independent example before adopting it as a general rule.
 * [0129. Enum methods](0129-enum-methods.md)
 * [0163. Return structs and fieldless enums from trait methods](0163-trait-values.md)
 * [0164. Borrow a slice of Copy structs](0164-record-slices.md)
+* [0225. Match integers by value and range](0225-numeric-match.md)
+* [0228. Shorten same-name fields and allow trailing commas in signatures and calls](0228-syntax-conveniences.md)
 
 ### Ownership and cleanup
 
@@ -126,6 +128,9 @@ a hardware-independent example before adopting it as a general rule.
 * [0050. Explicit propagation](0050-explicit-propagation.md)
 * [0095. Foreign failure and cleanup](0090_rust_support/0095-failure-and-cleanup.md)
 * [0128. Rust error codes](0128-rust-error-codes.md)
+* [0224. Iterate by calling a named cursor's next method](0224-iterators.md)
+* [0226. Allow `else if` and inspect a borrowed result with `if let`](0226-conditionals.md)
+* [0227. Bind a payload with let-else when failure leaves the block](0227-let-else.md)
 
 ## Library contracts
 
@@ -280,6 +285,7 @@ a hardware-independent example before adopting it as a general rule.
 
 * [0057. Contract diagnostics](0057-contract-diagnostics.md)
 * [0065. Contract narrowing](0065-contract-narrowing.md)
+* [0229. Run built-in and project lints on checked Alunan source](0229-extensible-lints.md)
 
 ### [Formal verification](0100_formal_verification/README.md)
 

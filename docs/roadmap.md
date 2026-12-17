@@ -7,7 +7,8 @@ for each decision and the [compiler checklist](implementation.md) for
 individual language rules. A verified row below covers only its named
 test. Partial means a smaller contract works. Missing means the next
 test needs implementation. Deferred identifies a prerequisite or a
-separate design decision.
+separate design decision. See [language and tooling proposals](#language-and-tooling-proposals)
+for syntax and lint designs that await review.
 
 ## Implementation order
 
@@ -134,3 +135,19 @@ the remaining P2 extensions.
 | Deferred | Registry resolution and remote downloads need a source policy. | Select two versions from an index. Require the lock to reproduce both from the cache offline and reject changed downloads. |
 | Deferred | TLS, negotiated extensions and subprotocols require decisions beyond the [plain WebSocket pair](../examples/websocket/README.md). | Before enabling TLS, require explicit trust inputs and reject a wrong peer name before sending an upgrade. Keep rejecting unsolicited extensions and protocols. |
 | Deferred | General closures, independent file grants in one record and public foreign layouts need contracts beyond the [existing examples](../IDEAS.md). | Start with two separately granted fields. Reject swapping their grants through a helper. For a foreign owner specify who releases it on each exit before adding a new layout. |
+
+## Language and tooling proposals
+
+These six proposals await design review. The examples describe future
+syntax and commands. The order below lets each change use checks that
+already exist or that an earlier step introduces. The lint work can run
+independently. Keep mandatory checks in `check`, `build` and `run`.
+
+| Proposed change | First acceptance test | Next boundary |
+| --- | --- | --- |
+| [Conditionals](adr/0226-conditionals.md) | Compare a direct `else if` with its nested equivalent in a statement, initializer and function tail. Require each reached test to run once. | Add a borrowed `if let` with one pattern. A failed guard must leave no loan in the next branch. |
+| [Field shorthand and trailing commas](adr/0228-syntax-conveniences.md) | Compare `data` with `data: data` in a constructor. Reject a bare field that would move an owner. | Accept trailing commas in signatures and calls. Keep a single-field constructor distinct from a function body. |
+| [Integer matches](adr/0225-numeric-match.md) | Compare the close-code intervals with [validClose](../examples/websocket/src/frames.alu) for all 65,536 values. Report both spans for an overlap. | Check missing cases at 32 and 64 bits. Use the selected arm's bounds to prove a shift safe. |
+| [Let-else](adr/0227-let-else.md) | Bind `Ok(name)` or `Some(name)` once. Reject failure paths that reach the next statement or abandon a resource. | Compare cleanup order with the equivalent consuming match, including an early return and loop exit. |
+| [Iterators](adr/0224-iterators.md) | Stop a byte cursor at zero, then resume at the next byte. Reject a cursor that returns an item forever without progress. | Test bounded adapters, then fallible reads. Lending a view must prevent a new step until the last use. |
+| [Extensible lints](adr/0229-extensible-lints.md) | Run advisory built-ins only on checked code. An exception must identify one finding and give a reason. | Execute the pinned WebAssembly example over compiler facts. Reject a stale pin, forbidden import or exhausted budget without reporting a clean run. |

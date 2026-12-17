@@ -2,6 +2,8 @@
 
 Status: Proposed
 
+Primary scope: [Language guarantees](README.md#language-guarantees).
+
 ## Question
 
 Who owns the two buffers after `withBorrow` calls `work`? Which field can

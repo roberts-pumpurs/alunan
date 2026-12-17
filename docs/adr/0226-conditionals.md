@@ -2,6 +2,8 @@
 
 Status: Proposed
 
+Primary scope: [Language guarantees](README.md#language-guarantees).
+
 ## Question
 
 Does the I²C controller send a stop after it loses arbitration? Who owns
@@ -131,7 +133,7 @@ top-level `||`. Write `&& (a || b)` for a Boolean alternative after
 a successful match. Reject a second `let` and a pattern test under `!`.
 A `let` clause cannot stand alone as a Boolean expression.
 Plain Boolean conditions keep their
-current precedence. Add no `while let` or match guards. ADR 0227 covers
+current precedence. Add no `while let` or match guards. [ADR 0227](0227-let-else.md) covers
 the separate `let ... else` declaration.
 
 ### Check each path

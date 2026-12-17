@@ -2,6 +2,8 @@
 
 Status: Proposed
 
+Primary scope: [Language guarantees](README.md#language-guarantees).
+
 ## Question
 
 Can a search stop at the first zero byte and leave the next byte for
@@ -23,7 +25,8 @@ read can overwrite `chunk`.
 
 An iterator is an ordinary value that stores a position. Call this
 value a cursor. The loop needs one method, `next(&mut self) -> Option<T>`.
-Here `T` stands for the concrete item type. The examples use proposed
+Here `T` stands for the concrete item type. Adding `Option<u8>`
+to the supported options is part of this proposal. The examples use proposed
 Alunan syntax.
 
 ```alunan

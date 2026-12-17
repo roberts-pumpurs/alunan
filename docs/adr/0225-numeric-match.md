@@ -2,6 +2,8 @@
 
 Status: Proposed
 
+Primary scope: [Language guarantees](README.md#language-guarantees).
+
 ## Which WebSocket close codes pass?
 
 Does the server accept 1005? What about 5000?
@@ -75,8 +77,8 @@ arithmetic or `comptime` expressions as endpoints.
 
 Keep `Ok(n)` as a binding. To inspect its value, write another match
 in that arm. Reject `Ok(0)`, numeric pair patterns and `match &n` on an
-integer. Leave `let` unchanged. The separate `if let` and `let else`
-proposals decide which patterns they accept. This decision adds no
+integer. Leave `let` unchanged. The separate [`if let`](0226-conditionals.md) and
+[`let else`](0227-let-else.md) proposals decide which patterns they accept. This decision adds no
 guards, alternatives with `|` or binding syntax.
 
 ### The input determines the width
