@@ -1652,23 +1652,29 @@ fn rust_visitor_keeps_a_separate_handler_on_each_alunan_worker() {
     assert!(status.success());
 }
 
-#[test]
-fn rust_std_needs_the_target_runtime_and_root_authority_even_under_lock() {
+fn rust_std_command(example: &str, library: &str) -> tempfile::TempDir {
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let root = Path::new("examples").join(example);
     for file in [
         "alunan.toml",
         "alunan.lock",
         "src/main.alu",
-        "words/Cargo.toml",
-        "words/src/lib.rs",
+        &format!("{library}/Cargo.toml"),
+        &format!("{library}/src/lib.rs"),
     ] {
         write(
-            dir,
+            tmp.path(),
             file,
-            &fs::read_to_string(Path::new("examples/rust-std").join(file)).unwrap(),
+            &fs::read_to_string(root.join(file)).unwrap(),
         );
     }
+    tmp
+}
+
+#[test]
+fn rust_std_needs_the_target_runtime_and_root_authority_even_under_lock() {
+    let tmp = rust_std_command("rust-std", "words");
+    let dir = tmp.path();
     let manifest = fs::read_to_string(dir.join("alunan.toml")).unwrap();
     let host = report(dir, &["--locked"]);
     assert!(
@@ -1714,6 +1720,88 @@ fn rust_std_needs_the_target_runtime_and_root_authority_even_under_lock() {
         &source.replace("Foreign<rust::words>, ", ""),
     );
     err(dir, &["check"], "requires Foreign<rust::words>");
+}
+
+#[test]
+fn rust_std_registry_lock_rejects_a_changed_checksum_or_runtime_request() {
+    let tmp = rust_std_command("rust-json", "logs");
+    let dir = tmp.path();
+    let host = report(dir, &["--locked"]);
+    let (_, runtime) = host.split_once("Rust std runtime").unwrap();
+    let (std, _) = runtime.split_once("Rust alloc runtime").unwrap();
+    assert!(
+        std.contains(
+            "rust.dependencies.logs -> logs 0.1.0 [] -> hifijson 0.5.1 [alloc,std] ceiling std"
+        ),
+        "{host}"
+    );
+
+    let lock = fs::read_to_string(dir.join("alunan.lock")).unwrap();
+    let stale = lock.replace("checksum = \"5", "checksum = \"0");
+    write(dir, "alunan.lock", &stale);
+    err(dir, &["build", "--locked"], "checksum for `hifijson");
+    assert_eq!(fs::read_to_string(dir.join("alunan.lock")).unwrap(), stale);
+    write(dir, "alunan.lock", &lock);
+
+    let manifest = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    write(
+        dir,
+        "alunan.toml",
+        &manifest.replace(", runtime = \"std\"", ""),
+    );
+    err(
+        dir,
+        &["check", "--locked"],
+        "missing or stale under --locked",
+    );
+    assert_eq!(fs::read_to_string(dir.join("alunan.lock")).unwrap(), lock);
+    err(dir, &["check"], "hifijson 0.5.1 [alloc,std] ceiling core");
+}
+
+#[test]
+fn rust_std_registry_feature_change_rechecks_authority_with_the_same_lock() {
+    let tmp = rust_std_command("rust-json", "logs");
+    let dir = tmp.path();
+    let lock = fs::read(dir.join("alunan.lock")).unwrap();
+    let source = fs::read_to_string(dir.join("src/main.alu")).unwrap();
+    for (change, reason) in [
+        (
+            source.replace("Foreign<rust::logs>, ", ""),
+            "requires Foreign<rust::logs>",
+        ),
+        (
+            source.replace("use foreign", "use reviewed"),
+            "no matching admission",
+        ),
+    ] {
+        write(dir, "src/main.alu", &change);
+        err(dir, &["check", "--locked"], reason);
+    }
+    write(dir, "src/main.alu", &source);
+
+    let manifest = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let alloc_only = manifest.replace("native-std = true", "");
+    write(dir, "alunan.toml", &alloc_only);
+    err(
+        dir,
+        &["run", "--locked"],
+        "rust.native-std = true in the root package",
+    );
+
+    let cargo = fs::read_to_string(dir.join("logs/Cargo.toml")).unwrap();
+    write(dir, "logs/Cargo.toml", &cargo.replace(", \"std\"", ""));
+    ok(dir, &["run", "--locked"]);
+    write(
+        dir,
+        "alunan.toml",
+        &alloc_only.replace("allocator = \"system\"", ""),
+    );
+    err(
+        dir,
+        &["check", "--locked"],
+        "Rust alloc requires rust.allocator",
+    );
+    assert_eq!(fs::read(dir.join("alunan.lock")).unwrap(), lock);
 }
 
 #[test]
