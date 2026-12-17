@@ -125,7 +125,13 @@ def verify(work):
     run(commit, both, 2, first)
     run(replay, read, 2)
     assert not log.exists()
-    log.touch()
+    with log.open("xb") as file:
+        os.fsync(file.fileno())
+    directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
     reopen(0)
     for count, transaction in enumerate(frames, 1):
         run(commit, both, 0, transaction)
@@ -167,7 +173,7 @@ def verify(work):
     log.write_bytes(first)
     run(replay, read, 2, fault="read", events=b"R")
     run(replay, read, 2, fault="output", events=b"O")
-    for fault, events in [("read", b"R"), ("eof", b"E")]:
+    for fault, events in [("read", b"R"), ("read-close", b"R"), ("eof", b"E")]:
         run(commit, both, 2, second, fault=fault, events=events)
         assert log.read_bytes() == first
 
@@ -179,6 +185,7 @@ def verify(work):
         ("partial", 5, b"W+FC", second[:14]),
         ("sync", 5, b"W+SC", second),
         ("close", 5, b"W+SC", second),
+        ("dir-close", 2, b"W+SCD+", second),
         ("kill-partial", killed, b"W+", second[:14]),
         ("kill-before-sync", killed, b"W+", second),
         ("kill-whole", killed, b"W+SC", second),

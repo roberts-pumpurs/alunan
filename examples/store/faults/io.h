@@ -3,6 +3,7 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int fault(const char *name) {
@@ -81,8 +82,20 @@ static int store_sync(int fd) {
 }
 
 static int store_close(int fd) {
-    if (fd != append_fd)
+    if (fd != append_fd) {
+        struct stat info;
+        if (fstat(fd, &info))
+            _exit(97);
+        if ((S_ISREG(info.st_mode) && fault("read-close")) ||
+            (S_ISDIR(info.st_mode) && fault("dir-close"))) {
+            if (close(fd))
+                _exit(96);
+            event(S_ISDIR(info.st_mode) ? 'D' : 'R');
+            errno = EIO;
+            return -1;
+        }
         return close(fd);
+    }
     event('C');
     int result = close(fd);
     if (!result && fault("kill-whole"))
