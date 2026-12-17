@@ -6,9 +6,20 @@ version = "0.1.0"
 source = "."
 
 [package.dependencies]
+task_cache = "../task-cache"
 task_command = "../task-command"
 task_config = "../task-config"
 task_graph = "../task-graph"
+task_inputs = "../task-inputs"
+task_key = "../task-key"
+
+[[package]]
+name = "task_cache"
+version = "0.1.0"
+source = "../task-cache"
+
+[package.dependencies]
+task_key = "../task-key"
 
 [[package]]
 name = "task_command"
@@ -29,5 +40,21 @@ source = "../task-config"
 name = "task_graph"
 version = "0.1.0"
 source = "../task-graph"
+
+[package.dependencies]
+
+[[package]]
+name = "task_inputs"
+version = "0.1.0"
+source = "../task-inputs"
+
+[package.dependencies]
+task_config = "../task-config"
+task_key = "../task-key"
+
+[[package]]
+name = "task_key"
+version = "0.1.0"
+source = "../task-key"
 
 [package.dependencies]
