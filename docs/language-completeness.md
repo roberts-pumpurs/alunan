@@ -228,6 +228,7 @@ subset leaves the rest of a proposal open.
 | 0630 | [Ordered lookup](adr/0630-store-index.md) finds the latest live value in a complete transaction and returns its byte offsets. | Keep the input, index and returned sequence together. Use the queries to exclude retired slots. |
 | 0640 | [Recovery traces](adr/0640-store-recovery.md) preserve every acknowledged transaction and stop at the first incomplete or damaged frame. | Lean proves the property of accepted traces. Both engines exercise 82 concrete logs. Storage must preserve the acknowledged prefix. |
 | 0650 | [Store publication](adr/0650-store-publication.md) replaces one complete log while open readers keep the old file. | The exclusive writer must establish equivalent live contents. File and directory sync depend on filesystem guarantees. |
+| 0700 | [JSON diagnostics](adr/0700-check-diagnostics.md) report primary and related source ranges in saved UTF-8 bytes. | First failing root and stage. Read the exit status and stderr for proof or operational failures. |
 
 ### What changed after writing the WebSocket pair
 

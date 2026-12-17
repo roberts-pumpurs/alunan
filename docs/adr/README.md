@@ -313,6 +313,7 @@ a hardware-independent example before adopting it as a general rule.
 ### Feedback for authors
 
 * [0057. Contract diagnostics](0057-contract-diagnostics.md)
+* [0700. Report compiler errors at original source ranges](0700-check-diagnostics.md)
 * [0065. Contract narrowing](0065-contract-narrowing.md)
 * [0229. Run built-in and project lints on checked Alunan source](0229-extensible-lints.md)
 * [0231. Warn when a copied operand hides a mistake](0231-default-lints.md)

@@ -1,9 +1,69 @@
-use crate::data::Span;
+use crate::{adr_0067_modules::readable, data::Span, explicit::sources::Sources};
 use codespan_reporting::{
     diagnostic::{Diagnostic, Label},
     files::SimpleFiles,
     term,
 };
+use serde::Serialize;
+
+#[derive(Debug)]
+pub enum Failure {
+    Source {
+        text: String,
+        diagnostics: Vec<SourceDiagnostic>,
+    },
+    Other(String),
+}
+
+impl Failure {
+    pub fn at(path: &std::path::Path, span: Span, message: String, line: Option<usize>) -> Self {
+        let path = path.display().to_string();
+        let text = match line {
+            Some(line) => format!("{path}:{line}: {message}"),
+            None => format!("{path}: {message}"),
+        };
+        Self::Source {
+            text,
+            diagnostics: vec![SourceDiagnostic {
+                primary: SourceLabel {
+                    path,
+                    span,
+                    message: readable(&message),
+                },
+                related: vec![],
+            }],
+        }
+    }
+}
+
+impl From<String> for Failure {
+    fn from(text: String) -> Self {
+        Self::Other(text)
+    }
+}
+
+impl From<Failure> for String {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Source { text, .. } | Failure::Other(text) => text,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct SourceDiagnostic {
+    #[serde(flatten)]
+    pub primary: SourceLabel,
+    pub related: Vec<SourceLabel>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SourceLabel {
+    pub path: String,
+    #[serde(flatten)]
+    pub span: Span,
+    pub message: String,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Error {
@@ -66,10 +126,18 @@ impl Error {
     }
 
     pub fn render(self, path: &str, source: &str) -> String {
+        self.for_source(path, source).into()
+    }
+
+    pub fn for_source(self, path: &str, source: &str) -> Failure {
         self.render_sources([(path.into(), source, 0)], |_, span| span)
     }
 
-    pub fn render_files(self, files: &crate::explicit::sources::Sources) -> String {
+    pub fn render_files(self, files: &Sources) -> String {
+        self.for_files(files).into()
+    }
+
+    pub fn for_files(self, files: &Sources) -> Failure {
         self.render_sources(
             files
                 .diagnostic_sources()
@@ -82,34 +150,40 @@ impl Error {
         self,
         sources: impl IntoIterator<Item = (std::borrow::Cow<'a, str>, &'a str, usize)>,
         original: impl Fn(usize, Span) -> Span,
-    ) -> String {
+    ) -> Failure {
         let mut files = SimpleFiles::new();
         let mut offsets = Vec::new();
         for (path, text, base) in sources {
             files.add(path, text);
             offsets.push(base);
         }
-        let location = |span: &Span| {
+        let location = |span: &Span, message: &str| {
             let id = offsets.partition_point(|&offset| offset <= span.start) - 1;
-            (
-                id,
-                original(id, span.start - offsets[id]..span.end - offsets[id]),
-            )
+            let span = original(id, span.start - offsets[id]..span.end - offsets[id]);
+            let label = SourceLabel {
+                path: files.get(id).unwrap().name().to_string(),
+                span,
+                message: readable(message),
+            };
+            (id, label)
         };
         let mut text = String::new();
+        let mut diagnostics = Vec::new();
         let config = term::Config::default();
         for error in std::iter::once(&self).chain(&self.additional) {
-            let (id, primary) = location(&error.span);
+            let (id, primary) = location(&error.span, &error.message);
             let mut diag = Diagnostic::error()
-                .with_message(crate::adr_0067_modules::readable(&error.message))
-                .with_label(Label::primary(id, primary));
+                .with_message(primary.message.clone())
+                .with_label(Label::primary(id, primary.span.clone()));
+            let mut related = Vec::new();
             for (span, note) in &error.related {
-                let (id, site) = location(span);
+                let (id, site) = location(span, note);
                 diag = diag.with_label(
-                    Label::secondary(id, site)
-                        .with_message(crate::adr_0067_modules::readable(note)),
+                    Label::secondary(id, site.span.clone()).with_message(site.message.clone()),
                 );
+                related.push(site);
             }
+            diagnostics.push(SourceDiagnostic { primary, related });
             match term::emit_into_string(&config, &files, &diag) {
                 Ok(rendered) => text.push_str(&rendered),
                 Err(_) => {
@@ -118,7 +192,7 @@ impl Error {
                 }
             }
         }
-        text
+        Failure::Source { text, diagnostics }
     }
 }
 

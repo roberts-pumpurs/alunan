@@ -1,6 +1,7 @@
 use super::{Binding, Import, Item, Map, Module, Result, Set, Space, Tree, prelude};
 use crate::syntax;
 
+type Lookup = std::result::Result<Option<Binding>, String>;
 type Active = Set<(usize, Option<usize>, Space, String)>;
 
 impl Module {
@@ -31,11 +32,11 @@ impl Module {
             return Ok(Default::default());
         }
         syntax::name_positions(&source)
-            .map_err(|e| e.render(&self.path.to_string_lossy(), &self.text))
+            .map_err(|e| e.for_source(&self.path.to_string_lossy(), &self.text))
     }
 }
 
-fn toolchain(path: String, space: Space) -> Result<Option<Binding>> {
+fn toolchain(path: String, space: Space) -> Lookup {
     let item = if prelude::module(&path) {
         if space != Space::Type {
             return Ok(None);
@@ -59,7 +60,7 @@ impl Tree {
         path: &[String],
         space: Space,
         active: &mut Active,
-    ) -> Result<Option<Binding>> {
+    ) -> Lookup {
         let mut b = Binding {
             item: Item::Module(origin),
             scope: None,
@@ -118,7 +119,7 @@ impl Tree {
         u: &Import,
         space: Space,
         active: &mut Active,
-    ) -> Result<Option<Binding>> {
+    ) -> Lookup {
         let Some(mut b) = self.path(id, block, &u.path, space, active)? else {
             return Ok(None);
         };
@@ -137,7 +138,7 @@ impl Tree {
         space: Space,
         active: &mut Active,
         first: bool,
-    ) -> Result<Option<Binding>> {
+    ) -> Lookup {
         let m = &self.modules[id];
         if block.is_none()
             && let Some(b) = m.names.get(name).and_then(|b| b[space as usize].as_ref())
@@ -210,8 +211,8 @@ impl Tree {
     pub(super) fn validate_imports(&self, id: usize, block: Option<usize>) -> Result<()> {
         let m = &self.modules[id];
         let mut aliases = Set::new();
-        let fail = |msg| m.fail(block.unwrap_or(0), msg);
         for u in self.imports(id, block) {
+            let fail = |msg| m.fail_at(block.unwrap_or(0), u.site, msg);
             if u.alias == "*" {
                 let base = &u.path[..u.path.len() - 1];
                 if base.is_empty()

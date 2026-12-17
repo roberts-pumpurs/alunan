@@ -7,6 +7,7 @@ pub use contracts::check_exports;
 use crate::{
     adr_0068_packages::{Graph, Root, Source},
     adr_0070_core_by_default as prelude, adr_0092_binding_generation as rust,
+    diagnostic::Failure,
     syntax::{lexer, names::Space},
 };
 use std::{
@@ -15,7 +16,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-type Result<T> = std::result::Result<T, String>;
+type Result<T> = std::result::Result<T, Failure>;
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 enum Item {
     Toolchain(String),
@@ -33,6 +34,7 @@ struct Block {
     imports: Vec<Import>,
 }
 struct Import {
+    site: usize,
     rust_argument: Option<rust::Specialization>,
     path: Vec<String>,
     alias: String,
@@ -61,13 +63,20 @@ impl Module {
     fn at(&self, i: usize) -> &str {
         self.tokens.get(i).map_or("", |&(a, b)| &self.text[a..b])
     }
-    fn fail(&self, i: usize, msg: impl std::fmt::Display) -> String {
+    fn line(&self, i: usize) -> usize {
         let pos = self.tokens.get(i).map_or(self.text.len(), |t| t.0);
-        format!(
-            "{}:{}: {msg}",
-            self.path.display(),
-            self.text[..pos].matches('\n').count() + 1
-        )
+        self.text[..pos].matches('\n').count() + 1
+    }
+    fn fail(&self, i: usize, msg: impl Into<String>) -> Failure {
+        self.fail_at(i, i, msg.into())
+    }
+    fn fail_at(&self, line_site: usize, token: usize, message: String) -> Failure {
+        let (start, end) = self
+            .tokens
+            .get(token)
+            .copied()
+            .unwrap_or((self.text.len(), self.text.len()));
+        Failure::at(&self.path, start..end, message, Some(self.line(line_site)))
     }
     fn close(&self, i: usize, left: &str, right: &str) -> Result<usize> {
         let mut depth = 0;
@@ -84,12 +93,12 @@ impl Module {
         }
         Err(self.fail(i, format!("unclosed {left}")))
     }
-    fn declare(&mut self, name: String, space: Space, b: Binding) -> Result<()> {
+    fn declare(&mut self, site: usize, name: String, space: Space, b: Binding) -> Result<()> {
         if self.names.entry(name.clone()).or_default()[space as usize]
             .replace(b)
             .is_some()
         {
-            return Err(self.fail(0, format!("duplicate declaration {name}")));
+            return Err(self.fail_at(0, site, format!("duplicate declaration {name}")));
         }
         Ok(())
     }
@@ -138,6 +147,7 @@ impl Module {
                 *i += 1;
                 return Ok(());
             }
+            let site = *i;
             let word = self.at(*i);
             if word.is_empty() || word == ";" {
                 return Err(self.fail(*i, "expected import path"));
@@ -162,6 +172,7 @@ impl Module {
                 path.last().unwrap().clone()
             };
             out.push(Import {
+                site,
                 path,
                 alias,
                 scope,
@@ -231,6 +242,10 @@ impl Original {
     }
 }
 
+fn padding(source: &str) -> impl Iterator<Item = char> {
+    source.bytes().map(|b| if b == b'\n' { '\n' } else { ' ' })
+}
+
 impl Tree {
     fn rust_dependency(&self, m: &Module, position: usize) -> Result<usize> {
         let Some(aliases) = self.rust_aliases.get(&m.root) else {
@@ -290,7 +305,7 @@ impl Tree {
             Source::Vendored { .. } => path.to_owned(),
         };
         if !self.stack.insert(real.clone()) {
-            return Err(format!("recursive inclusion of {}", path.display()));
+            return Err(format!("recursive inclusion of {}", path.display()).into());
         }
         let text = source.read(path)?;
         let dir = parent.map_or_else(|| path.parent().unwrap(), |(_, dir)| dir);
@@ -358,7 +373,7 @@ impl Tree {
             .map(|(a, _, b)| (a, b))
             .collect();
         if let Some(e) = errors.into_iter().next() {
-            return Err(e.render(&path.to_string_lossy(), &text));
+            return Err(e.for_source(&path.to_string_lossy(), &text));
         }
         let mut m = Module {
             path: path.into(),
@@ -446,6 +461,7 @@ impl Tree {
                     let child_dir = dir.join(&name);
                     let child = self.modules.len();
                     m.declare(
+                        i + 1,
                         name.clone(),
                         Space::Type,
                         Binding {
@@ -475,9 +491,7 @@ impl Tree {
                         "{" => {
                             let end = m.close(i + 2, "{", "}")?;
                             let offset = m.tokens[i + 2].1;
-                            let prefix = &m.text[..offset];
-                            let mut body = "\n".repeat(prefix.matches('\n').count());
-                            body.push_str(&" ".repeat(prefix.rsplit('\n').next().unwrap().len()));
+                            let mut body: String = padding(&m.text[..offset]).collect();
                             body.push_str(&m.text[offset..m.tokens[end].0]);
                             self.collect(path, body, Some(id), &child_dir, source)?;
                             i = end + 1;
@@ -522,9 +536,10 @@ impl Tree {
                             dependency,
                             native: None,
                             path: import.path,
-                            site: m.fail(site, "Rust import"),
+                            site: format!("{}:{}: Rust import", m.path.display(), m.line(site)),
                         });
                         m.declare(
+                            import.site,
                             import.alias,
                             Space::Value,
                             Binding {
@@ -573,6 +588,7 @@ impl Tree {
                     }
                     m.declarations.insert(i + 1, space);
                     m.declare(
+                        i + 1,
                         name,
                         space,
                         Binding {
@@ -748,11 +764,7 @@ impl Tree {
             if let Some(&next) = m.skip.get(&i) {
                 text.push_str(&m.text[start..a]);
                 start = m.tokens[next - 1].1;
-                text.extend(
-                    m.text[a..start]
-                        .bytes()
-                        .map(|b| if b == b'\n' { '\n' } else { ' ' }),
-                );
+                text.extend(padding(&m.text[a..start]));
                 i = next;
                 continue;
             }
@@ -820,7 +832,11 @@ impl Tree {
                     continue;
                 }
                 Ok(None) => {
-                    return Err(m.fail(i, format!("unresolved name {}", path.last().unwrap())));
+                    return Err(m.fail_at(
+                        i,
+                        last,
+                        format!("unresolved name {}", path.last().unwrap()),
+                    ));
                 }
                 Err(e) => return Err(m.fail(i, e)),
             };
@@ -918,9 +934,9 @@ pub fn load(
         None
     } else {
         let bridge = crate::adr_0091_cargo_integration::Bridge::check(
-            graph.ok_or("Rust imports need a package")?,
+            graph.ok_or_else(|| "Rust imports need a package".to_owned())?,
             root,
-            selection.ok_or("Rust imports need a resolved package")?,
+            selection.ok_or_else(|| "Rust imports need a resolved package".to_owned())?,
             &mut tree.rust,
         )?;
         // Err(_) still needs the return type even if the caller never names it.
@@ -942,8 +958,9 @@ pub fn load(
             if graph.is_none()
                 && let Some(hint) = crate::adr_0068_packages::package_hint(&root.file)
             {
-                error.push('\n');
-                error.push_str(&hint);
+                let (Failure::Source { text, .. } | Failure::Other(text)) = &mut error;
+                text.push('\n');
+                text.push_str(&hint);
             }
             error
         })?;
@@ -972,7 +989,7 @@ pub fn load(
                     .and_then(|b| b[src.space(name) as usize].as_mut())
                     .ok_or_else(|| format!("{} missing {name}", src.path))?;
                 if binding.scope.is_some() {
-                    return Err(format!("{} has private export {name}", src.path));
+                    return Err(format!("{} has private export {name}", src.path).into());
                 }
                 binding.item = Item::Symbol(src.symbol(name));
             }

@@ -75,6 +75,18 @@ rule. Read the policy and WebAssembly text before setting
 `ALUNAN_LINT_TRUST` outside the checkout. The rule receives facts about
 each discard, including whether the call wrote to standard error.
 
+## Read compiler errors from an editor
+
+Run `alunan check --json FILE.alu` for a standalone source or
+`alunan check --json --locked` in a package. Each diagnostic includes
+a path, a message and a byte range in the saved UTF-8 source. The end
+offset is exclusive. Related locations can point to other files.
+
+Check the exit status even when the diagnostics array is empty. A
+required proof can fail with status 1 and details on stderr. Status 2
+means the command could not complete. See the [version 1 report](docs/adr/0700-check-diagnostics.md)
+for the schema and an example.
+
 ## See which calls can suspend
 
 With Vim 9.1 and `+textprop`, open a standalone file from the checkout.

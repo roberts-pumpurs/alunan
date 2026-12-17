@@ -469,14 +469,16 @@ pub fn flat_imports(
     imports
 }
 
-pub fn check_flat(sources: &crate::explicit::sources::Sources) -> Result<(), String> {
+pub fn check_flat(
+    sources: &crate::explicit::sources::Sources,
+) -> Result<(), crate::diagnostic::Failure> {
     use crate::syntax::lexer::{self, Token};
     for (path, text, _) in sources.files() {
         let mut tokens = lexer::lex(text, &mut vec![]);
         let imports = flat_imports(&mut tokens);
         // In the flat resolver these types are supplied by source
         // declarations, including declarations from imported files.
-        for (start, t, _) in tokens {
+        for (start, t, end) in tokens {
             if let Token::Name(word) = t
                 && optional(word)
                 && !matches!(
@@ -487,10 +489,13 @@ pub fn check_flat(sources: &crate::explicit::sources::Sources) -> Result<(), Str
                 let full = origin(word);
                 let (module, _) = full.rsplit_once("::").unwrap();
                 if matches!(module, "std::fs" | "alloc" | "std::io") && !imports.contains(module) {
-                    return Err(format!(
-                        "{}:{}: {word} requires an explicit use of {full}",
-                        path.display(),
-                        1 + text[..start].matches('\n').count()
+                    let message = format!("{word} requires an explicit use of {full}");
+                    let line = 1 + text[..start].matches('\n').count();
+                    return Err(crate::diagnostic::Failure::at(
+                        path,
+                        start..end,
+                        message,
+                        Some(line),
                     ));
                 }
             }

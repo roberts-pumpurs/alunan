@@ -1,6 +1,6 @@
 use crate::{
     data::Span,
-    diagnostic::{Error, Result},
+    diagnostic::{Error, Failure, Result},
     syntax::{Declaration, parse_at},
 };
 use std::{
@@ -134,7 +134,7 @@ impl Sources {
         root: &crate::adr_0068_packages::Root,
         graph: Option<&crate::adr_0068_packages::Graph>,
         rust: Option<&crate::adr_0091_cargo_integration::Selection>,
-    ) -> std::result::Result<LoadedRoot, String> {
+    ) -> std::result::Result<LoadedRoot, Failure> {
         if graph.is_none() && !crate::adr_0067_modules::uses_modules(&root.file)? {
             let (sources, declarations, visibility) = Self::load(&root.file)?;
             return Ok(LoadedRoot {
@@ -197,7 +197,7 @@ impl Sources {
                 .lines()
                 .all(|l| l.split("//").next().unwrap().trim().is_empty())
             {
-                let mut parsed = parse_at(&text, start).map_err(|e| e.render_files(&sources))?;
+                let mut parsed = parse_at(&text, start).map_err(|e| e.for_files(&sources))?;
                 if provider {
                     parsed.retain(|d| crate::host::selected(&krate.facilities, d));
                 }
@@ -205,7 +205,7 @@ impl Sources {
             }
         }
         crate::adr_0067_modules::check_exports(&declarations, &visibility, &krate.exports)
-            .map_err(|e| e.render_files(&sources))?;
+            .map_err(|e| e.for_files(&sources))?;
         Ok(LoadedRoot {
             sources,
             declarations,
@@ -214,7 +214,7 @@ impl Sources {
         })
     }
 
-    pub fn load(root: &Path) -> std::result::Result<(Self, Vec<Declaration>, Visibility), String> {
+    pub fn load(root: &Path) -> std::result::Result<(Self, Vec<Declaration>, Visibility), Failure> {
         let text = fs::read_to_string(root).map_err(|e| format!("{}: {e}", root.display()))?;
         let mut sources = Self {
             files: vec![File {
@@ -225,7 +225,7 @@ impl Sources {
             text,
             by_path: BTreeMap::new(),
         };
-        let (declarations, visibility) = sources.resolve().map_err(|e| e.render_files(&sources))?;
+        let (declarations, visibility) = sources.resolve().map_err(|e| e.for_files(&sources))?;
         Ok((sources, declarations, visibility))
     }
 

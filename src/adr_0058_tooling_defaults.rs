@@ -5,6 +5,7 @@ use crate::{
     adr_0069_compilation_targets as targets, adr_0091_cargo_integration as cargo,
     adr_0110_verification::{Command as Verify, Level, Plan},
     compiler,
+    diagnostic::{Failure, SourceDiagnostic},
     explicit::sources::{LoadedRoot, Sources},
 };
 use std::{
@@ -77,10 +78,10 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
             }
             "--workspace" => opts.workspace = true,
             "--check" if cmd == "fmt" && !opts.check => opts.check = true,
-            "--trace" if cmd == "build" || cmd == "check" => opts.trace = true,
+            "--trace" if matches!(cmd, "build" | "check" | "lint") => opts.trace = true,
             "--suspension-sites" if cmd == "check" => opts.suspension_sites = true,
             "--locked" => opts.locked = true,
-            "--json" if cmd == "verify" => opts.json = true,
+            "--json" if cmd == "verify" || cmd == "check" && !opts.json => opts.json = true,
             "--host" if cmd == "explain" => opts.host = true,
             "-o" if cmd == "build" && opts.output.is_none() => {
                 opts.output = Some(iter.next().ok_or(USAGE)?.into())
@@ -107,6 +108,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
     if opts.file.is_some()
         && (opts.package.is_some() || opts.bin.is_some() || opts.workspace || opts.locked)
         || opts.package.is_some() && opts.workspace
+        || opts.suspension_sites && (opts.json || opts.file.is_none())
         || cmd == "test" && (opts.file.is_some() || opts.bin.is_some() || opts.target.is_some())
         || cmd == "fmt" && (opts.bin.is_some() || opts.target.is_some() || opts.locked)
         || cmd == "explain" && !opts.host
@@ -132,7 +134,7 @@ fn check(
     opts: &Options,
     rust: Option<&cargo::Resolution>,
     lint: bool,
-) -> Result<Checked, String> {
+) -> Result<Checked, Failure> {
     let LoadedRoot {
         sources,
         declarations,
@@ -157,12 +159,13 @@ fn check(
         |_, _| {},
     )
     .map_err(|e| {
-        let msg = e.render_files(&sources);
-        if targets::current().name == targets::NATIVE {
-            msg
-        } else {
-            format!("target {}\n{msg}", targets::current().name)
+        let mut failure = e.for_files(&sources);
+        if targets::current().name != targets::NATIVE
+            && let Failure::Source { text, .. } = &mut failure
+        {
+            *text = format!("target {}\n{text}", targets::current().name);
         }
+        failure
     })?;
     if !modules {
         crate::adr_0070_core_by_default::check_flat(&sources)?;
@@ -172,10 +175,12 @@ fn check(
         && program.command.is_none()
         && (graph.is_some() || !matches!(cmd, "check" | "dump-ir" | "dump-lean" | "prove-lean"))
     {
-        return Err(format!(
-            "{}: {}",
-            root.file.display(),
-            compiler::ENTRY_ERROR
+        let end = sources.diagnostic_sources().next().unwrap().1.len();
+        return Err(Failure::at(
+            &root.file,
+            end..end,
+            compiler::ENTRY_ERROR.to_owned(),
+            None,
         ));
     }
     if opts.suspension_sites {
@@ -404,6 +409,21 @@ pub(crate) fn output(text: &str) -> Result<(), String> {
     }
 }
 
+fn check_report(diagnostics: &[SourceDiagnostic]) -> Result<(), String> {
+    #[derive(serde::Serialize)]
+    struct Report<'a> {
+        version: u8,
+        diagnostics: &'a [SourceDiagnostic],
+    }
+
+    let report = serde_json::to_string(&Report {
+        version: 1,
+        diagnostics,
+    })
+    .map_err(|e| e.to_string())?;
+    output(&format!("{report}\n"))
+}
+
 pub fn command() -> Result<u8, String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let Some((cmd, args)) = args.split_first() else {
@@ -470,13 +490,9 @@ pub fn command() -> Result<u8, String> {
         }
         return crate::lint::inspect(&Graph::discover()?);
     }
-    let cmd = if lint { "check" } else { cmd };
     let opts = options(cmd, args)?;
     let test = cmd == "test";
-    let cmd = if test { "check" } else { cmd };
-    if opts.suspension_sites && (lint || opts.file.is_none()) {
-        return Err(USAGE.into());
-    }
+    let cmd = if lint || test { "check" } else { cmd };
     if cmd == "verify"
         && (opts.file.is_some()
             || opts.bin.is_some()
@@ -541,6 +557,7 @@ pub fn command() -> Result<u8, String> {
     } else {
         Default::default()
     };
+    let check_json = cmd == "check" && opts.json;
     let checked = roots
         .into_iter()
         .enumerate()
@@ -555,15 +572,27 @@ pub fn command() -> Result<u8, String> {
                 lint && index < selected,
             )
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    if let (Some(g), Some(plan)) = (&graph, &plan) {
-        let code = plan.execute(g, &checked, &resolution, opts.json)?;
-        if cmd == "verify" || code != 0 {
-            return Ok(code);
+        .collect::<Result<Vec<_>, _>>();
+    let checked = match checked {
+        Err(Failure::Source { diagnostics, .. }) if check_json => {
+            check_report(&diagnostics)?;
+            return Ok(1);
         }
-        if test {
-            return crate::adr_0340_test::run(g, &checked[first_test..], opts.filter.as_deref());
-        }
+        result => result?,
+    };
+    let status = if let (Some(g), Some(plan)) = (&graph, &plan) {
+        plan.execute(g, &checked, &resolution, cmd == "verify" && opts.json)?
+    } else {
+        0
+    };
+    if check_json && status != 2 {
+        check_report(&[])?;
+    }
+    if cmd == "verify" || check_json || status != 0 {
+        return Ok(status);
+    }
+    if test && let Some(g) = &graph {
+        return crate::adr_0340_test::run(g, &checked[first_test..], opts.filter.as_deref());
     }
     let units = &checked[..selected];
     if lint {

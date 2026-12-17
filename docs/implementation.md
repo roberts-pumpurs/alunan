@@ -179,8 +179,9 @@ needs one observable result across the service, database and live clients.
       subscriptions. A denied edit must leave both the issue and event log unchanged.
 - [ ] Have a second client observe a committed edit exactly once during a
       live session. Restart with saved data and shut down with a slow peer.
-- [ ] Use machine-readable diagnostics in an editor. Check source ranges
-      before an edit, after a failed check and after a repair.
+- [x] [Report original source ranges](adr/0700-check-diagnostics.md) for a
+      saved file. Check edits, related locations and repairs across modules.
+- [ ] Display the diagnostics in an editor. Clear stale results on change.
 - [ ] Exercise navigation, completion, file watching, API documentation
       and lint extensions on the same workspace.
 
