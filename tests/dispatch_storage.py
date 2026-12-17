@@ -72,7 +72,7 @@ def mutate_echo(source, change):
 
 def forget_offset(source):
     # Store only the newly validated count, losing the previous prefix length.
-    (append,) = re.findall(r"MessageState\.append at line .*?\n\}", source, re.S)
+    (append,) = re.findall(r"MessageState\.append at line .*?\n\}", source, re.DOTALL)
     ((update, count),) = re.findall(
         r"(v\d+ = v\d+ \+ (v\d+);[^\n]*\n    v\d+->f2 = v\d+;)", append
     )
