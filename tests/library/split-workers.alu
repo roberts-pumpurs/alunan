@@ -1,0 +1,28 @@
+use alloc::*;
+use std::io::Stdout;
+use std::thread::{Threads, splitOnWorkers};
+
+fn worker(index: usize, data: &mut [u8]) -> Int needs Threads, Stdout {
+    let byte = if index == 0 { 76u8 } else { 82u8 };
+    let mut i = 0;
+    while i < data.len() {
+        data[i] = byte;
+        i += 1;
+    }
+    discard Stdout.write(&data[0..data.len()]);
+    if Threads.stopping() { return 9; }
+    if index == 0 { return 17; }
+    0
+}
+
+fn main<A>(alloc: &mut Allocator<A>) -> Int
+    needs Alloc<A>, Free<A>, Threads, Stall, Stdout {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move buffer, alloc);
+    discard appendGrowing(&mut buffer, b"-----XYZ", alloc);
+    buffer.clear();
+    discard appendGrowing(&mut buffer, b"abcde", alloc);
+    let status = splitOnWorkers(&mut buffer, 2, worker);
+    discard Stdout.write(buffer.bytes());
+    status
+}

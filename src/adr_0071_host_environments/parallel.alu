@@ -19,3 +19,12 @@ fn zzAluHostMutateOnWorker<A, E: NoRaise>(
 ) -> Int needs zzAluHostThreads, Stall, E {
     worker(input.bytesMut())
 }
+
+// The provider takes the split point and initialized bytes here.
+// It invokes the named worker with each index and its own slice.
+fn zzAluHostSplitOnWorkers<A, E: NoRaise>(
+    input: &mut Buffer<A>, at: usize, worker: fn(usize, &mut [u8]) -> Int needs E
+) -> Int needs zzAluHostThreads, Stall, E {
+    if zzAluHostThreads.count() < 2 { return 2; }
+    worker(at, input.bytesMut())
+}

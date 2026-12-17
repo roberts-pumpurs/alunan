@@ -174,7 +174,7 @@ static WallNowResult WallNow_now(void *ctx) {
 }
 #endif
 
-#if defined(ALU_PARALLEL) || defined(ALU_SINGLE_WORKER)
+#if defined(ALU_PARALLEL) || defined(ALU_SINGLE_WORKER) || defined(ALU_SPLIT_WORKERS)
 #include <pthread.h>
 static int worker_stack(pthread_attr_t *attr) {
   if (pthread_attr_init(attr))
@@ -237,7 +237,7 @@ static intptr_t mutate_worker(void *ptr, Array data) {
 }
 #endif
 
-#ifdef ALU_PARALLEL
+#if defined(ALU_PARALLEL) || defined(ALU_SPLIT_WORKERS)
 // The gate prevents partial startup from entering any user callback.
 typedef intptr_t (*Worker)(void *, size_t, size_t);
 typedef struct {
@@ -266,19 +266,15 @@ static void *run_job(void *ptr) {
   }
   return NULL;
 }
-static intptr_t run_parallel(void *context, Worker invoke) {
-  size_t count = Threads_count(NULL), started = 0;
-  if (!count)
-    return 2;
+static intptr_t run_group(Job *jobs, size_t count, void *context, Worker invoke) {
+  size_t started = 0;
   pthread_attr_t attr;
   if (!worker_stack(&attr))
     return 2;
-  Job *jobs = calloc(count, sizeof *jobs);
   Gate gate = {.lock = PTHREAD_MUTEX_INITIALIZER};
-  if (!jobs || pthread_mutex_lock(&gate.lock)) {
+  if (pthread_mutex_lock(&gate.lock)) {
     pthread_mutex_destroy(&gate.lock);
     pthread_attr_destroy(&attr);
-    free(jobs);
     return 2;
   }
   for (; started < count; started++) {
@@ -303,7 +299,41 @@ static intptr_t run_parallel(void *context, Worker invoke) {
       status = jobs[i].status;
   }
   pthread_mutex_destroy(&gate.lock);
+  return status;
+}
+#endif
+
+#ifdef ALU_PARALLEL
+static intptr_t run_parallel(void *context, Worker invoke) {
+  size_t count = Threads_count(NULL);
+  if (!count)
+    return 2;
+  Job *jobs = calloc(count, sizeof *jobs);
+  if (!jobs)
+    return 2;
+  intptr_t status = run_group(jobs, count, context, invoke);
   free(jobs);
   return status;
+}
+#endif
+
+#ifdef ALU_SPLIT_WORKERS
+typedef struct {
+  void *context;
+  intptr_t (*invoke)(void *, size_t, Array);
+  Array parts[2];
+} SplitJob;
+static intptr_t run_part(void *ptr, size_t index, size_t count) {
+  SplitJob *job = ptr;
+  return job->invoke(job->context, index, job->parts[index]);
+}
+static intptr_t split_workers(void *ptr, size_t at, Array data) {
+  if (at > data.len)
+    return 2;
+  SplitJob *job = ptr;
+  job->parts[0] = (Array){data.data, at};
+  job->parts[1] = (Array){data.data + at, data.len - at};
+  Job jobs[2];
+  return run_group(jobs, 2, job, run_part);
 }
 #endif

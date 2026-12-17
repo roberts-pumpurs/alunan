@@ -460,6 +460,129 @@ fn mutate_on_worker_returns_the_original_storage_to_the_parent() {
 }
 
 #[test]
+fn split_on_workers_joins_both_ranges_before_parent_access() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = include_str!("library/split-workers.alu");
+    let launch = with_faults(dir.path(), source, include_str!("library/split-workers.c"));
+    let status = Command::new("sh")
+        .arg("tests/library/split-workers.sh")
+        .arg(launch.get_program())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let report = ok(dir.path(), &["explain", "--host", "caller.alu"]);
+    let text = String::from_utf8(report.stdout).unwrap();
+    assert!(text.contains("binding Threads.splitOnWorkers  ALUNAN_THREADS=all"));
+    assert!(text.contains("main -> splitOnWorkers -> Threads.count"));
+    err(
+        dir.path(),
+        &["check", "--target", "wasm32-wasip2", "caller.alu"],
+        "no binding for Threads",
+    );
+}
+
+#[test]
+fn split_on_workers_accepts_empty_parts_and_excludes_spare_capacity() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = include_str!("library/split-workers.alu")
+        .replace("discard Stdout.write(&data[0..data.len()]);", "")
+        .replace(
+            "if Threads.stopping() { return 9; }",
+            "if data.len() == 0 { return 9; }",
+        )
+        .replace("if index == 0 { return 17; }", "");
+    for (input, at, status, expected) in [
+        ("abcde", 0, 9, "RRRRR"),
+        ("abcde", 2, 0, "LLRRR"),
+        ("abcde", 5, 9, "LLLLL"),
+        ("abcde", 6, 2, "abcde"),
+        ("", 0, 9, ""),
+        ("", 1, 2, ""),
+    ] {
+        let caller = source
+            .replace("abcde", input)
+            .replace("buffer, 2, worker", &format!("buffer, {at}, worker"));
+        write(dir.path(), "caller.alu", &caller);
+        ok(dir.path(), &["build", "caller.alu", "-o", "linked"]);
+        let out = Command::new(dir.path().join("linked"))
+            .env("ALUNAN_THREADS", "all")
+            .output()
+            .unwrap();
+        let (code, bytes) = if std::thread::available_parallelism().unwrap().get() < 2 {
+            (2, input)
+        } else {
+            (status, expected)
+        };
+        assert_eq!(out.status.code(), Some(code), "{input} at {at}");
+        assert_eq!(out.stdout, bytes.as_bytes(), "{input} at {at}");
+    }
+}
+
+#[test]
+fn split_on_workers_requires_exclusive_access_and_an_isolated_callback() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = include_str!("library/split-workers.alu");
+    for (invalid, reason) in [
+        (
+            source
+                .replace("let status =", "let old = buffer.bytes(); let status =")
+                .replace("write(buffer.bytes())", "write(old)"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace("data[i] = byte", "data[data.len()] = byte"),
+            "cannot prove the byte index is below the slice length",
+        ),
+        (
+            source.replace("&mut buffer, 2, worker", "buffer, 2, worker"),
+            "borrow the buffer",
+        ),
+        (
+            source.replace("Threads, Stall, Stdout", "Stall, Stdout"),
+            "requires Threads",
+        ),
+        (
+            source.replace("Threads, Stall, Stdout", "Threads, Stdout"),
+            "requires Stall",
+        ),
+        (
+            source
+                .replace("Threads, Stall, Stdout", "Threads, Stall")
+                .replace("discard Stdout.write(buffer.bytes());", ""),
+            "worker requires Stdout",
+        ),
+        (
+            source
+                .replace("worker(index:", "worker(tag: Bytes, index:")
+                .replace("2, worker)", r#"2, bind(worker, b"tag"))"#),
+            "require an unbound callback",
+        ),
+        (
+            source.replace("needs Threads, Stdout", "needs Threads, Stdout, Panic"),
+            "violates NoRaise",
+        ),
+        (
+            source
+                .replace(
+                    "Threads, splitOnWorkers",
+                    "Threads, parallel, splitOnWorkers",
+                )
+                .replace(
+                    "fn worker",
+                    "fn leaf(i: usize, n: usize) -> Int { 0 }\nfn worker",
+                )
+                .replace("return 17;", "return parallel(leaf);"),
+            "cannot start another parallel group",
+        ),
+    ] {
+        write(dir.path(), "invalid.alu", &invalid);
+        for cmd in ["check", "build", "run"] {
+            err(dir.path(), &[cmd, "invalid.alu"], reason);
+        }
+    }
+}
+
+#[test]
 fn mutate_on_worker_requires_a_single_owner_and_an_isolated_callback() {
     let dir = tempfile::tempdir().unwrap();
     let source = include_str!("library/mutate-worker.alu");

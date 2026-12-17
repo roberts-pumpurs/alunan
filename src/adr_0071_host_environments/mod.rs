@@ -89,6 +89,8 @@ fn shared_service(symbol: &str) -> bool {
         .is_some_and(|s| s == "SharedRead" || SHARED.iter().any(|&(service, _)| service == s))
 }
 pub const RUN_CHILD: &str = "zzAluHostRunChild";
+const WORKER_SCOPES: &[&str] = &[PARALLEL, CONSUME, MUTATE, SPLIT];
+pub const SPLIT: &str = "zzAluHostSplitOnWorkers";
 pub const MUTATE: &str = "zzAluHostMutateOnWorker";
 pub const CONSUME: &str = "zzAluHostConsumeOnWorker";
 pub const PARALLEL: &str = "zzAluHostParallel";
@@ -213,7 +215,7 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     }) {
         select!("wasi_file.alu");
     }
-    if items.contains(PARALLEL) || items.contains(CONSUME) || items.contains(MUTATE) {
+    if WORKER_SCOPES.iter().any(|name| items.contains(*name)) {
         select!("parallel.alu");
     }
     files
@@ -304,7 +306,7 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         "zzAluHostSpawn" | "zzAluHostChildWait" | "zzAluHostSignalSend" => {
             items.contains(RUN_CHILD)
         }
-        "zzAluHostThreads" => any(&[PARALLEL, CONSUME, MUTATE]),
+        "zzAluHostThreads" => any(WORKER_SCOPES),
         _ => false,
     }
 }
@@ -345,7 +347,7 @@ pub fn native(program: &Program) -> bool {
             .any(|s| matches!(s, HostService::Native))
 }
 pub fn trusted(sig: &Signature, visibility: &crate::explicit::sources::Visibility) -> bool {
-    matches!(sig.name.as_str(), PARALLEL | CONSUME | MUTATE) && visibility.toolchain(&sig.span)
+    WORKER_SCOPES.contains(&sig.name.as_str()) && visibility.toolchain(&sig.span)
 }
 pub fn line(sig: &Signature, visibility: &crate::explicit::sources::Visibility) -> bool {
     sig.name == LINE && visibility.toolchain(&sig.span)
@@ -848,6 +850,9 @@ pub fn emit(
     if names.contains("Stdout") || names.contains("Stderr") {
         c.push_str("\n#define ALU_OUTPUT\n");
     }
+    if actions.contains_key(&("Threads", "splitOnWorkers")) {
+        c.push_str("\n#define ALU_SPLIT_WORKERS\n");
+    }
     if actions.contains_key(&("Threads", "parallel")) {
         c.push_str("\n#define ALU_PARALLEL\n");
     }
@@ -1182,6 +1187,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                     }
                     PARALLEL => ("Threads", Some("parallel"), true),
                     CONSUME => ("Threads", Some("consumeOnWorker"), true),
+                    SPLIT => ("Threads", Some("splitOnWorkers"), true),
                     MUTATE => ("Threads", Some("mutateOnWorker"), true),
                     _ => continue,
                 }

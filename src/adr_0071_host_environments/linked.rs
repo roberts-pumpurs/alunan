@@ -340,7 +340,7 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                     }
                     if matches!(
                         request.method,
-                        Some("parallel" | "consumeOnWorker" | "mutateOnWorker")
+                        Some("parallel" | "consumeOnWorker" | "mutateOnWorker" | "splitOnWorkers")
                     ) {
                         names.extend([
                             "getenv",
@@ -352,13 +352,17 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                             "pthread_join",
                         ]);
                     }
-                    if matches!(request.method, Some("consumeOnWorker" | "mutateOnWorker")) {
+                    if matches!(
+                        request.method,
+                        Some("consumeOnWorker" | "mutateOnWorker" | "splitOnWorkers")
+                    ) {
                         names.extend(["sigaction", "sigemptyset"]);
                     }
                     if request.method == Some("parallel") {
+                        names.extend(["calloc", "free"]);
+                    }
+                    if matches!(request.method, Some("parallel" | "splitOnWorkers")) {
                         names.extend([
-                            "calloc",
-                            "free",
                             "pthread_mutex_destroy",
                             "pthread_mutex_lock",
                             "pthread_mutex_unlock",
