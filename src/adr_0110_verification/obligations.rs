@@ -39,6 +39,7 @@ fn scalar(ty: Ty, word: &str) -> Option<(&'static str, &str)> {
 }
 
 mod counted;
+mod cursor;
 
 fn generate(
     program: &Program,
@@ -92,18 +93,25 @@ fn generate(
         write!(bounds, ", h{i}").unwrap();
         args.push(arg);
     }
-    let steps = fuel(program, index, &mut Map::new());
-    let induction = if steps.is_none() {
-        counted::prove(program, export, &args, bits)
+    let (lemmas, proof) = if let Some(steps) = fuel(program, index, &mut Map::new()) {
+        let mut proof = format!("  refine ⟨{steps}, ?_⟩\n");
+        for i in lists {
+            writeln!(proof, "  all_goals cases x{i} <;> simp only [List.all_nil, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at bytes{i}").unwrap();
+        }
+        proof.push_str(include_str!("discharge.lean"));
+        (
+            include_str!("obligations/branch_bool.lean").to_owned(),
+            proof,
+        )
+    } else if let Some(proof) = counted::prove(program, export, &args, bits) {
+        (include_str!("induction.lean").to_owned(), proof)
+    } else if let Some(lemmas) = cursor::prove(program, index) {
+        (
+            lemmas,
+            "  exact ⟨scanFuel, (boundedScan x0).2⟩\nend Obligations\n".into(),
+        )
     } else {
-        None
-    };
-    let lemmas = if induction.is_some() {
-        include_str!("induction.lean")
-    } else if steps.is_some() {
-        include_str!("obligations/branch_bool.lean")
-    } else {
-        ""
+        (String::new(), "  -- Supply an invariant and a decreasing measure for the repeated path.\nend Obligations\n".into())
     };
     let args = args.join(", ");
     let mut source = format!(
@@ -137,19 +145,7 @@ theorem total : returns program := by
   simp [Program.run, checked, entry, guard]"#
     )
     .unwrap();
-    if let Some(loop_proof) = induction {
-        source.push_str(&loop_proof);
-        return Ok(source);
-    }
-    let Some(steps) = steps else {
-        source.push_str("  -- Supply an invariant and a decreasing measure for the repeated path.\nend Obligations\n");
-        return Ok(source);
-    };
-    writeln!(source, "  refine ⟨{steps}, ?_⟩").unwrap();
-    for i in lists {
-        writeln!(source, "  all_goals cases x{i} <;> simp only [List.all_nil, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at bytes{i}").unwrap();
-    }
-    source.push_str(include_str!("discharge.lean"));
+    source.push_str(&proof);
     Ok(source)
 }
 
