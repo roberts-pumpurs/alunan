@@ -1,0 +1,11 @@
+version = 1
+
+[levels]
+"alunan/discarded_result" = "off"
+"issues/discarded_result" = "deny"
+
+[rules."issues/discarded_result"]
+version = "1.0.0"
+abi = 1
+sha256 = "756ebeac6e396efeef776588a987c491970e3616b1d22ed9802d7b97999b7922"
+message = "Handle the discarded Result. For a failed frame write, return false."
