@@ -154,7 +154,7 @@ impl Dependency {
     }
 }
 
-fn requests(graph: &Graph, root: &Root) -> Result<Edges<Request>, String> {
+pub(crate) fn requests(graph: &Graph, root: &Root) -> Result<Edges<Request>, String> {
     let mut pending = vec![&root.package];
     let mut seen = Set::new();
     let mut requests = Map::new();

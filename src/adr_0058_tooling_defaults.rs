@@ -5,7 +5,7 @@ use crate::{
     adr_0068_packages::{Graph, Resolution, Root},
     adr_0069_compilation_targets as targets, adr_0091_cargo_integration as cargo,
     adr_0110_verification::{Command as Verify, Level, Plan},
-    compiler,
+    adr_0704_api_docs as docs, compiler,
     diagnostic::{Failure, SourceDiagnostic},
     explicit::sources::{LoadedRoot, Sources},
 };
@@ -20,11 +20,46 @@ use std::{
 const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
        alunan fmt [--check] [FILE | --workspace | -p PACKAGE | --package PACKAGE]
        alunan check --suspension-sites FILE
+       alunan doc --help | MODULE_OR_ITEM | --locked PACKAGE_PATH
        alunan editor --locked definition FILE BYTE
        alunan editor --locked exports FILE MODULE
        alunan lint inspect
        alunan test [--workspace | -p PACKAGE] [--locked] [--filter TEXT]
        alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace|evidence] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
+
+const DOC_HELP: &str = "alunan doc MODULE_OR_ITEM
+    List public names in core, alloc or std, or show one declaration.
+    Try alunan doc std::fs and alunan doc std::fs::walk::walkTree.
+
+alunan doc --locked PACKAGE_PATH
+    In a package or workspace, use its library name and optional ::path.
+    Try alunan doc --locked issue_api or alunan doc --locked issue_api::decode.
+    Packages that require Cargo or external proof tools are unavailable.
+";
+
+enum Inspection<'a> {
+    Editor(Query),
+    Docs { path: &'a str, text: String },
+}
+
+fn doc_roots(graph: &Graph, path: &str) -> Result<Vec<Root>, String> {
+    let package = path.split("::").next().unwrap();
+    let mut roots = graph.select(true, None, None, false)?;
+    roots.retain(|root| {
+        crate::adr_0068_packages::ident(&graph.nodes[&root.package].name).as_deref() == Ok(package)
+    });
+    let lib = roots
+        .iter()
+        .find(|r| r.binary.is_none())
+        .ok_or_else(|| format!("unknown package library {package}"))?;
+    if !graph.nodes[&lib.package].verify.is_empty() {
+        return Err("doc cannot run required external proof tools".into());
+    }
+    if !cargo::requests(graph, lib)?.is_empty() {
+        return Err("doc cannot launch Cargo to check Rust dependencies".into());
+    }
+    Ok(roots)
+}
 
 #[derive(Default)]
 struct Options {
@@ -137,7 +172,7 @@ fn check(
     opts: &Options,
     rust: Option<&cargo::Resolution>,
     lint: bool,
-    query: Option<&mut Query>,
+    query: Option<&mut Inspection<'_>>,
 ) -> Result<Checked, Failure> {
     let LoadedRoot {
         sources,
@@ -147,8 +182,19 @@ fn check(
         tree,
     } = Sources::load_root(&root, graph, rust.map(|r| &r.selection))?;
     let modules = visibility.modular;
-    if let (Some(query), Some(tree)) = (query, tree) {
-        query.answer(&tree, &sources, &declarations)?;
+    if let (Some(query), Some(tree), Some(graph)) = (query, tree, graph) {
+        match query {
+            Inspection::Editor(editor) => editor.answer(&tree, &sources, &declarations)?,
+            Inspection::Docs { path, text } if root.binary.is_none() => {
+                let package = &graph.nodes[&root.package].name;
+                for item in tree.public_api(&sources, package, path)? {
+                    let source = &sources.module_source(item.module).1.text;
+                    let signature = docs::signature(source, item.start)?;
+                    text.push_str(&format!("{}\t{signature}\n", item.path));
+                }
+            }
+            Inspection::Docs { .. } => {}
+        }
     }
     let cache = crate::adr_0038_cache_lifetime::Cache::for_source(&root.file);
     let mut lints = Vec::new();
@@ -448,7 +494,34 @@ pub fn command() -> Result<u8, String> {
         return Err(USAGE.into());
     };
     let cmd = cmd.to_str().ok_or(USAGE)?;
-    let (cmd, args, mut query) = if cmd == "editor" {
+    let (cmd, args, mut query) = if cmd == "doc" {
+        match args {
+            [help] if help == "--help" => {
+                output(DOC_HELP)?;
+                return Ok(0);
+            }
+            [item] => {
+                let path = item.to_str().ok_or(DOC_HELP)?;
+                if path.starts_with('-') {
+                    return Err(DOC_HELP.into());
+                }
+                output(&docs::library(path)?)?;
+                return Ok(0);
+            }
+            [locked, item] if locked == "--locked" => {
+                let path = item.to_str().ok_or(DOC_HELP)?;
+                (
+                    "check",
+                    &args[..1],
+                    Some(Inspection::Docs {
+                        path,
+                        text: String::new(),
+                    }),
+                )
+            }
+            _ => return Err(DOC_HELP.into()),
+        }
+    } else if cmd == "editor" {
         let [locked, op, file, arg] = args else {
             return Err(USAGE.into());
         };
@@ -464,7 +537,7 @@ pub fn command() -> Result<u8, String> {
         (
             "check",
             &args[..1],
-            Some(Query::new(Path::new(file), request)?),
+            Some(Inspection::Editor(Query::new(Path::new(file), request)?)),
         )
     } else {
         (cmd, args, None)
@@ -558,12 +631,16 @@ pub fn command() -> Result<u8, String> {
         )
     } else {
         let graph = Graph::discover()?;
-        let roots = graph.select(
-            opts.workspace,
-            opts.package.as_deref(),
-            opts.bin.as_deref(),
-            cmd == "run" || opts.output.is_some(),
-        )?;
+        let roots = if let Some(Inspection::Docs { path, .. }) = &query {
+            doc_roots(&graph, path)?
+        } else {
+            graph.select(
+                opts.workspace,
+                opts.package.as_deref(),
+                opts.bin.as_deref(),
+                cmd == "run" || opts.output.is_some(),
+            )?
+        };
         (Some(graph), roots)
     };
     if cmd == "fmt" {
@@ -632,7 +709,10 @@ pub fn command() -> Result<u8, String> {
         return Ok(status);
     }
     if let Some(query) = query {
-        output(&format!("{}\n", query.report()?))?;
+        match query {
+            Inspection::Editor(editor) => output(&format!("{}\n", editor.report()?))?,
+            Inspection::Docs { text, .. } => output(&text)?,
+        }
         return Ok(0);
     }
     if test && let Some(g) = &graph {

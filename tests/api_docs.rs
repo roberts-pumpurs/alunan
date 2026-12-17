@@ -94,7 +94,7 @@ fn private_and_unknown_paths_fail_without_partial_docs() {
 }
 
 #[test]
-fn locked_docs_reject_a_stale_lock_without_rewriting_it() {
+fn locked_docs_reject_stale_and_malformed_locks_without_rewriting_them() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     fs::create_dir(dir.join("src")).unwrap();
@@ -105,16 +105,13 @@ fn locked_docs_reject_a_stale_lock_without_rewriting_it() {
     )
     .unwrap();
     let lock = dir.join("alunan.lock");
-    let stale = "version = 1\npackage = []\n";
-    fs::write(&lock, stale).unwrap();
-
-    let out = doc(dir, "api::ready");
-    assert!(!out.status.success());
-    assert!(out.stdout.is_empty());
-    let error = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        error.contains("alunan.lock") && error.contains("stale"),
-        "{error}"
-    );
-    assert_eq!(fs::read_to_string(lock).unwrap(), stale);
+    for content in ["version = 1\npackage = []\n", "version = ["] {
+        fs::write(&lock, content).unwrap();
+        let out = doc(dir, "api::ready");
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(error.contains("alunan.lock"), "{error}");
+        assert_eq!(fs::read_to_string(&lock).unwrap(), content);
+    }
 }
