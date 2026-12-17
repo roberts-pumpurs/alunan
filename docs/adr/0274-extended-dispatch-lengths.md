@@ -8,11 +8,14 @@ Extends [live storage](0214-live-dispatch-storage.md) and
 A text peer holds 125 bytes while the server reuses another peer's slot.
 Can a full ping overwrite the last byte before the peer appends `!`?
 Which length goes on the echo when the final continuation is empty?
+Two peers hold 65,534 and 65,535 bytes. Which echo needs an eight-byte
+length after each peer appends one byte?
 
 ```sh
 rg -n 'fn prefix|readLength|fn append|fn readFrame|let mut control' examples/websocket/src/frames.alu
-rg -n 'def masked|dispatch\(2,|range\(126' tests/dispatch.py
-rg -n 'corrupt_after_ping|boundary|oversized|Damaged' tests/dispatch_storage.py
+rg -n 'def masked|def dispatch|recipient|def sample_term' tests/dispatch.py
+rg -n 'corrupt_after_ping|boundary|oversized|Damaged|extended_lengths|BadLength' tests/dispatch_storage.py
+rg -n '65535, 65536|def interleaved' examples/websocket/verify.py
 rg -n 'lengthBytes|masked|matchesInput|reply|theorem (ping|finish|untouched)' verification/Dispatch.lean
 rg -n 'accepts|Verified|refines' verification/Storage.lean
 ```
@@ -65,12 +68,36 @@ same scheduler and storage logs pass.
 Separate replay edits change either extended length to 125 or enlarge
 the ping to 126 bytes. Lean rejects each edit.
 
+### Two-byte and eight-byte lengths
+
+The WebSocket example checks both sizes on one connection and
+interleaves 1 MiB messages. `extended_lengths` puts both sizes on
+one worker. Peer 0 sends 65,534 bytes by repeating 0 through 255.
+Peer 1 sends 65,535 bytes in reverse order. Peer 0 appends `?` and gets
+`82 7E FF FF` followed by 65,535 bytes. It starts another message
+with a 65,536-byte fragment. Peer 1 appends `!` and gets
+`82 7F 00 00 00 00 00 01 00 00` followed by 65,536 bytes.
+Peer 0 finishes with an empty continuation.
+
+The probe selects the socket that received each echo. It reads the
+number of bytes the server sent, even if the header claims more.
+A compiled variant changes the last length byte of peer 1's echo
+to `01`. It advertises 65,537 bytes.
+The payload, recipient, fragment progress and admission counts stay
+the same. `Storage.accepts` rejects the capture and accepts it after
+repairing that byte alone. Separate replay edits change the recipient
+or the last payload byte. Both fail.
+
 ## Bounds
 
 Replay limits assembled data to the server's 1 MiB array and pings to
-125 bytes. The longest live fragment is 126 bytes. Lean checks the
-65,535 and 65,536 length encodings separately. The probe never sends
-a message that large. Python still checks normal closes.
+125 bytes. The largest dispatch fragment is 65,536 bytes. Python
+writes the masked inputs, chunks and socket replies to temporary files
+for the large runs. Lean's `#eval` reads them and runs `Storage.accepts`
+to check every byte and the observed recipients. This avoids large
+Lean literals. The large runs are executable tests. The kernel checks
+the smaller histories and the two `lengthBytes` examples separately.
+Python still checks normal closes.
 
 The [refinement](0100_formal_verification/0105-refinement.md) covers
 accepted model histories. The native runs sample particular
