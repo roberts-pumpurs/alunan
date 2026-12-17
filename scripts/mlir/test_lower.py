@@ -1,6 +1,7 @@
 """Run python3 -B scripts/mlir/test_lower.py < checked.dump on the full codec dump."""
 
 import sys
+from pathlib import Path
 
 from lower import lower
 
@@ -73,7 +74,7 @@ def test_locations(dump):
         reject(dump.replace(line, instruction))
         shifted = lower(dump.replace(line, f"{instruction}  @{new}"))
         path, row, column = new.split(":")
-        assert f'"{path}":{row}:{column}' in shifted
+        assert f'"{Path(path).absolute()}":{row}:{column}' in shifted
         assert shifted.partition("module {")[2] == mlir.partition("module {")[2]
 
 

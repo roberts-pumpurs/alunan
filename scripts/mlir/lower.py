@@ -7,6 +7,7 @@ at phase zero. The dump comes from the compiler after loan checking.
 
 import re
 import sys
+from pathlib import Path
 
 
 NAME = "zzAluLib_core_bytes_xorCycle"
@@ -56,7 +57,9 @@ def located(line):
     if not match:
         raise ValueError(f"missing or invalid source location on {line!r}")
     op, path, row, column = match.groups()
-    return op.strip(), f'"{path}":{row}:{column}'
+    # DWARF resolves relative file names against the codec's directory.
+    source = str(Path(path).absolute()).replace("\\", "\\\\").replace('"', '\\"')
+    return op.strip(), f'"{source}":{row}:{column}'
 
 
 def checked_sites(dump):
