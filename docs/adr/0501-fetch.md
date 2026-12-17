@@ -58,10 +58,9 @@ they write their request.
 
 Send one request per connection. Accept 200 for a document and 204
 for an empty GET or HEAD response. A partial response such as 206
-cannot stand in for the requested document. Reject redirects without
-using Location as another destination. Following even a relative redirect
-would require resolving the target and checking its authority before
-the next request. Reuse would require retaining unread response bytes
+cannot stand in for the requested document. A direct fetch rejects redirects.
+[`--follow`](0503-fetch-redirects.md) resolves Location and checks
+the original authority before each new connection. Reuse would require retaining unread response bytes
 and tracking the next method. HTTPS would require a trust policy and
 peer identity checks before sending any request bytes.
 

@@ -35,9 +35,9 @@ id,title
 ## Choose the destination
 
 ```text
-fetch GET HOST PATH
-fetch HEAD HOST PATH
-fetch issues-csv HOST PATH
+fetch [--follow] GET HOST PATH
+fetch [--follow] HEAD HOST PATH
+fetch [--follow] issues-csv HOST PATH
 ```
 
 Set `ALUNAN_RESOLVE` to one DNS name and port and pass the same value
@@ -62,8 +62,39 @@ backslashes, control characters, and full URLs before connecting.
 
 Use this command only for plain HTTP. It sends Host and
 `Connection: close` and accepts no custom headers or upload body.
-Do not put secrets in the path or query. The command rejects HTTPS
-URLs and every redirect, even one back to the same host.
+Do not put secrets in the path or query. The command rejects HTTPS.
+
+## Follow redirects on the same origin
+
+By default, every redirect fails. Put `--follow` before the command to
+allow up to five redirects with status 301, 302, 303, 307, or 308.
+With the sample server still running, request a directory without
+its trailing slash. The server redirects to `/docs/`. The client
+prints `Hello` after the second request.
+
+```sh
+mkdir -p target/site/docs
+printf '%s\n' 'Hello' > target/site/docs/index.html
+ALUNAN_RESOLVE=localhost:8080 ALUNAN_CONNECT=127.0.0.1:8080 \
+    target/fetch --follow GET localhost:8080 /docs
+```
+
+For `localhost:8080` and the path `/docs/start`, the following Location
+values all request `/docs/end?q=1`.
+
+- `/docs/end?q=1`
+- `end?q=1`
+- `http://localhost:8080/docs/end?q=1`
+
+Each request keeps its method and the exact original Host field.
+The [redirect policy](../../docs/adr/0503-fetch-redirects.md) rejects
+changes to the name, case, or port even if both names resolve to the
+same address. It also rejects credentials, `//host/path`, dot segments,
+fragments, query-only references, and repeated paths with the same query.
+
+The client closes each connection after the redirect head. It skips
+the redirect body and starts fresh deadlines for the next request.
+Only the last response can write to stdout.
 
 ## Interpret the result
 
@@ -98,6 +129,11 @@ limit. The [native TCP provider](../../src/adr_0071_host_environments/network.c)
 also keeps a 16,384-byte receive buffer per stream. These sizes exclude
 the system resolver, socket buffers, and other process memory.
 
+`--follow` reserves 16,384 bytes for Location and 81,925 bytes for
+the resolved paths and queries, including one separator per redirect.
+If the next target would overflow that history, the command fails
+before another lookup.
+
 The host can block during name lookup. Each pending connection gets
 up to five seconds after lookup. The client sets one five-second
 deadline for all request writes. The TCP provider also limits each send
@@ -117,15 +153,16 @@ Set `A` to the absolute path of the Alunan compiler.
 
 ```sh
 "$A" fmt --check
-"$A" check --locked
-"$A" build --locked
+"$A" check --locked --bin fetch
+"$A" build --locked --bin fetch
 "$A" test --locked
-"$A" lint --locked
+"$A" lint --locked --bin fetch
 python3 -B verify.py "$A"
 ```
 
-The [native tests](verify.py) use local listeners and the system
-resolver for `localhost`. The slow consumer test pauses stdout until
+The [native tests](verify.py) check each request in a redirect chain.
+They grant two loopback ports and require both listeners to stay idle
+after a rejected Location. The slow consumer test pauses stdout until
 the peer can no longer send, then checks every byte after the reader
 resumes. When `ps` is available, the test reports resident memory before
 the response and at the stall. Neither sample measures peak memory.

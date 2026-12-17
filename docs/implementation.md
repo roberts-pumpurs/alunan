@@ -127,7 +127,8 @@ first caller. Each step below can fail independently.
 - [x] Pass a complete decoded body to the exporter. Keep stdout empty
       on truncation or a malformed record.
 - [x] [Measure peak memory](adr/0501-fetch.md#slow-consumer) under a slow consumer.
-- [ ] Check redirects, uploads and connection reuse with independent peers.
+- [x] [Follow redirects on the same origin](adr/0503-fetch-redirects.md). Verify that a different destination receives no connection.
+- [ ] Check uploads and connection reuse with independent peers.
 - [x] [Reproduce the Rust TLS build refusal](adr/0520-rust-tls-client.md)
       with the locked client and provider graphs separately.
 - [x] Check [a standalone TLS client](adr/0521-native-tls-records.md)

@@ -1,7 +1,7 @@
-use core::bytes::copyBytes;
+use core::bytes::{copyBytes, equal, find};
 use core::fmt::formatInto;
 use document_records::{CsvError, DecodeError, openIssuesCsv};
-use fetch::{Command, Request, RequestError, request};
+use fetch::{Command, Request, RequestError, redirectPath, request};
 use http_codec::{Framing, HeadState, readBody, readHead, resetBody, startBody};
 use std::io::{ReadError, Stderr, Stdout, WriteError, writeAllWhenReady};
 use std::net::{ConnectError, NetClose, NetConnect, NetReceive, NetSend, Resolve, SendFailure, TcpStream, withResolvedConnectionTo};
@@ -22,8 +22,29 @@ fn publishIssues(data: Bytes) -> Int needs Stdout, Stderr, Stall, Suspend {
     }
 }
 
+effect Redirect {
+    fn save(location: Bytes) -> Bool;
+}
+
+handler Reject implements Redirect {
+    fn save(location: Bytes) -> Bool { false }
+}
+
+handler Capture(out: &mut [u8], size: &mut usize) implements Redirect {
+    fn save(location: Bytes) -> Bool {
+        if size != 0 || location.len() > out.len() { return false; }
+        copyBytes(location, &mut out);
+        size += location.len();
+        true
+    }
+}
+
+fn redirectStatus(status: usize) -> Bool {
+    status == 301 || status == 302 || status == 303 || status == 307 || status == 308
+}
+
 fn receive(request: &Request, stream: &TcpStream, issues: &mut [u8]) -> Int
-    needs NetReceive, Stdout, Stderr, Stall, Suspend {
+    needs NetReceive, Redirect, Stdout, Stderr, Stall, Suspend {
     let deadline = match NetReceive.deadline(stream, 5000u32) {
         Ok(value) => move value,
         Err(ReadError.Cancelled) => { return fail(b"Fetch cancelled"); },
@@ -57,6 +78,13 @@ fn receive(request: &Request, stream: &TcpStream, issues: &mut [u8]) -> Int
                 used += head.consumed;
                 if head.state == HeadState.Interim { used = 0; }
                 if head.state == HeadState.Final {
+                    if redirectStatus(head.status) {
+                        let start = head.locationStart;
+                        let end = head.locationEnd;
+                        if start < end && end <= used && Redirect.save(&scratch[start..end]) {
+                            return 0;
+                        }
+                    }
                     if head.status != 200 && (head.status != 204 || request.command == Command.IssuesCsv) {
                         return failNumber(b"Unexpected HTTP status ", head.status);
                     }
@@ -97,7 +125,7 @@ fn receive(request: &Request, stream: &TcpStream, issues: &mut [u8]) -> Int
 }
 
 fn connected(request: &Request, stream: &TcpStream) -> Int
-    needs NetSend, NetReceive, Stdout, Stderr, Stall, Suspend {
+    needs NetSend, NetReceive, Redirect, Stdout, Stderr, Stall, Suspend {
     match request.send(stream) {
         Ok(_) => {},
         Err(SendFailure.Write(_, cause)) => match move cause {
@@ -127,14 +155,11 @@ fn failNumber(message: Bytes, value: usize) -> Int needs Stderr {
     fail(&digits[0..n])
 }
 
-fn main(argv: &[Bytes]) -> Int
-    needs Resolve, NetConnect, NetClose, NetSend, NetReceive, Stdout, Stderr, Stall, Suspend {
-    let usage = b"Usage: fetch GET|HEAD|issues-csv HOST:PORT PATH";
-    if argv.len() != 4 { return fail(usage); }
-    let authority = argv[2];
-    let req = match request(argv[1], authority, argv[3]) {
+fn visit(command: Bytes, authority: Bytes, path: Bytes) -> Int
+    needs Resolve, NetConnect, NetClose, NetSend, NetReceive, Redirect, Stdout, Stderr, Stall, Suspend {
+    let req = match request(command, authority, path) {
         Ok(value) => move value,
-        Err(RequestError.Command) => { return fail(usage); },
+        Err(RequestError.Command) => { return usage(); },
         Err(RequestError.Host) => { return fail(b"Expected a DNS name and port in HOST:PORT"); },
         Err(RequestError.Path) => { return fail(b"Invalid HTTP request path"); },
     };
@@ -149,4 +174,67 @@ fn main(argv: &[Bytes]) -> Int
         Err(FinishError.Cleanup(_, _)) => fail(b"TCP close failed"),
         Err(FinishError.Both(_, _)) => fail(b"TCP setup and close failed"),
     }
+}
+
+fn seen(history: Bytes, path: Bytes) -> Bool {
+    let mut start = 0;
+    while start < history.len() {
+        let end = start + find(&history[start..history.len()], 0u8);
+        if equal(&history[start..end], path) { return true; }
+        if end == history.len() { break; }
+        start = end + 1;
+    }
+    false
+}
+
+fn appendRedirect(authority: Bytes, initial: Bytes, location: Bytes, history: &mut [u8],
+    start: usize, end: { n: usize | n >= start })
+    -> Result<{ n: usize | n > end && n <= history.len() }, RequestError> {
+    if end >= history.len() { return Err(RequestError.Path); }
+    let current = if end == 0 { initial } else { &history[start..end] };
+    let next = end + 1;
+    let n = redirectPath(authority, current, location, &mut history[next..history.len()])?;
+    if n > history.len() - next { return Err(RequestError.Path); }
+    history[end] = 0u8;
+    Ok(next + n)
+}
+
+fn follow(command: Bytes, authority: Bytes, initial: Bytes) -> Int
+    needs Resolve, NetConnect, NetClose, NetSend, NetReceive, Stdout, Stderr, Stall, Suspend {
+    let mut location = [0u8; 16384];
+    // Reserve five response heads plus one NUL separator per target.
+    let mut history = [0u8; 81925];
+    let mut start = 0;
+    let mut end = 0;
+    let mut redirects = 0;
+    let limit = 5;
+    while redirects <= limit {
+        if start > end || end > history.len() { return fail(b"Invalid redirect location"); }
+        let current = if end == 0 { initial } else { &history[start..end] };
+        let mut size = 0;
+        let code = handle visit(command, authority, current) with Capture(&mut location, &mut size);
+        if code != 0 || size == 0 { return code; }
+        if redirects == limit { break; }
+        if size > location.len() { return fail(b"Invalid redirect location"); }
+        let Ok(next) = appendRedirect(authority, initial, &location[0..size], &mut history, start, end) else {
+            return fail(b"Invalid redirect location");
+        };
+        let target = &history[end + 1..next];
+        if equal(initial, target) || seen(&history[0..end], target) { return fail(b"Redirect loop"); }
+        start = end + 1;
+        end = next;
+        redirects += 1;
+    }
+    fail(b"Too many redirects")
+}
+
+fn usage() -> Int needs Stderr {
+    fail(b"Usage: fetch [--follow] GET|HEAD|issues-csv HOST:PORT PATH")
+}
+
+fn main(argv: &[Bytes]) -> Int
+    needs Resolve, NetConnect, NetClose, NetSend, NetReceive, Stdout, Stderr, Stall, Suspend {
+    if argv.len() == 5 && equal(argv[1], b"--follow") { return follow(argv[2], argv[3], argv[4]); }
+    if argv.len() != 4 { return usage(); }
+    handle visit(argv[1], argv[2], argv[3]) with Reject
 }

@@ -150,8 +150,10 @@ waits for complete framing and valid JSON before writing CSV. Only
 `Step.End` confirms the end of the array.
 
 Local peers on macOS and Linux verified deadlines, cancellation and
-backpressure. The client closes after one request and rejects redirects.
-Uploads, reuse and following an authorized redirect remain open.
+backpressure. A direct fetch rejects redirects. With
+[`--follow`](adr/0503-fetch-redirects.md), each new destination must
+match the original name and port. The client stops after five redirects.
+Uploads and connection reuse remain open.
 
 The [TLS probe](adr/0520-rust-tls-client.md) stops before compilation.
 Both rustls 0.23.46 and ring 0.17.14 require build scripts that the Rust
