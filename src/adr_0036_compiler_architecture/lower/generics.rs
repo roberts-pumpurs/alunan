@@ -12,6 +12,45 @@ pub(crate) struct Specialization {
     ancestors: Vec<String>,
 }
 
+impl Specialization {
+    pub(in super::super) fn abstract_body(
+        defs: &Definitions,
+        template: &GenericFunction,
+    ) -> Result<(Self, Signature)> {
+        let types = (0..template.parameters.len())
+            .map(Ty::Parameter)
+            .collect::<Vec<_>>();
+        let bindings = types.iter().copied().map(Some).collect::<Vec<_>>();
+        let apply = |p: &Pattern| Ok(p.substitute(&defs.aliases, &bindings)?.unwrap());
+        let inputs = template
+            .inputs
+            .iter()
+            .map(apply)
+            .collect::<Result<Vec<_>>>()?;
+        let result = apply(&template.output)?;
+        let instance = Self {
+            name: template.header.name.clone(),
+            types,
+            ancestors: vec![],
+        };
+        let signature = instance.signature(defs, &inputs, result)?;
+        Ok((instance, signature))
+    }
+
+    fn signature(&self, defs: &Definitions, inputs: &[Ty], result: Ty) -> Result<Signature> {
+        let mut header = defs.generic_functions[&self.name].header.clone();
+        header.name = specialized_name(&defs.aliases, &self.name, &self.types);
+        let signature = scoped_signature(defs, header, &[], Scope::Specialization(inputs, result))?;
+        if signature.can_raise() {
+            return Err(Error::new(
+                signature.span,
+                "ordinary generic helpers cannot raise",
+            ));
+        }
+        Ok(signature)
+    }
+}
+
 impl Builder<'_> {
     pub(super) fn annotation(&self, t: &TypeName) -> Result<Ty> {
         if let Some(instance) = &self.instance.generic {
@@ -89,30 +128,16 @@ impl Builder<'_> {
                 }
             }
             let types = bindings.into_iter().map(Option::unwrap).collect::<Vec<_>>();
-            let mut header = template.header.clone();
-            header.name = specialized_name(aliases, name, &types);
-            let signature = scoped_signature(
-                self.defs,
-                header,
-                &[],
-                Scope::Specialization(&inputs, result),
-            )?;
-            if signature.can_raise() {
-                return Err(Error::new(
-                    span.clone(),
-                    "ordinary generic helpers cannot raise",
-                ));
-            }
+            let instance = Specialization {
+                name: name.clone(),
+                types,
+                ancestors,
+            };
+            let signature = instance.signature(self.defs, &inputs, result)?;
             let needs = signature.needs.clone();
             let id = self.signatures.len() + self.pending.len();
-            self.pending.push((
-                signature,
-                PendingBody::Generic(Specialization {
-                    name: name.clone(),
-                    types,
-                    ancestors,
-                }),
-            ));
+            self.pending
+                .push((signature, PendingBody::Generic(instance)));
             (id, needs)
         };
         let providers =

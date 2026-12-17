@@ -17,7 +17,8 @@ pub enum Pattern {
 
 fn value(ty: Ty, span: &Span) -> Result<Ty> {
     match ty {
-        Ty::Bool
+        Ty::Parameter(_)
+        | Ty::Bool
         | Ty::U8
         | Ty::U32
         | Ty::U64

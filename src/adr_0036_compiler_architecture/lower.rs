@@ -1419,11 +1419,12 @@ impl Builder<'_> {
                 }
                 // Generic code transfers T explicitly even when the
                 // instantiation has no ownership obligation.
-                if self.instance.library
-                    && matches!(
-                        ResultShape::from_value(self.ty(id)),
-                        Some(ResultShape::Scalar(_) | ResultShape::Enum(_))
-                    )
+                if matches!(self.ty(id), Ty::Parameter(_))
+                    || (self.instance.library || self.instance.generic.is_some())
+                        && matches!(
+                            ResultShape::from_value(self.ty(id)),
+                            Some(ResultShape::Scalar(_) | ResultShape::Enum(_))
+                        )
                 {
                     return Ok(self.emit(self.ty(id), Op::Take(id), span));
                 }

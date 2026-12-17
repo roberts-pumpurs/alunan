@@ -663,6 +663,15 @@ pub fn lower_all(
 ) -> Result<Vec<super::super::lower::Lowered>> {
     use crate::data::{Op, Target};
     let mut variants = HashMap::new();
+    for template in defs.generic_functions.values() {
+        let (generic, signature) = Specialization::abstract_body(defs, template)?;
+        instances.push(Instance {
+            generic: Some(generic),
+            source: signatures.len(),
+            ..Instance::default()
+        });
+        signatures.push(signature);
+    }
     let mut directories = Directories::default();
     let mut results = Vec::with_capacity(instances.len());
     while results.len() < instances.len() {

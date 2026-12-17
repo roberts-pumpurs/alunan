@@ -118,3 +118,95 @@ fn cached_runs_match_clean_runs_after_caller_and_accessor_edits() {
     fs::write(hits, HITS).unwrap();
     assert_eq!(run(), changed);
 }
+
+#[test]
+fn inferred_payloads_transfer_a_record_or_a_scalar() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    fs::write(
+        dir.join("main.alu"),
+        r#"struct Match { line: usize, start: usize, end: usize }
+struct Entry<V> { item: V }
+
+fn take<T>(e: Entry<T>) -> T {
+    let { item } = move e;
+    move item
+}
+
+fn main() -> Int {
+    let m = Match { line: 42, start: 5, end: 9 };
+    let entry = Entry { item: move m };
+    let row = take(move entry);
+    let flag = Entry { item: true };
+    if take(move flag) && row.line == 42 && row.start == 5 && row.end == 9 { return 0; }
+    1
+}"#,
+    )
+    .unwrap();
+    let run = invoke(dir, dir, &["run", "main.alu"]);
+    assert!(run.status.success(), "{run:?}");
+    let build = invoke(dir, dir, &["build", "main.alu", "-o", "native"]);
+    assert!(build.status.success(), "{build:?}");
+    assert_eq!(Command::new(dir.join("native")).output().unwrap(), run);
+}
+
+fn reject(source: &str, reason: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    fs::write(dir.join("main.alu"), source).unwrap();
+    let check = invoke(dir, dir, &["check", "main.alu"]);
+    let error = String::from_utf8_lossy(&check.stderr);
+    assert_eq!(check.status.code(), Some(2), "{error}");
+    assert!(error.contains(reason), "{source}: {error}");
+}
+
+#[test]
+fn unused_helpers_must_resolve_calls_and_distinguish_type_parameters() {
+    reject(
+        "fn bad<T>(x: T) -> T { absent(x) } fn main() -> Int { 0 }",
+        "unknown function `absent`",
+    );
+    reject(
+        "fn bad<T, U>(x: T, y: U) -> U { x } fn main() -> Int { 0 }",
+        "expected type parameter 2, found type parameter 1",
+    );
+}
+
+#[test]
+fn a_repeated_parameter_requires_the_same_type_in_both_arguments() {
+    reject(
+        r#"struct Slot<X> { value: X }
+fn first<T>(a: Slot<T>, b: Slot<T>) -> T { a.value }
+fn main() -> Int {
+    let flag = Slot { value: false };
+    let n = Slot { value: 42 };
+    let choice = first(move flag, move n);
+    0
+}"#,
+        "expected Slot<Bool>, found Slot<usize>",
+    );
+}
+
+#[test]
+fn a_substitution_cannot_hide_a_loan_an_allocator_or_a_move_only_field() {
+    reject(
+        r#"struct Cell<T> { value: T }
+fn main() -> Int { let n = Cell { value: b"out" }; 0 }"#,
+        "without borrowed views or owned resources",
+    );
+    reject(
+        "use alloc::*; struct Bad<A> { buf: Buffer<A>, n: A } fn main() -> Int { 0 }",
+        "ordinary type arguments cannot own storage",
+    );
+    reject(
+        r#"struct Row { n: usize }
+struct Boxed<T> implements Copy { item: T }
+fn main() -> Int {
+    let r = Row { n: 9 };
+    let b = Boxed { item: move r };
+    let c = copy b;
+    0
+}"#,
+        "move-only type Row",
+    );
+}
