@@ -1,0 +1,15 @@
+use core::uri::{validHttpHost};
+use std::io::{Stdin, Stdout, readExact, writeAll};
+
+fn main() -> Int needs Stdin, Stdout, Stall {
+    let mut size = [0u8; 1];
+    let mut host = [0u8; 255];
+    loop {
+        let Ok(count) = Stdin.read(&mut size) else { return 1; };
+        if count == 0 { return 0; }
+        let n = widenUsize(size[0]);
+        let Ok(_host) = readExact(&mut host[0..n]) else { return 2; };
+        let result = if validHttpHost(&host[0..n]) { b"\x01" } else { b"\x00" };
+        let Ok(_written) = writeAll(result) else { return 3; };
+    }
+}
