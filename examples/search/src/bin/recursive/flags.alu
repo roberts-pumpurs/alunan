@@ -1,5 +1,6 @@
 use core::bytes::equal;
 use search::{Output, validPattern};
+use search_filters::supportedGlob;
 
 pub struct Flags { pub output: Output, pub ignore: Bool, pub glob: Bytes, pub pattern: Bytes }
 
@@ -43,7 +44,9 @@ pub fn flags(argv: &[Bytes]) -> Result<Flags, FlagError> from argv {
         b""
     } else {
         let value = argv[globIndex];
-        if value.len() == 0 || value[0] == b'!' { return Err(FlagError.Glob); }
+        if value.len() == 0 || value[0] == b'!' || !supportedGlob(value) {
+            return Err(FlagError.Glob);
+        }
         value
     };
     Ok(Flags { output, ignore, glob, pattern })

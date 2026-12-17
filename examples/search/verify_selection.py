@@ -111,7 +111,7 @@ def check_rule_scope(binary, root):
     # These siblings sort before .ignore. The first rule crosses a read boundary.
     (root / "!src").mkdir(parents=True)
     (root / "!src-").mkdir()
-    (root / ".ignore").write_bytes(b"#" + b"x" * 8187 + b"\n*.alu\r\n")
+    (root / ".ignore").write_bytes(b"#\0\xff" + b"x" * 8185 + b"\n*.alu\r\n")
     (root / "!src/.ignore").write_bytes(b"!keep.alu")
     (root / "!src-/.ignore").symlink_to("../!src/.ignore")
     for path in ("!first.alu", "!src/keep.alu", "!src-/keep.alu"):
@@ -132,7 +132,8 @@ def snapshot_output(root):
         timeout=TIMEOUT,
         check=True,
     )
-    if result.stderr or result.stdout.count(b"\n") != 10:
+    files = {line.split(b":", 1)[0] for line in result.stdout.splitlines()}
+    if result.stderr or result.stdout.count(b"\n") != 10 or len(files) != 6:
         raise AssertionError(f"{SNAPSHOT}: unexpected ripgrep result {result!r}")
     return result.stdout
 

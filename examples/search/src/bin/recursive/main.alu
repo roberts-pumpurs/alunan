@@ -1,9 +1,11 @@
 mod flags;
 mod paths;
+mod selection;
 use alloc::*;
 use core::bytes::fieldEnd;
 use crate::flags::{FlagError, flags};
 use crate::paths::orderedPaths;
+use crate::selection::selectPaths;
 use search::{Cancellation, fail, searchFile};
 use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend};
 use std::fs::*;
@@ -28,13 +30,21 @@ fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>)
         Err(FlagError.Pattern) => {
             return fail(b"recursive: expected a nonempty pattern without a newline");
         },
-        Err(FlagError.Glob) => { return fail(b"recursive: expected a nonempty positive glob"); },
+        Err(FlagError.Glob) => { return fail(b"recursive: expected a supported positive glob"); },
     };
     let pattern = args.pattern;
 
     let mut paths: Buffer<A> = Buffer.empty();
     defer Buffer.free(move paths, alloc);
     if !orderedPaths(&mut paths, alloc) { return fail(b"recursive: cannot list files"); }
+    if args.ignore || args.glob.len() > 0 {
+        let mut selected: Buffer<A> = Buffer.empty();
+        defer Buffer.free(move selected, alloc);
+        if !selectPaths(root, paths.bytes(), args.ignore, args.glob, &mut selected, alloc) {
+            return fail(b"recursive: cannot select files");
+        }
+        Buffer.swap(&mut paths, &mut selected);
+    }
 
     let data = paths.bytes();
     let mut found = false;

@@ -104,7 +104,6 @@ fn skipSubtree(paths: Bytes, start: usize, dir: Bytes) -> { n: usize | n >= star
 pub fn selectPaths<S, A>(
     root: &ReadDir<S>, paths: Bytes, ignore: Bool, pattern: Bytes, out: &mut Buffer<A>, alloc: &mut Allocator<A>
 ) -> Bool needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Alloc<A>, Free<A>, Stall {
-    if pattern.len() > 0 && glob(b".ignore", pattern) == Glob.Unsupported { return false; }
     let mut records: Buffer<A> = Buffer.empty();
     defer Buffer.free(move records, alloc);
     if ignore && !enter(root, paths, b"", &mut records, 0, alloc) { return false; }
