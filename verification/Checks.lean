@@ -106,3 +106,13 @@ private def overlap : Program :=
 
 example : overlap.run 8 [.cell 0] = some (.stuck []) := by decide +kernel
 example : overlap.run 8 [.cell (2^32)] = none := by decide +kernel
+
+private def flag (t : Ty) : Program :=
+  program ⟨[.boolCell, t], .unit, [.boolCell, t, .unit], [⟨[⟨2, .storeField 0 1⟩], .retUnit⟩]⟩
+
+example : (flag .bool).run 2 [.cell 2, .scalar .bool 0] = none := by decide +kernel
+example : (flag .usize).wellFormed = false := by decide +kernel
+example : (program ⟨[.boolCell], .usize, [.boolCell, .usize],
+    [⟨[⟨1, .loadField 0⟩], .ret 1⟩]⟩).wellFormed = false := by decide +kernel
+example : (program ⟨[.boolCell], .unit, [.boolCell, .cell],
+    [⟨[⟨1, .borrow 0⟩], .retUnit⟩]⟩).wellFormed = false := by decide +kernel

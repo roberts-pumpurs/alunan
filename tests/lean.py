@@ -214,6 +214,53 @@ def cursor(work):
     compile_graph(proof.replace("(broken, .cell 3)", "(broken, .cell 2)"), "Changed", work)
 
 
+def reader(work):
+    fixture = ROOT / "tests/programs/fallible-cursor.alu"
+    source, _ = fixture.read_text().split("fn main<A>(")
+    checks = (LIB / "reader.alu.in").read_text()
+    driver = work / "reader.alu"
+    driver.write_text(source + checks)
+    compare_driver(driver, work)
+    compile_graph(export("installed", "--machine", driver), "MachineRoot", work)
+    audit(work, "ReaderChecks", "ReaderChecks.latched", "ReaderChecks.zero",
+          "ReaderChecks.high", "ReaderChecks.propagatesCancellation", "Subject.machine_agrees")
+
+    definitions = (LIB / "ReaderChecks.lean").read_text().split("theorem latched")[0]
+
+    def changed(mutant, expected, status, claim, corrected):
+        driver.write_text(mutant + checks)
+        compare_driver(driver, work, status)
+        graph = export("installed", "--machine", driver)
+        compile_graph(graph, "MachineRoot", work)
+        failure = execute("lean", "ReaderChecks.lean", cwd=LIB, status=1)
+        assert claim in failure and "is false" in failure and failure.count("error:") == 1, failure
+
+        driver.write_text(mutant + expected)
+        compare_driver(driver, work)
+        assert identity(graph, "graph") == identity(export("installed", driver), "graph")
+        compile_graph(definitions + f"example : {corrected} := by decide +kernel\nend ReaderChecks\n",
+                      "Changed", work)
+
+    guard = "if self.ended { return Ok(None); }"
+    read = "let n = Input.read(&mut buf)?;"
+    assert source.count(guard) == source.count(read) == 1
+    # Moving the guard preserves both None replies and the final flag.
+    late = source.replace(guard, "").replace(read, read + " " + guard)
+    changed(late, checks.replace("check(1, 1, true)", "check(1, 2, true)"), 1, "outcome 1",
+            """outcome 1 = some ⟨.ok (.scalar .bool 0), .cell 1, .cell 2, [count 0, count 1],
+              [⟨eof, .cell 1, 1⟩, ⟨eof, .cell 1, 2⟩]⟩""")
+
+    changed(source.replace("self.ended = true", "self.ended = false"),
+            checks.replace("check(1, 1, true)", "check(1, 2, false)"), 1, "outcome 1",
+            """outcome 1 = some ⟨.ok (.scalar .bool 0), .cell 0, .cell 2, [count 0, count 1],
+              [⟨eof, .cell 0, 1⟩, ⟨byte 255, .cell 0, 2⟩]⟩""")
+
+    changed(source.replace("return Err(ReadError.Cancelled)", "return Err(ReadError.Reset)"),
+            checks.replace("ReadError.Cancelled", "ReadError.Reset"), 4, "outcome 0",
+            """outcome 0 = some ⟨.error (.read .Reset), .cell 0, .cell 2, [count 1, .error (.read .Reset)],
+              [⟨byte 255, .cell 0, 1⟩, ⟨.error (.read .Reset), .cell 0, 2⟩]⟩""")
+
+
 def results(work):
     exercise((LIB / "patterns.alu").read_text(), "classify", [
         (f"{n}u8", f"{n}u8", f".scalar .u8 {n}", f".scalar .u8 {n}") for n in range(5)
@@ -835,6 +882,7 @@ def main(work):
                               ":= Version.rejectLongVersion")
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
     cursor(work)
+    reader(work)
     storage(work)
     reads(work)
     split_lines(work)
@@ -843,10 +891,10 @@ def main(work):
     ready_writes(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 99 cases. "
+    print("Lean, interpreter and native code agree on 103 cases. "
           "Lean and native tasks agree on three single-writer and five paired writeAllWhenReady "
           "runs and detect busy retry, wrong suffixes and writes after cancellation. "
-          "The wasm32 width check passed. Lean rejected 23 mutations, stopped four invalid accesses "
+          "The wasm32 width check passed. Lean rejected 26 mutations, stopped four invalid accesses "
           "and blocked two oversized read replies.")
 
 
