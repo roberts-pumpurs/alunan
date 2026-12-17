@@ -1,0 +1,43 @@
+use alloc::{Allocator, Buffer, OutOfMemory};
+use core::bytes::equal;
+use file_reader::readFile;
+use std::fs::{PathPolicy, ReadDir, FsOpenRead, FsRead, FsClose, OpenError, CloseError};
+use std::io::ReadError;
+
+struct Input implements PathPolicy { const pattern: Bytes = b"*.bin" }
+
+fn matches(name: Bytes, data: Bytes) -> Bool {
+    if equal(name, b"empty.bin") { return data.len() == 0; }
+    if data.len() != 8193 { return false; }
+    let first = [b'a'; 4096];
+    let second = [b'b'; 4096];
+    equal(&data[0..4096], &first[0..4096]) && equal(&data[4096..8192], &second[0..4096])
+        && data[8192] == 0xffu8
+}
+
+fn main<A>(argv: &[Bytes], input: &ReadDir<Input>, alloc: &mut Allocator<A>) -> Int
+    needs FsOpenRead<Input>, FsRead<Input>, FsClose<Input>, Alloc<A>, Free<A>, Stall {
+    if argv.len() != 2 { return 64; }
+    let result = readFile(input, argv[1], alloc);
+    match move result {
+        Ok(data) => -> Int {
+            defer Buffer.free(move data, alloc);
+            if matches(argv[1], data.bytes()) { 0 } else { 1 }
+        },
+        Err(OpenError.Missing) => 10,
+        Err(OpenError.Denied) => 11,
+        Err(_: OpenError) => 12,
+        Err(FinishError.Work(work)) => match move work {
+            _: ReadError => 20, _: OutOfMemory => 21, _: Overflow => 22,
+        },
+        Err(FinishError.Cleanup(data, close)) => -> Int {
+            defer Buffer.free(move data, alloc);
+            if !matches(argv[1], data.bytes()) { return 1; }
+            match move close { CloseError.CloseUncertain => 30, CloseError.Failed => 31, }
+        },
+        Err(FinishError.Both(work, close)) => -> Int {
+            match move close { CloseError.CloseUncertain => {}, CloseError.Failed => { return 43; }, };
+            match move work { _: ReadError => 40, _: OutOfMemory => 41, _: Overflow => 42, }
+        },
+    }
+}
