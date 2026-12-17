@@ -1,0 +1,10 @@
+use issue_auth::{Role, Sessions, authorize};
+use std::time::MonoNow;
+
+pub fn canSubscribe(sessions: &Sessions, field: Bytes) -> Bool needs MonoNow {
+    match authorize(sessions, field) {
+        Role.Denied => false,
+        Role.ReadOnly => true,
+        Role.Editor => true,
+    }
+}

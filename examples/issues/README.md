@@ -61,6 +61,12 @@ five minutes. Send `service.reader` or `service.editor` as the complete
 `Authorization` value on each [request](../issue-http/README.md#send-one-request).
 Only the editor can create or edit an issue.
 
+To authorize a live subscription, call `await service.authorize_live(field)`
+inside the `launch` block. Pass the complete 31-byte `Authorization` value.
+The tracker checks the same sessions it uses for HTTP. A current reader
+or editor gets `True`. The decision covers one subscription attempt.
+Only the trusted launcher can request this check over the private pipe.
+
 | HTTP status | Meaning |
 | --- | --- |
 | 200 | The server fetched or edited the issue. |

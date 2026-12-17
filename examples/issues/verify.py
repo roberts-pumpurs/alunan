@@ -91,12 +91,18 @@ async def check_launch(binary, work):
     directory = work / "denied"
     directory.mkdir(mode=0o700)
     tools = {"ALUNAN_TOOLS": "1"}
-    for grants, greeting in (({}, b"issues/1\n"), (tools, b""), (tools, b"issues/0\n")):
+    for grants, greeting in (({}, b"issues/2\n"), (tools, b""), (tools, b"issues/1\n")):
         denied = await asyncio.to_thread(
             subprocess.run, [binary], cwd=directory, env=grants, input=greeting,
             capture_output=True, timeout=4, check=False,
         )
         expect((denied.returncode, len(denied.stdout), len(denied.stderr)), (2, 0, 0))
+    for frame in (b"\x00\x00" + bytes(30), b"\x14\x01"):
+        invalid = await asyncio.to_thread(
+            subprocess.run, [binary], cwd=directory, env=tools, input=b"issues/2\n" + frame,
+            capture_output=True, timeout=4, check=False,
+        )
+        expect((invalid.returncode, len(invalid.stdout), len(invalid.stderr)), (2, 62, 0))
     wrapper = work / "limited"
     for key in ("ALUNAN_TOOL_issue_store", "ALUNAN_ARGV_issue_store"):
         wrapper.write_text(f"#!/bin/sh\nunset {key}\nexec {shlex.quote(str(binary))}\n")
@@ -105,6 +111,34 @@ async def check_launch(binary, work):
             post = request(b"POST /issues", service.editor, "blocked")
             expect(await send(service, post), (503, b""))
     expect(list(directory.iterdir()), [])
+
+
+async def check_live(service, get):
+    reader, editor = service.reader, service.editor
+    if "Bearer" in repr(service):
+        raise AssertionError("service exposed a credential")
+    invalid = reader[:7] + b"!" + reader[8:]
+    for field in (b"", reader[:-1], editor + b" ", invalid):
+        expect(await service.authorize_live(field), False)
+
+    check = asyncio.create_task(service.authorize_live(reader))
+    # Let the launcher submit the check, then cancel before the reply arrives.
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    check.cancel()
+    try:
+        await check
+    except asyncio.CancelledError:
+        pass
+    else:
+        raise AssertionError("subscription check did not cancel")
+    expect(await service.authorize_live(invalid), False)
+    expect(await send(service, b"\x00\x00" + reader), (400, b""))
+    replies = await asyncio.gather(
+        service.authorize_live(reader), send(service, get),
+        service.authorize_live(invalid), service.authorize_live(editor),
+    )
+    expect(replies, [True, (404, b""), False, True])
 
 
 async def verify(binary, work):
@@ -120,7 +154,7 @@ async def verify(binary, work):
         post = request(b"POST /issues", editor, title)
         stream, peer = await asyncio.open_connection(*service.address)
         peer.write(post[:-1])
-        expect(await send(service, get), (404, b""))
+        await check_live(service, get)
         peer.write(post[-1:])
         expect(await receive(stream), (201, original))
         peer.close()
@@ -164,7 +198,11 @@ async def verify(binary, work):
         history = [(*saved, 1)]
         committed(directory, saved, history)
 
+    expect(await service.authorize_live(reader), False)
     async with launch(binary, directory, on_edit=events.append) as service:
+        expect(await service.authorize_live(reader), False)
+        expect(await service.authorize_live(editor), False)
+        expect(await service.authorize_live(service.reader), True)
         expect(await send(service, get), (401, b""))
         expect(await send(service, edit(editor, "expired", 2)), (401, b""))
         get = request(b"GET /issues/1", service.reader)
@@ -224,7 +262,7 @@ def main(compiler):
         subprocess.run([compiler, "build", "--locked", "-o", binary],
                        cwd=PACKAGE, check=True, env=env)
         asyncio.run(asyncio.wait_for(verify(binary, work), 60))
-    print("Loopback edits, session restart, SQLite history and lost replies passed.")
+    print("Loopback edits, live authorization, session restart, SQLite history and lost replies passed.")
 
 
 if __name__ == "__main__":
