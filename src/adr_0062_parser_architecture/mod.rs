@@ -116,6 +116,7 @@ pub struct Function {
 #[derive(Clone)]
 pub enum Parameter {
     Value {
+        site: Span,
         mutable: bool,
         name: String,
         ty: TypeName,
@@ -203,6 +204,7 @@ pub struct Expr {
 }
 
 pub struct StateParam {
+    pub site: Span,
     pub name: String,
     pub access: crate::ownership::Access,
     pub ty: TypeName,
@@ -232,13 +234,15 @@ pub struct RangeEnd {
     pub inclusive: bool,
 }
 
+pub type BoundName = (String, Span);
+
 pub enum Pattern {
     Integer(Box<(Expr, Option<RangeEnd>)>),
-    Pair([String; 2]),
+    Pair([BoundName; 2]),
     Empty,
-    Variant(String, String, Vec<String>),
+    Variant(String, String, Vec<BoundName>),
     Bool(bool),
-    Binding(String, Option<String>),
+    Binding(BoundName, Option<String>),
 }
 
 pub struct FieldInit {
@@ -313,7 +317,7 @@ pub struct LetElse {
 
 impl LetElse {
     pub fn name(&self) -> &String {
-        let Pattern::Binding(name, _) = &self.arms[0].pattern else {
+        let Pattern::Binding((name, _), _) = &self.arms[0].pattern else {
             unreachable!("let-else binds one name")
         };
         name
@@ -346,8 +350,8 @@ pub enum Statement {
         Option<(String, crate::data::Span)>,
         Expr,
     ),
-    Unpack([String; 2], Expr),
-    Let(String, bool, Option<TypeName>, Expr),
+    Unpack([BoundName; 2], Expr),
+    Let(BoundName, bool, Option<TypeName>, Expr),
     Defer(crate::defer::Timing, Expr),
     Store(Expr, Option<Binary>, Expr),
     If(Branch, Option<Vec<Stmt>>),
@@ -360,7 +364,7 @@ pub enum Statement {
     Tail(Expr),
 }
 
-fn cursor_loop(item: String, step: Expr, body: Vec<Stmt>, span: Span) -> Statement {
+fn cursor_loop(item: BoundName, step: Expr, body: Vec<Stmt>, span: Span) -> Statement {
     let arms = vec![
         Arm {
             variant: Some("Some".into()),

@@ -49,8 +49,8 @@ impl Names {
             let mut bind = |name: &str| self.bind(name, Space::Value, stmt.span.end..range.end);
             match &stmt.kind {
                 Statement::LetElse(binding) => bind(binding.name()),
-                Statement::Let(name, ..) => bind(name),
-                Statement::Unpack(names, _) => names.iter().for_each(|n| bind(n)),
+                Statement::Let((name, _), ..) => bind(name),
+                Statement::Unpack(names, _) => names.iter().for_each(|(n, _)| bind(n)),
                 Statement::Split(fields, rest, _) => {
                     for (n, _) in fields.iter().chain(rest) {
                         bind(n);
@@ -64,9 +64,9 @@ impl Names {
     pub fn arm(&mut self, pattern: &Pattern, range: Span) {
         let mut bind = |name: &str| self.bind(name, Space::Value, range.clone());
         match pattern {
-            Pattern::Binding(n, _) => bind(n),
-            Pattern::Pair(pair) => pair.iter().for_each(|n| bind(n)),
-            Pattern::Variant(_, _, args) => args.iter().for_each(|n| bind(n)),
+            Pattern::Binding((n, _), _) => bind(n),
+            Pattern::Pair(pair) => pair.iter().for_each(|(n, _)| bind(n)),
+            Pattern::Variant(_, _, args) => args.iter().for_each(|(n, _)| bind(n)),
             Pattern::Empty | Pattern::Bool(_) | Pattern::Integer(_) => {}
         }
     }

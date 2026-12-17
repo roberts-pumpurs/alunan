@@ -252,6 +252,8 @@ needs one observable result across the service, database and live clients.
       starter in each language.
 - [x] [Unify the comma rule for variants and arms](adr/1001-language-audit.md).
       Keep the empty-list diagnostics and show the scheduler’s missing byte slice.
+- [x] [Show where the owner was declared](adr/1002-loan-origins.md).
+      Check the write, last use, borrow and parameter ranges in the scheduler.
 - [ ] Run the 30 fresh attempts. Report failures and timeouts alongside
       passing submissions. Preserve the first diagnostic and repair.
 

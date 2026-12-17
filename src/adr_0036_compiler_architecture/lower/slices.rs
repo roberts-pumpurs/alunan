@@ -57,7 +57,7 @@ impl Builder<'_> {
         &mut self,
         expr: &Expr,
         span: &Span,
-        names: Option<&[String; 2]>,
+        names: Option<&[crate::syntax::BoundName; 2]>,
     ) -> Result<Option<LocalId>> {
         if let Kind::Call(name, args) = &expr.kind
             && self.callback(name).is_none()
@@ -73,12 +73,12 @@ impl Builder<'_> {
             let pair = self.emit(ty, op, &expr.span);
             for (i, bound) in bounds.into_iter().enumerate() {
                 let view = if let Some(names) = names {
-                    if names[i] == "_" {
+                    if names[i].0 == "_" {
                         continue;
                     }
                     let view = self.emit(Ty::ByteArray, Op::Part(pair, i), span);
                     self.body.slice_parents.insert(view, source);
-                    self.names.insert(names[i].clone(), (view, true));
+                    self.names.insert(names[i].0.clone(), (view, true));
                     view
                 } else if self.function.slices.as_ref().unwrap().0[i].is_some() {
                     self.emit(Ty::Usize, Op::BoundLength, span)
@@ -97,15 +97,19 @@ impl Builder<'_> {
         Ok(None)
     }
 
-    pub(super) fn check_pair_names(&self, names: &[String; 2], span: &Span) -> Result<()> {
-        for name in names {
+    pub(super) fn check_pair_names(
+        &self,
+        names: &[crate::syntax::BoundName; 2],
+        span: &Span,
+    ) -> Result<()> {
+        for (name, _) in names {
             if name == "_" {
                 continue;
             }
             self.binding(name, span)?;
             if self.names.contains_key(name)
                 || self.callback(name).is_some()
-                || names[0] == names[1]
+                || names[0].0 == names[1].0
             {
                 return Err(Error::new(
                     span.clone(),
@@ -119,7 +123,7 @@ impl Builder<'_> {
     pub(super) fn split_storage_pair(
         &mut self,
         pair: LocalId,
-        names: &[String; 2],
+        names: &[crate::syntax::BoundName; 2],
         borrow: Option<(Access, bool)>,
         span: &Span,
     ) -> Result<()> {
@@ -128,7 +132,7 @@ impl Builder<'_> {
             .aliases
             .records
             .get(self.ty(pair).record().unwrap());
-        for (i, name) in names.iter().enumerate() {
+        for (i, (name, _)) in names.iter().enumerate() {
             if name == "_" {
                 if borrow.is_none() {
                     return Err(Error::new(
@@ -149,7 +153,7 @@ impl Builder<'_> {
 
     pub(super) fn unpack_pair(
         &mut self,
-        names: &[String; 2],
+        names: &[crate::syntax::BoundName; 2],
         expr: &Expr,
         span: &Span,
     ) -> Result<()> {
@@ -178,7 +182,7 @@ impl Builder<'_> {
             } else {
                 Access::Shared
             };
-            if names.iter().all(|n| n == "_") {
+            if names.iter().all(|(n, _)| n == "_") {
                 return Err(Error::new(
                     span.clone(),
                     "name at least one element to borrow",
@@ -187,7 +191,7 @@ impl Builder<'_> {
             if storage {
                 return self.split_storage_pair(pair, names, Some((access, mutable)), span);
             }
-            for (i, binding) in names.iter().enumerate() {
+            for (i, (binding, _)) in names.iter().enumerate() {
                 if binding == "_" {
                     continue;
                 }
@@ -208,7 +212,7 @@ impl Builder<'_> {
             return self.split_storage_pair(pair, names, None, span);
         }
         if let Ty::RecoveryPair(record, errors) = self.ty(pair) {
-            let [owner, reason] = names;
+            let [(owner, _), (reason, _)] = names;
             if owner == "_" {
                 return Err(Error::new(
                     span.clone(),
@@ -229,7 +233,7 @@ impl Builder<'_> {
                 "expected a pair of owners, results or mutable slices",
             ));
         };
-        for (i, (name, ty)) in names.iter().zip(parts.types()).enumerate() {
+        for (i, ((name, _), ty)) in names.iter().zip(parts.types()).enumerate() {
             if name == "_" {
                 continue;
             }

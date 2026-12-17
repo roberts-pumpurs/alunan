@@ -216,11 +216,13 @@ pub(super) fn scoped_signature(
     let mut predicates = Vec::new();
     let mut limits = Vec::new();
     let mut params = Vec::new();
+    let mut parameter_sites = Vec::new();
     let mut owners = std::collections::BTreeMap::new();
     for raw in raw_params {
         let crate::syntax::Parameter::Value {
             mutable,
             name: param,
+            site,
             ty: t,
         } = raw
         else {
@@ -232,6 +234,7 @@ pub(super) fn scoped_signature(
         if params.iter().any(|(n, _)| *n == param) {
             return Err(Error::new(span, "duplicate parameter"));
         }
+        parameter_sites.push(site);
         let mut parameter = match t.name.as_str() {
             _ if let Scope::Specialization(inputs, _) = scope => inputs[params.len()],
             "(self)"
@@ -473,6 +476,8 @@ pub(super) fn scoped_signature(
         captures: captures.to_vec(),
         name,
         params,
+        capture_sites: Vec::new(),
+        parameter_sites,
         owners,
         result,
         from: vec![],
@@ -538,7 +543,9 @@ impl Resolved {
         );
         let mut captures = Vec::new();
         let mut permissions = Vec::new();
+        let mut capture_sites = Vec::new();
         for StateParam {
+            site,
             name: binding_name,
             access,
             ty: t,
@@ -592,6 +599,7 @@ impl Resolved {
             }
             permissions.push((access, ty));
             captures.push((binding_name, ty));
+            capture_sites.push(site);
         }
         let mut slots = vec![None; self.defs.services[id].operations.len()];
         for mut method in methods {
@@ -615,6 +623,7 @@ impl Resolved {
                 &captures,
                 Scope::Handler(&file_parameters),
             )?;
+            sig.capture_sites.clone_from(&capture_sites);
             let ops = &self.defs.services[id].operations;
             let Some(slot) = ops.iter().position(|op| op.name == sig.name) else {
                 return Err(Error::new(

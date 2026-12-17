@@ -163,6 +163,7 @@ pub fn lower(
             sites,
             cleanup_exits: vec![],
             held: Default::default(),
+            binding_sites: Default::default(),
             limit_sites: Default::default(),
             directory_sites: Default::default(),
             slice_parents: Default::default(),
@@ -180,13 +181,17 @@ pub fn lower(
         cursor_loops: vec![],
         stream_loops: vec![],
     };
-    for (name, ty) in &function.captures {
+    for ((name, ty), site) in function.captures.iter().zip(&function.capture_sites) {
         let local = b.local(*ty);
+        b.body.binding_sites.insert(local, site.clone());
         b.names
             .insert(name.clone(), (local, !matches!(ty, Ty::SelfRef(_, None))));
     }
     for (i, (name, ty)) in function.params.iter().enumerate() {
         let local = b.local(*ty);
+        b.body
+            .binding_sites
+            .insert(local, function.parameter_sites[i].clone());
         b.names.insert(
             name.clone(),
             (
@@ -295,6 +300,17 @@ impl Builder<'_> {
         }
         super::resolve::binding(self.defs, name, site)
     }
+
+    fn pattern_sites(&mut self, names: &[crate::syntax::BoundName]) {
+        for (name, site) in names {
+            if name != "_" {
+                self.body
+                    .binding_sites
+                    .insert(self.names[name].0, site.clone());
+            }
+        }
+    }
+
     fn local(&mut self, ty: Ty) -> LocalId {
         self.body.locals.alloc(Local(ty))
     }
@@ -670,16 +686,20 @@ impl Builder<'_> {
             match &s.kind {
                 Statement::Split(fields, rest, expr) => {
                     self.split_record(fields, rest.as_ref(), expr, &s.span)?;
-                    bindings.extend(
-                        fields
-                            .iter()
-                            .chain(rest.iter().filter(|(name, _)| name != "_"))
-                            .map(|(name, _)| name),
-                    );
+                    for (name, site) in fields
+                        .iter()
+                        .chain(rest.iter().filter(|(name, _)| name != "_"))
+                    {
+                        self.body
+                            .binding_sites
+                            .insert(self.names[name].0, site.clone());
+                        bindings.push(name);
+                    }
                 }
                 Statement::Unpack(names, expr) => {
                     self.unpack_pair(names, expr, &s.span)?;
-                    bindings.extend(names.iter().filter(|n| *n != "_"));
+                    self.pattern_sites(names);
+                    bindings.extend(names.iter().map(|(name, _)| name).filter(|n| *n != "_"));
                 }
                 Statement::Defer(timing, expr) => {
                     if *timing == Timing::OnError
@@ -701,7 +721,7 @@ impl Builder<'_> {
                     self.names.insert(name.clone(), (value, false));
                     bindings.push(name);
                 }
-                Statement::Let(name, mutable, Some(ty), init) => {
+                Statement::Let((name, site), mutable, Some(ty), init) => {
                     self.binding(name, &s.span)?;
                     if self.names.contains_key(name) || self.callback(name).is_some() {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
@@ -770,10 +790,14 @@ impl Builder<'_> {
                             self.bind_local(value, init, &s.span)
                         }
                     };
+                    self.body
+                        .binding_sites
+                        .entry(id)
+                        .or_insert_with(|| site.clone());
                     self.names.insert(name.clone(), (id, *mutable));
                     bindings.push(name);
                 }
-                Statement::Let(name, mutable, None, value) => {
+                Statement::Let((name, site), mutable, None, value) => {
                     self.binding(name, &s.span)?;
                     if self.names.contains_key(name) || self.callback(name).is_some() {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
@@ -806,6 +830,10 @@ impl Builder<'_> {
                     let writable = *mutable
                         || self.ty(dest) == Ty::ByteArray
                             && self.body.slice_parents.get(dest).is_some();
+                    self.body
+                        .binding_sites
+                        .entry(dest)
+                        .or_insert_with(|| site.clone());
                     self.names.insert(name.clone(), (dest, writable));
                     bindings.push(name);
                 }

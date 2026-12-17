@@ -33,6 +33,7 @@ impl Header {
                 .map(|(i, ty)| Parameter::Value {
                     mutable: false,
                     name: format!("arg{i}"),
+                    site: ty.span.clone(),
                     ty,
                 })
                 .collect(),

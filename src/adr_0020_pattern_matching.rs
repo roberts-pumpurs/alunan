@@ -379,7 +379,7 @@ fn result_cases(
                 error_pattern(arm, aliases, errors)?
             }
             (Some(ResultShape::Recovery(..)), Some("Err"), Pattern::Pair(_)) => Case::Err(errors),
-            (Some(ResultShape::Recovery(..)), Some("Err"), Pattern::Binding(name, None))
+            (Some(ResultShape::Recovery(..)), Some("Err"), Pattern::Binding((name, _), None))
                 if name != "_" =>
             {
                 Case::Err(errors)

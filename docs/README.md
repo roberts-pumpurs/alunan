@@ -401,6 +401,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0902. Measure repeated arithmetic checks in the WebSocket server](adr/0902-websocket-checking.md) | Measured on arm64 macOS | Compare proof costs and replay a guarded grep edit that the faster path rejected. |
 | [1000. Freeze ten tasks before comparing agent repairs](adr/1000-agent-tasks.md) | Implemented for the evaluation kit | How does the runner detect a leaked lease after a second request fails? |
 | [1001. Share the comma rule for enum variants and match arms](adr/1001-language-audit.md) | Verified in both engines | Preserve the order of the issue tracker’s response headers with and without a final comma. |
+| [1002. Show the owner of a live loan](adr/1002-loan-origins.md) | Implemented | Follow a saved scheduler slice back to the parameter in `claim`. |
 | [1100. Keep only language primitives in the base](adr/1100-library-inventory.md) | Proposed | Which names require a compiler rule, and which can callers import from a package? |
 | [1101. Ship Base64 as a core-only package](adr/1101-base64-package.md) | Implemented | Which bytes remain after the caller runs out of space? |
 | [1102. Separate ordered byte ranges from store replay](adr/1102-ordered-bytes.md) | Verified with store replay | Move sorted lookup, insertion and deletion into a package. Only insertion requires an allocator. |

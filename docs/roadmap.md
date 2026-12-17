@@ -320,7 +320,9 @@ agent attempts count toward the comparison.
 The [caller audit](research/language-audit.md) found 91 enum declarations
 and 206 matches. They now use [one comma rule](adr/1001-language-audit.md)
 without source changes. A rejected `&state` in the scheduler now points
-to the full slice that `ready` expects.
+to the full slice that `ready` expects. When a write invalidates a saved
+slice, [the diagnostic](adr/1002-loan-origins.md) also points back to the
+`state` parameter in `claim`.
 
 ### Library boundaries
 

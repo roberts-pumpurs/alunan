@@ -174,11 +174,11 @@ impl Builder<'_> {
 
     fn end_pattern(
         &mut self,
-        bindings: &[String],
+        bindings: &[crate::syntax::BoundName],
         tail: Option<LocalId>,
         site: &Span,
     ) -> Result<()> {
-        for name in bindings.iter().filter(|n| *n != "_") {
+        for (name, _) in bindings.iter().filter(|(n, _)| n != "_") {
             let (owner, _) = self.names.remove(name).unwrap();
             if let Some(value) = tail {
                 self.check_selected_scope(value, owner, site)?;
@@ -366,9 +366,9 @@ impl Builder<'_> {
         borrow: Option<Access>,
         case: Test,
         arm: &'a Arm,
-    ) -> Result<&'a [String]> {
+    ) -> Result<&'a [crate::syntax::BoundName]> {
         let exclusive = borrow == Some(Access::Exclusive);
-        let bindings: &[String] = match &arm.pattern {
+        let bindings: &[crate::syntax::BoundName] = match &arm.pattern {
             Pattern::Binding(name, _) => std::slice::from_ref(name),
             Pattern::Variant(_, _, names) => names,
             Pattern::Pair(names) => names,
@@ -387,7 +387,7 @@ impl Builder<'_> {
             if borrow.is_none()
                 && case.binds_owner()
                 && let Ty::Buffer(storage) = shape.ty()
-                && bindings.first().is_none_or(|name| name == "_")
+                && bindings.first().is_none_or(|(name, _)| name == "_")
             {
                 return Err(Error::new(
                     arm.span.clone(),
@@ -399,19 +399,19 @@ impl Builder<'_> {
             }
             match case {
                 Case::Ok(_)
-                    if borrow.is_none() && bindings.first().is_none_or(|name| name == "_") =>
+                    if borrow.is_none() && bindings.first().is_none_or(|(name, _)| name == "_") =>
                 {
                     self.emit(shape.ty(), Op::Payload(value), &arm.span);
                 }
                 Case::Err(e) if e.owns() => {
-                    if borrow.is_none() || bindings[0] != "_" {
+                    if borrow.is_none() || bindings[0].0 != "_" {
                         return Err(Error::new(
                             arm.span.clone(),
                             "match FinishError.Cleanup and FinishError.Both explicitly to preserve the retry handle",
                         ));
                     }
                 }
-                Case::Err(_) if borrow.is_none() && bindings[0] == "_" => {
+                Case::Err(_) if borrow.is_none() && bindings[0].0 == "_" => {
                     return Err(Error::new(
                         arm.span.clone(),
                         "cannot discard the cleanup owner, bind and release or transfer it",
@@ -419,13 +419,13 @@ impl Builder<'_> {
                 }
                 Case::Wrapped(c) => {
                     if let Some(reason) = c.payload.second {
-                        if borrow.is_some() && bindings[1] != "_" {
+                        if borrow.is_some() && bindings[1].0 != "_" {
                             return Err(Error::new(
                                 arm.span.clone(),
                                 "use match move to take the retry pair, or inspect only the first field with _ for the second",
                             ));
                         }
-                        if borrow.is_none() && bindings[1] == "_" {
+                        if borrow.is_none() && bindings[1].0 == "_" {
                             return Err(Error::new(
                                 arm.span.clone(),
                                 "cannot discard the retry pair, bind it and release or transfer the cleanup owner",
@@ -451,7 +451,7 @@ impl Builder<'_> {
         ) = case
             && self.ty(value).owns_resource()
         {
-            let ignored = bindings.iter().all(|n| n == "_");
+            let ignored = bindings.iter().all(|(n, _)| n == "_");
             match case {
                 Case::Ok(_) if ignored && borrow.is_none() && bindings.len() == 1 => {
                     return Err(Error::new(
@@ -468,7 +468,7 @@ impl Builder<'_> {
                     ));
                 }
                 Case::Wrapped(_) if case.binds_owner() => {
-                    if bindings[0] == "_" && borrow.is_none() {
+                    if bindings[0].0 == "_" && borrow.is_none() {
                         return Err(Error::new(
                             arm.span.clone(),
                             "cannot discard the cleanup owner, bind and release or transfer it",
@@ -525,7 +525,7 @@ impl Builder<'_> {
             } else {
                 fields.len() - 1 - offset
             };
-            let name = &fields[index];
+            let (name, _) = &fields[index];
             if name == "_" {
                 continue;
             }
@@ -649,6 +649,7 @@ impl Builder<'_> {
                 );
             self.names.insert(name.clone(), (id, mutable));
         }
+        self.pattern_sites(bindings);
         Ok(bindings)
     }
 }

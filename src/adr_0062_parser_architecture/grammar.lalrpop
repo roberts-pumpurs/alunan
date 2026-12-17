@@ -116,8 +116,8 @@ Source: String = { Name, <param:Name> "." <field:Name> => format!("{param}.{fiel
 Sources: Vec<String> = { <name:Source> => vec![name], "{" <List<Source>> "}" };
 CaptureAccess: crate::ownership::Access = "&" <m:"mut"?> =>
     if m.is_some() { crate::ownership::Access::Exclusive } else { crate::ownership::Access::Shared };
-Capture: StateParam = <name:Name> ":" <access:CaptureAccess> <ty:CaptureType> =>
-    StateParam { name, access, ty };
+Capture: StateParam = <binding:BoundName> ":" <access:CaptureAccess> <ty:CaptureType> =>
+    StateParam { name:binding.0, site:binding.1, access, ty };
 CaptureType: TypeName = {
     Type,
     <l:@L> "[" <item:Name> "]" <r:@R> =>
@@ -134,17 +134,17 @@ Param: Parameter = {
         if name != "self" {
             return Err(Issue::UnrecognizedToken { token:(l, Token::Name(name), r), expected:vec![":".into()] });
         }
-        Ok(Parameter::Value {mutable:false,name:name.into(),ty:TypeName{name:"(self)".into(),args:vec![],bound:None,span:l..r}})
+        Ok(Parameter::Value {mutable:false,name:name.into(),site:l..r,ty:TypeName{name:"(self)".into(),args:vec![],bound:None,span:l..r}})
     },
-    <l:@L> <name:Name> "only" <fields:BorrowedFields> <r:@R> =>
-        Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:Some(Bound::BorrowFields(fields)),span:l..r}},
-    <l:@L> "&" "mut" <name:Name> <r:@R> =>
-        Parameter::Value {mutable:false,name,ty:TypeName{name:"&mut Self".into(),args:vec![],bound:None,span:l..r}},
-    <l:@L> "&" <name:Name> <r:@R> =>
-        Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:None,span:l..r}},
-    <m:"mut"?> <name:Name> ":" <ty:ParameterType> => Parameter::Value { mutable:m.is_some(), name, ty },
-    <l:@L> <name:Name> ":" "fn" <lifetimes:("<" <List<Lifetime>> ">")?> <params:ParenList<ParameterType>> <result:("->" <ViewResult>)?> <variable:("needs" <Name>)?> <forbids:"restrictions"?> <r:@R> =>
-        Parameter::Callback { forbids:forbids.unwrap_or_default(), name, lifetimes:lifetimes.unwrap_or_default(), params, result, variable, span: l..r },
+    <l:@L> <binding:BoundName> "only" <fields:BorrowedFields> <r:@R> =>
+        Parameter::Value {mutable:false,name:binding.0,site:binding.1,ty:TypeName{name:"&Self".into(),args:vec![],bound:Some(Bound::BorrowFields(fields)),span:l..r}},
+    <l:@L> "&" "mut" <binding:BoundName> <r:@R> =>
+        Parameter::Value {mutable:false,name:binding.0,site:binding.1,ty:TypeName{name:"&mut Self".into(),args:vec![],bound:None,span:l..r}},
+    <l:@L> "&" <binding:BoundName> <r:@R> =>
+        Parameter::Value {mutable:false,name:binding.0,site:binding.1,ty:TypeName{name:"&Self".into(),args:vec![],bound:None,span:l..r}},
+    <m:"mut"?> <binding:BoundName> ":" <ty:ParameterType> => Parameter::Value { mutable:m.is_some(), name:binding.0, site:binding.1, ty },
+    <l:@L> <binding:BoundName> ":" "fn" <lifetimes:("<" <List<Lifetime>> ">")?> <params:ParenList<ParameterType>> <result:("->" <ViewResult>)?> <variable:("needs" <Name>)?> <forbids:"restrictions"?> <r:@R> =>
+        Parameter::Callback { forbids:forbids.unwrap_or_default(), name:binding.0, lifetimes:lifetimes.unwrap_or_default(), params, result, variable, span: l..r },
 };
 StoredParameter: TypeName = {
     <l:@L> <name:TypeRef> "<" <args:(<Lifetime> ",")+> <brand:NamedType> ">" <r:@R> =>
@@ -312,9 +312,9 @@ Initializer: Expr = {
 PlainLet: Statement = {
     "let" "{" <fields:(<BoundName> ",")*> ".." <rest:BoundName> ","? "}" "=" <e:Expr> => Statement::Split(fields, Some(rest), e),
     "let" <fields:OwnedFields> "=" <e:Expr> => Statement::Split(fields, None, e),
-    "let" "(" <a:Name> "," <b:Name> ")" "=" <e:Expr> => Statement::Unpack([a,b], e),
-    "let" <m:"mut"?> <name:Name> ":" <ty:Type> "=" <rhs:InitialValue> => Statement::Let(name, m.is_some(), Some(ty), rhs),
-    "let" <m:"mut"?> <name:Name> "=" <value:Initializer> => Statement::Let(name, m.is_some(), None, value),
+    "let" "(" <a:BoundName> "," <b:BoundName> ")" "=" <e:Expr> => Statement::Unpack([a,b], e),
+    "let" <m:"mut"?> <name:BoundName> ":" <ty:Type> "=" <rhs:InitialValue> => Statement::Let(name, m.is_some(), Some(ty), rhs),
+    "let" <m:"mut"?> <name:BoundName> "=" <value:Initializer> => Statement::Let(name, m.is_some(), None, value),
 };
 LetPayload: Pattern = {
     Pattern,
@@ -335,11 +335,11 @@ Simple: Statement = {
             return Err(Issue::User { error: (l..r, "use match for alternative patterns") });
         }
         let (other, omitted) = match variant.as_str() {
-            "Ok" => ("Err", Pattern::Binding("_".into(), None)),
+            "Ok" => ("Err", Pattern::Binding(("_".into(), l..r), None)),
             "Some" => ("None", Pattern::Empty),
             _ => return Err(Issue::User { error: (l..r, "let-else requires Ok(name) or Some(name), use match for other patterns") }),
         };
-        if m.is_some() || !matches!(&pattern, Pattern::Binding(name, None) if name != "_") {
+        if m.is_some() || !matches!(&pattern, Pattern::Binding((name, _), None) if name != "_") {
             return Err(Issue::User { error: (l..r, "let-else requires one immutable name, use match for other patterns") });
         }
         Ok(Statement::LetElse(Box::new(super::LetElse {
@@ -359,8 +359,8 @@ Simple: Statement = {
 };
 Control: Statement = {
     <yes:IfBranch> <no:OptionalElse> => Statement::If(yes, no),
-    <l:@L> "for" <item:Name> "from" <step:Expr> <r:@R> <body:Block> <end:@R> => {
-        if let Some(p) = positions { p.bind(&item, Space::Value, r..end); }
+    <l:@L> "for" <item:BoundName> "from" <step:Expr> <r:@R> <body:Block> <end:@R> => {
+        if let Some(p) = positions { p.bind(&item.0, Space::Value, r..end); }
         super::cursor_loop(item, step, body, l..r)
     },
     "loop" <body:Block> => Statement::Loop(body),
@@ -421,7 +421,7 @@ MatchArm: Arm = {
         Arm { variant: None, pattern: Pattern::Integer(Box::new((start, end))), body, span: l..r },
     <l:@L> <pattern:VariantPattern> <r:@R> "=>" <body:ArmBody> =>
         Arm { variant: None, pattern, body, span: l..r },
-    <l:@L> <name:Name> ":" <member:TypeRef> <r:@R> "=>" <body:ArmBody> =>
+    <l:@L> <name:BoundName> ":" <member:TypeRef> <r:@R> "=>" <body:ArmBody> =>
         Arm { variant: None, pattern: Pattern::Binding(name, Some(member)), body, span: l..r },
     <l:@L> <variant:Name> <r:@R> "=>" <body:ArmBody> =>
         Arm { variant: Some(variant), pattern: Pattern::Empty, body, span: l..r },
@@ -435,12 +435,12 @@ BoolPattern: Pattern = {
     "false" => Pattern::Bool(false),
 };
 VariantPattern: Pattern =
-    <family:TypeRef> "." <variant:Name> <binding:("(" <List<Name>> ")")?> => Pattern::Variant(family, variant, binding.unwrap_or_default());
+    <family:TypeRef> "." <variant:Name> <binding:("(" <List<BoundName>> ")")?> => Pattern::Variant(family, variant, binding.unwrap_or_default());
 Pattern: Pattern = {
-    "(" <a:Name> "," <b:Name> ")" => Pattern::Pair([a,b]),
+    "(" <a:BoundName> "," <b:BoundName> ")" => Pattern::Pair([a,b]),
     BoolPattern,
     VariantPattern,
-    <name:Name> <ty:(":" <TypeRef>)?> => Pattern::Binding(name, ty),
+    <name:BoundName> <ty:(":" <TypeRef>)?> => Pattern::Binding(name, ty),
 };
 Receiver: Expr = <e:Postfix> => {
     if let Some(p) = positions { p.receiver(&e); }

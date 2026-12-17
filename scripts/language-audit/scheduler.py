@@ -38,7 +38,7 @@ def audit(compiler, work):
     cases = [
         (edit(original, view, "&state"), f"pass a slice such as `{view}`", ["&state"]),
         (saved, "exclusive access would invalidate borrowed bytes",
-         ["state[task]", "ready(data, saved, task, reference)", view]),
+         ["state[task]", "ready(data, saved, task, reference)", view, "state"]),
         (edit(original, view, "&state[0..state.len() + 1]"), "cannot prove the slice range",
          ["&state[0..state.len() + 1]", "state.len() + 1"]),
     ]

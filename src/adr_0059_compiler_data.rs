@@ -599,6 +599,8 @@ pub struct Signature {
     pub span: Span,
     pub captures: Vec<(String, Ty)>,
     pub params: Vec<(String, Ty)>,
+    pub capture_sites: Vec<Span>,
+    pub parameter_sites: Vec<Span>,
     // Positions of consuming parameters and whether each binding is mutable.
     pub owners: std::collections::BTreeMap<usize, bool>,
     pub result: Ty,
@@ -930,6 +932,7 @@ pub struct Body {
     // The operation points to its defer. Each lowered copy has its own exit.
     pub cleanup_exits: Vec<(LocalId, SiteId)>,
     pub held: crate::adr_0023_mixed_field_borrows::Held,
+    pub binding_sites: la_arena::ArenaMap<LocalId, Span>,
     pub directory_sites: la_arena::ArenaMap<LocalId, Span>,
     pub limit_sites: la_arena::ArenaMap<LocalId, limits::Site>,
     // Each exclusive byte view keeps its immediate parent for reborrows.

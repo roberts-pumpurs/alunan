@@ -88,6 +88,10 @@ impl Loan {
                 .related(span.clone(), format!("this use still needs the {what}"))
             }
             .related(self.origin.clone(), "borrow starts here");
+            let error = match body.binding_sites.get(body.array_owner(owner)) {
+                Some(site) => error.related(site.clone(), "owner declared here"),
+                None => error,
+            };
             proofs.exclude(body, &conflict.when, conflict.overlap.as_ref(), error)?;
         }
         Ok(())
@@ -929,13 +933,19 @@ mod tests {
             );
             assert_eq!(out, expected);
         }
-        for conflict in ["buffer.clear();", "array[0] = b'z';"] {
+        for (conflict, owner) in [("buffer.clear();", "buffer"), ("array[0] = b'z';", "array")] {
             let bad = SOURCE.replace(
                 "Stdout.line(alias)?;",
                 &format!("{conflict} Stdout.line(alias)?;"),
             );
             let error = compile(&bad).err().unwrap();
             assert!(error.message.contains("borrowed bytes"), "{error:?}");
+            let start = bad.find(&format!("let mut {owner}")).unwrap() + "let mut ".len();
+            assert_eq!(error.labels()[1].1, "borrow starts here");
+            assert_eq!(
+                error.labels()[2],
+                (start..start + owner.len(), "owner declared here".into())
+            );
         }
         let source = include_str!("../tests/programs/early-clear.alu");
         let error = compile(source).err().unwrap().render("bad.alu", source);
@@ -961,6 +971,24 @@ mod tests {
 #[cfg(test)]
 mod subslices {
     use crate::compiler::compile;
+
+    #[test]
+    fn loan_owner_follows_a_mutable_reborrow_to_its_parameter() {
+        let source = "fn update(data: &mut [u8]) -> Unit {
+            let part = &mut data[0..data.len()];
+            let saved = &part[0..part.len()];
+            part[0] = 0u8;
+            discard saved.len();
+        }";
+        let error = compile(source).err().unwrap();
+        assert_eq!(&source[error.span.clone()], "part[0]");
+        assert_eq!(&source[error.labels()[1].0.clone()], "&part[0..part.len()]");
+        let start = source.find("data:").unwrap();
+        assert_eq!(
+            error.labels()[2],
+            (start..start + "data".len(), "owner declared here".into())
+        );
+    }
 
     #[test]
     fn original_owner_stays_borrowed_through_slices_and_calls() {

@@ -10,7 +10,10 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
     {
         return Err(Error::new(header.span, "a trait method starts with &self"));
     }
-    let mutable = matches!(header.params.remove(0),Parameter::Value{ty,..} if ty.name=="&mut Self");
+    let Parameter::Value { ty, site, .. } = header.params.remove(0) else {
+        unreachable!()
+    };
+    let mutable = ty.name == "&mut Self";
     if !header.generics.is_empty() {
         return Err(Error::new(
             header.span,
@@ -18,6 +21,7 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
         ));
     }
     let mut sig = signature(defs, header, &[])?;
+    sig.parameter_sites.insert(0, site);
     if mutable {
         sig.receiver_access = crate::ownership::Access::Exclusive;
     }
