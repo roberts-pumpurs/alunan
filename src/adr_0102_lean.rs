@@ -100,6 +100,7 @@ fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
         Ty::U64 => Some(".u64"),
         Ty::Usize => Some(".usize"),
         Ty::Bytes => Some(".bytes"),
+        Ty::Arguments => Some(".arguments"),
         Ty::Unit => Some(".unit"),
         Ty::Optional(OptionItem::U8) => Some(".optionalByte"),
         Ty::Result(payload @ (ResultShape::Scalar(_) | ResultShape::OptionalByte), errors) => {
@@ -134,7 +135,6 @@ fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
         | Ty::Error(..)
         | Ty::BorrowedError(..)
         | Ty::Text
-        | Ty::Arguments
         | Ty::TextParts
         | Ty::RecordSlice(_)
         | Ty::ByteArray

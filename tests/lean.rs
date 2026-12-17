@@ -350,6 +350,14 @@ fn lending_export_requires_an_exclusive_whole_record_loan() {
             "{error}"
         );
     }
+    let early = source.replace("pause();", "pause(); discard pairs.next();");
+    fs::write(&file, early).unwrap();
+    let error = export(&file, "main").unwrap_err();
+    assert!(
+        error.contains("invalidate borrowed bytes") && error.contains("discard pairs.next()"),
+        "{error}"
+    );
+
     let conflict = source.replace("match &saved", "discard pairs.next(); match &saved");
     fs::write(&file, conflict).unwrap();
     let error = export(&file, "nextOrReset").unwrap_err();
