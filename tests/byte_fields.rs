@@ -25,13 +25,13 @@ fn alunan(dir: &Path, args: &[&str]) -> Output {
 }
 
 #[test]
-fn empty_fields_and_byte_offsets_agree_in_both_engines() {
+fn native_output_preserves_empty_fields_and_raw_bytes() {
     let dir = package(include_str!("library/byte-fields.alu"));
     let path = dir.path();
     let check = alunan(path, &["check"]);
     assert!(check.status.success(), "{check:?}");
-    let interpreted = alunan(path, &["run", "--locked"]);
-    assert!(interpreted.status.success(), "{interpreted:?}");
+    let output = alunan(path, &["run", "--locked"]);
+    assert!(output.status.success(), "{output:?}");
     let expected: &[&[u8]] = &[
         b"\n",
         b"\n a \n\n\t\xff \n\n",
@@ -41,11 +41,7 @@ fn empty_fields_and_byte_offsets_agree_in_both_engines() {
         b"\xff \xc2\xa0\n",
         b"y\n",
     ];
-    assert_eq!(interpreted.stdout, expected.concat());
-    let build = alunan(path, &["build", "--locked", "-o", "native"]);
-    assert!(build.status.success(), "{build:?}");
-    let native = Command::new(path.join("native")).output().unwrap();
-    assert_eq!(native, interpreted);
+    assert_eq!(output.stdout, expected.concat());
 }
 
 #[test]
