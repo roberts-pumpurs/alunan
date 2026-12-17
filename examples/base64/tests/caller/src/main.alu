@@ -1,0 +1,19 @@
+use base64::{base64 as encode, EncodeError};
+use core::bytes::equal;
+
+fn main() -> Int {
+    let mut buffer = [0u8; 24];
+    let Ok(nonceLen) = encode(b"the sample nonce", &mut buffer) else { return 1; };
+    if !equal(&buffer[0..nonceLen], b"dGhlIHNhbXBsZSBub25jZQ==") { return 2; }
+
+    let Ok(binaryLen) = encode(b"\xfb\xff\xff\x00\x01", &mut buffer) else { return 3; };
+    if !equal(&buffer[0..binaryLen], b"+///AAE=") { return 4; }
+
+    let mut short = [b'!'; 5];
+    match encode(b"foox", &mut short) {
+        Ok(_) => { return 5; },
+        Err(EncodeError.Full) => {},
+    };
+    if !equal(&short[0..5], b"Zm9v!") { return 6; }
+    0
+}
