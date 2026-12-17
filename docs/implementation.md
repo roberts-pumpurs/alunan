@@ -68,6 +68,10 @@ first caller. Each step below can fail independently.
 - [x] [Resolve](adr/0401-task-graph.md) forward references, reject duplicate edges and cycles,
       and run a diamond graph with either sibling finishing first.
       Failed prerequisites and cancellation must prevent launch.
+- [x] [Return a payload enum in Ok](adr/0403-payload-enum-results.md).
+      Check moves, borrows and exhaustiveness in both engines.
+- [ ] Replace the scheduler's unused index for `Wait` and `Done` with
+      variants that carry no index.
 - [x] [Plan the example manifest](adr/0404-task-planning.md). Compare
       the order in both engines and reject a malformed graph before
       emitting a task name.

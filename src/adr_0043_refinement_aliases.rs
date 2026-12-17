@@ -212,6 +212,12 @@ impl Aliases {
         }
         // An alias or a wrapper can precede the enum it contains.
         self.payloads = payloads;
+        // Result aliases resolve before the fields of their success enums.
+        for alias in self.names.values() {
+            if let Alias::Value(Ty::Result(ResultShape::Payload(member), _)) = alias {
+                self.check_success_enum(*member)?;
+            }
+        }
         for (group, site, sole) in causes {
             self.check_payload(group, &site, sole)?;
         }
@@ -280,6 +286,29 @@ impl Aliases {
 
     pub fn fieldless_enum(&self, member: Errors) -> bool {
         self.leaf(member) && self.enums.iter().any(|e| e.member == member)
+    }
+
+    fn check_success_enum(&self, member: Errors) -> Result<()> {
+        let decl = self.enums.iter().find(|e| e.member == member).unwrap();
+        for (index, variant) in decl.variants.iter().enumerate() {
+            let Some(payload) = self.payloads.get(&(member, index)) else {
+                continue;
+            };
+            if payload.second.is_none()
+                && let Field::Value(value) = payload.first
+                && matches!(value.shape(), ResultShape::Scalar(_))
+            {
+                continue;
+            }
+            return Err(Error::new(
+                decl.span.clone(),
+                format!(
+                    "{}.{variant} can carry only one scalar as a Result success",
+                    decl.name
+                ),
+            ));
+        }
+        Ok(())
     }
 
     pub fn payload(&self, member: Errors, index: usize) -> Option<Payload> {
@@ -659,12 +688,21 @@ impl Aliases {
             ("Float", []) => Ok(Ty::Float),
             ("usize", []) => Ok(Ty::Usize),
             ("Result", [value, err]) => {
-                let success = ResultShape::success(self.ty(value)?).ok_or_else(|| {
-                    Error::new(
-                        value.span.clone(),
-                        "expected a scalar, Option<u8>, scalar union, supported struct or supported nested Result",
-                    )
-                })?;
+                let success = if value.args.is_empty()
+                    && value.bound.is_none()
+                    && let Some(member) = self.errors(&value.name)
+                    && self.wrappers.contains(&member)
+                {
+                    self.check_success_enum(member)?;
+                    ResultShape::Payload(member)
+                } else {
+                    ResultShape::success(self.ty(value)?).ok_or_else(|| {
+                        Error::new(
+                            value.span.clone(),
+                            "expected a scalar, Option<u8>, scalar union, supported enum, struct or nested Result",
+                        )
+                    })?
+                };
                 Ok(Ty::Result(success, Errors::parse(err, self)?))
             }
             _ => Err(Error::new(

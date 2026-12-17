@@ -14,6 +14,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
     body.limit_sites = ArenaMap::new();
     body.directory_sites = ArenaMap::new();
     body.slice_parents = ArenaMap::new();
+    body.success_enums = Default::default();
     body.event_loops = ArenaMap::new();
     for block in body.blocks.values_mut() {
         // A direct guard ends in a fresh, unnamed call temporary. Its

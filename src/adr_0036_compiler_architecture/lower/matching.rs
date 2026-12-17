@@ -590,6 +590,9 @@ impl Builder<'_> {
                     };
                     self.borrowed_payload(r, exclusive, projection, &arm.span)
                 }
+                Test::Result(Case::Ok(_), Some(ResultShape::Payload(member))) => {
+                    self.emit(error_type(member), Op::Payload(value), &arm.span)
+                }
                 Test::Result(Case::Ok(_), success) => {
                     self.emit(success.unwrap().ty(), Op::Payload(value), &arm.span)
                 }

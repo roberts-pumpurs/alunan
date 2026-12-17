@@ -92,6 +92,9 @@ The [planner](adr/0404-task-planning.md) connects the
 [dependency graph](adr/0401-task-graph.md). For the
 [package manifest](../examples/task-config/tasks.toml) it prints `check`,
 `format`, `lint` and `test` in that order. A cycle leaves stdout empty.
+A [payload enum](adr/0403-payload-enum-results.md) can attach the task
+index to `Launch.Start` alone. The released scheduler still uses a
+separate kind and index.
 The preview assumes each command succeeds. The [serial runner](adr/0411-task-execution.md)
 [prepares every request](adr/0407-task-command.md) before launching
 [granted tools](adr/0402-granted-tools.md). When the format check fails,

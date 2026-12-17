@@ -284,6 +284,25 @@ fn write_all_requires_the_checked_count_and_exact_failure_variants() {
 }
 
 #[test]
+fn payload_enum_export_names_the_unsupported_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("schedule.alu");
+    fs::write(
+        &file,
+        "enum Launch { Start(usize), Wait, Done }
+enum GraphError { Cycle }
+fn claim() -> Result<Launch, GraphError> { Ok(Launch.Start(0)) }",
+    )
+    .unwrap();
+    let error = export(&file, "claim").unwrap_err();
+    assert!(
+        error.contains("Lean export does not support type Result<Launch, GraphError>")
+            && error.contains("schedule.alu:3:"),
+        "{error}"
+    );
+}
+
+#[test]
 fn cursor_export_preserves_the_error_declaration_and_rejects_larger_layouts() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("cursor.alu");

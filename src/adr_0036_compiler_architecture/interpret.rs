@@ -914,10 +914,7 @@ impl Program {
                             case.matches(value.result().map_err(Fault::outer), tag) as usize
                         )
                     }
-                    Op::Payload(id) if body.locals[*id].0.nested_result() => {
-                        let Value::NestedSuccess(inner) = get(*id) else {
-                            unreachable!("checked nested success")
-                        };
+                    Op::Payload(id) if let Value::NestedSuccess(inner) = get(*id) => {
                         Value::load_result(*inner)
                     }
                     Op::Payload(id) | Op::UnwrapError(id, 0)
@@ -1576,7 +1573,9 @@ impl Program {
                     {
                         get(*value).copy()
                     }
-                    Op::Ok(value) if body.locals[instr.dest].0.nested_result() => {
+                    Op::Ok(value)
+                        if matches!(body.locals[*value].0, Ty::Error(_) | Ty::Result(..)) =>
+                    {
                         Value::NestedSuccess(get(*value).save_result())
                     }
                     Op::Ok(value)
