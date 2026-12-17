@@ -1,0 +1,39 @@
+use core::bytes::equal;
+use task_key::sha256;
+use task_key::sha256::{finish, update};
+
+fn testEmptyWithDirtyTail() -> Bool {
+    let mut state = sha256();
+    let mut tail = [0xffu8; 64];
+    let mut digest = [0u8; 32];
+    finish(&mut state, &mut tail, &mut digest);
+    equal(&digest[0..32], b"\xe3\xb0\xc4\x42\x98\xfc\x1c\x14\x9a\xfb\xf4\xc8\x99\x6f\xb9\x24\x27\xae\x41\xe4\x64\x9b\x93\x4c\xa4\x95\x99\x1b\x78\x52\xb8\x55")
+}
+
+fn testSplitAcrossBlock() -> Bool {
+    let mut state = sha256();
+    let mut tail = [0xffu8; 64];
+    let mut data = [0u8; 129];
+    let mut i = 0;
+    while i < 129 {
+        data[i] = lowByte(i);
+        i += 1;
+    }
+    if !update(&mut state, &mut tail, &data[0..3]) { return false; }
+    if !update(&mut state, &mut tail, b"") { return false; }
+    if !update(&mut state, &mut tail, &data[3..17]) { return false; }
+    if !update(&mut state, &mut tail, &data[17..129]) { return false; }
+    let mut digest = [0u8; 32];
+    finish(&mut state, &mut tail, &mut digest);
+    equal(&digest[0..32], b"\x50\x99\xc6\xa5\x62\x03\xf9\x68\x7f\x7d\x33\xf4\xbf\xdf\x57\x6d\x31\xdc\x91\xf6\xb6\x95\xec\xea\x38\xb2\x77\x0c\x87\x63\x11\x35")
+}
+
+fn testPaddingNeedsSecondBlock() -> Bool {
+    let mut state = sha256();
+    let mut tail = [0xffu8; 64];
+    let mut digest = [0u8; 32];
+    let mut data = [b'a'; 56];
+    if !update(&mut state, &mut tail, &data[0..56]) { return false; }
+    finish(&mut state, &mut tail, &mut digest);
+    equal(&digest[0..32], b"\xb3\x54\x39\xa4\xac\x6f\x09\x48\xb6\xd6\xf9\xe3\xc6\xaf\x0f\x5f\x59\x0c\xe2\x0f\x1b\xde\x70\x90\xef\x79\x70\x68\x6e\xc6\x73\x8a")
+}
