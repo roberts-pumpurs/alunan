@@ -248,6 +248,8 @@ The [WebSocket subscriber](adr/0734-issue-live.md) received one message
 matching the successful reply and the saved event. The tracker checks
 the session again before each send. A disconnected reader must fetch
 the current issue over HTTP. The server keeps no replay queue.
+[Local counters](adr/0735-issue-telemetry.md) distinguish an edit from
+each completed send. The 64 most recent records contain only event names.
 
 [`alunan check --json`](adr/0700-check-diagnostics.md) reports byte ranges
 in saved files. In the search package, replacing `args.index` with

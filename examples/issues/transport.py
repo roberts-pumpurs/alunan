@@ -9,10 +9,27 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from telemetry import HTTP_EVENTS
+
 ADAPTER = Path(__file__).resolve().parents[1] / "issue-storage/adapter.py"
 MAX_REQUEST = 5120
 MAX_PEERS = 32
 PEER_SECONDS = 2
+
+
+@dataclass(frozen=True)
+class Config:
+    max_peers: int = MAX_PEERS
+    peer_seconds: int = PEER_SECONDS
+
+    def __post_init__(self):
+        if type(self.max_peers) is not int or not 1 <= self.max_peers <= MAX_PEERS:
+            raise ValueError(f"max_peers must be an integer in 1..{MAX_PEERS}")
+        if type(self.peer_seconds) is not int or not 1 <= self.peer_seconds <= PEER_SECONDS:
+            raise ValueError(f"peer_seconds must be an integer in 1..{PEER_SECONDS}")
+
+
+DEFAULT_CONFIG = Config()
 
 
 @dataclass(frozen=True)
@@ -23,7 +40,7 @@ class Service:
     authorize_live: Callable[[bytes], Awaitable[bool]] = field(repr=False)
 
 
-async def _exchange(child, data, on_edit, *, live):
+async def _exchange(child, data, *, live):
     child.stdin.write(struct.pack(">H", 0 if live else len(data)) + data)
     await child.stdin.drain()
     read = child.stdout.readexactly
@@ -41,14 +58,19 @@ async def _exchange(child, data, on_edit, *, live):
         raise ValueError("invalid reply size")
     header = await read(head)
     body = await read(size)
-    if tag == b"E" and on_edit is not None:
-        on_edit(body)
-    return header + body
+    _, status, _ = header.split(b" ", 2)
+    event = "edited" if tag == b"E" else HTTP_EVENTS.get(status)
+    if event is None:
+        raise ValueError("invalid reply status")
+    return event, header, body
 
 
 @asynccontextmanager
-async def launch(binary, directory, *, on_edit=None, adapter=ADAPTER):
-    """Use a trusted private directory. The optional edit callback must not block."""
+async def launch(binary, directory, *, on_edit=None, adapter=ADAPTER,
+                 config: Config = DEFAULT_CONFIG, record: Callable[[str], None] = lambda _: None):
+    """Use a trusted private directory. The edit and record callbacks must not block."""
+    if not isinstance(config, Config):
+        raise TypeError("expected Config")
     directory = Path(directory)
     directory.mkdir(mode=0o700, exist_ok=True)
     info = directory.lstat()
@@ -69,15 +91,25 @@ async def launch(binary, directory, *, on_edit=None, adapter=ADAPTER):
     peers = {}
     checks = set()
     failure = None
+    service = None
 
     async def exchange(data, *, live):
         nonlocal failure
+        reply = None
         try:
-            return await asyncio.wait_for(_exchange(child, data, on_edit, live=live), 10)
+            result = await asyncio.wait_for(_exchange(child, data, live=live), 10)
+            if live or result is None:
+                return result
+            event, header, body = result
+            reply = header + body
+            record(event)
+            if event == "edited" and on_edit is not None:
+                on_edit(body)
         except Exception as error:  # noqa: BLE001 - Propagate callback failures through launch.
             failure = error
             server.close()
-            return None
+            record("failed")
+        return reply
 
     async def check_live(field):
         async with pipe:
@@ -97,6 +129,7 @@ async def launch(binary, directory, *, on_edit=None, adapter=ADAPTER):
     async def serve(reader, writer, deadline):
         timer = loop.call_at(deadline, writer.close)
         prefix = b""
+        reply = None
         try:
             while len(prefix) < MAX_REQUEST:
                 chunk = await reader.read(MAX_REQUEST - len(prefix))
@@ -119,24 +152,32 @@ async def launch(binary, directory, *, on_edit=None, adapter=ADAPTER):
             timer.cancel()
             writer.close()
             del peers[writer]
+            if reply is None:
+                record("http_abandoned")
 
     def accept(reader, writer):
-        if len(peers) >= MAX_PEERS or not server.is_serving():
+        if not server.is_serving():
             writer.close()
             return
-        peers[writer] = loop.create_task(serve(reader, writer, loop.time() + PEER_SECONDS))
+        if len(peers) >= config.max_peers:
+            writer.close()
+            record("http_busy")
+            return
+        peers[writer] = loop.create_task(serve(reader, writer, loop.time() + config.peer_seconds))
 
     try:
         child.stdin.write(b"issues/2\n")
         await child.stdin.drain()
         roles = await asyncio.wait_for(child.stdout.readexactly(62), 10)
         server = await asyncio.start_server(
-            accept, "127.0.0.1", 0, limit=MAX_REQUEST, backlog=MAX_PEERS,
+            accept, "127.0.0.1", 0, limit=MAX_REQUEST, backlog=config.max_peers,
             start_serving=False,
         )
         try:
             await server.start_serving()
-            yield Service(server.sockets[0].getsockname(), roles[:31], roles[31:], authorize_live)
+            service = Service(server.sockets[0].getsockname(), roles[:31], roles[31:], authorize_live)
+            record("started")
+            yield service
         finally:
             server.close()
             for writer in peers:
@@ -153,5 +194,8 @@ async def launch(binary, directory, *, on_edit=None, adapter=ADAPTER):
             child.kill()
             await child.wait()
             raise
+        finally:
+            if service is not None:
+                record("stopped")
     if status:
         raise ChildProcessError(f"issues exited with status {status}")

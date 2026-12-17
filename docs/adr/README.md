@@ -255,6 +255,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0732. Issue two temporary roles for a local tracker](0732-issue-sessions.md)
 * [0733. Serve issue edits from one launch thread](0733-issue-tracker.md)
 * [0734. Deliver committed edits to authorized WebSocket subscribers](0734-issue-live.md)
+* [0735. Count confirmed edits and live sends separately](0735-issue-telemetry.md)
 
 ### Hardware libraries
 

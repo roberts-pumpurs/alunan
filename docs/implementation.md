@@ -195,6 +195,8 @@ needs one observable result across the service, database and live clients.
       subscriptions. A denied edit must leave both the issue and event log unchanged.
 - [x] [Observe one message for the winning edit](adr/0734-issue-live.md)
       on a second client. Restart with saved data and shut down with a slow peer.
+- [x] [Configure HTTP limits and record tracker events](adr/0735-issue-telemetry.md).
+      Compare one edit with two sends. Exclude credentials and request data.
 - [x] [Report original source ranges](adr/0700-check-diagnostics.md) for a
       saved file. Check edits, related locations and repairs across modules.
 - [x] [Display diagnostics in Vim](adr/0701-saved-diagnostics.md).

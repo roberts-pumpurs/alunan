@@ -8,6 +8,7 @@ import asyncio
 import io
 import logging
 import socket
+from collections import Counter
 from contextlib import AsyncExitStack
 
 from live import MAX_PEERS, QUEUE_SIZE, Subscribers
@@ -61,7 +62,8 @@ async def sessions():
             raise ValueError(READER)
         return field in allowed
 
-    events = Subscribers()
+    records = []
+    events = Subscribers(record=records.append)
     async with events.listen(authorize) as address:
         await rejected(address, [], 401)
         await rejected(address, AUTH + [("authorization", READER.decode())], 401)
@@ -89,6 +91,8 @@ async def sessions():
                 await rejected(address, AUTH, 401)
                 await editor.send("unexpected")
                 await disconnected(editor)
+    if Counter(records) != {"denied": 6, "subscribed": 2, "sent": 10}:
+        raise AssertionError("incorrect authorization or delivery counts")
 
 
 async def pending_authorization():
@@ -99,7 +103,8 @@ async def pending_authorization():
             await asyncio.Future()
         return field in (READER, EDITOR)
 
-    events = Subscribers()
+    records = []
+    events = Subscribers(record=records.append)
     async with (
         events.listen(authorize) as address,
         subscribe(address) as reader,
@@ -112,19 +117,29 @@ async def pending_authorization():
             await received(editor, body)
         async with asyncio.timeout(1):
             await disconnected(reader)
+        if records.count("slow") != 1:
+            raise AssertionError("expected one slow reader")
+        for _ in range(QUEUE_SIZE + 3):
+            events.publish(b"burst")
+        await disconnected(editor)
+        if records.count("slow") != 2:
+            raise AssertionError("expected one more slow peer after repeated overflow")
 
 
 async def cancelled_authorization():
     async def authorize(field):
         raise asyncio.CancelledError
 
-    events = Subscribers()
+    records = []
+    events = Subscribers(record=records.append)
     async with events.listen(authorize) as address, asyncio.timeout(3):
         try:
             async with subscribe(address):
                 raise AssertionError("upgraded after cancellation")
         except (InvalidMessage, ConnectionError):
             pass
+    if records:
+        raise AssertionError("cancelled authorization produced a decision")
 
 
 async def capacity():

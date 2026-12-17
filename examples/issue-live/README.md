@@ -17,6 +17,7 @@ alunan check --locked
 alunan lint --locked
 uv run verify_peers.py
 uv run verify_live.py "$(command -v alunan)"
+uv run verify_ops.py "$(command -v alunan)"
 ```
 
 The [peer checks](verify_peers.py) exercise the listener with a paused
@@ -57,3 +58,16 @@ Each message contains the JSON text of one successful edit, including
 cannot receive new edits. If the socket closes, fetch the current issue
 over HTTP. A new subscription starts empty, even after a restart.
 [ADR 0734](../../docs/adr/0734-issue-live.md) explains the delivery limits.
+
+## Count live sends
+
+Use one [recorder](../issues/telemetry.py) for the launcher and the
+listener. In the example above, import `Telemetry` from `telemetry`
+alongside the import from `transport`. Create `log = Telemetry()`.
+Pass `record=log.record` to both `Subscribers` and `launch`. Keep
+`on_edit=peers.publish` to deliver the bodies.
+
+Read `log.snapshot()` after the listeners close. Expect one `edited`
+and one `sent` for the example. The [two-subscriber check](verify_ops.py)
+compares both messages with one saved edit. [ADR 0735](../../docs/adr/0735-issue-telemetry.md)
+explains which outcomes the counters can distinguish.

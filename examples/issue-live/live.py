@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 
 from websockets.asyncio.server import ServerConnection, serve
@@ -16,19 +17,21 @@ _LOG.disabled = True
 
 
 class Subscribers:
-    def __init__(self):
+    def __init__(self, *, record: Callable[[str], None] = lambda _: None):
         self._peers = set()
+        self._record = record
 
     def publish(self, body: bytes):
         for peer in self._peers:
             try:
                 peer.queue.put_nowait(body)
             except asyncio.QueueFull:
-                peer.transport.abort()
+                peer.abort_slow()
 
     @asynccontextmanager
     async def listen(self, authorize_live):
         peers = self._peers
+        record = self._record
 
         class Peer(ServerConnection):
             deadline = None
@@ -39,9 +42,14 @@ class Subscribers:
                 if len(self.server.handler_tasks) > MAX_PEERS:
                     transport.abort()
 
+            def abort_slow(self):
+                if not self.transport.is_closing():
+                    self.transport.abort()
+                    record("slow")
+
             def pause_writing(self):
                 super().pause_writing()
-                self.deadline = self.loop.call_later(PEER_SECONDS, self.transport.abort)
+                self.deadline = self.loop.call_later(PEER_SECONDS, self.abort_slow)
 
             def resume_writing(self):
                 self.deadline.cancel()
@@ -73,12 +81,14 @@ class Subscribers:
                 return response
             peer.field = fields[0].encode("latin-1") if len(fields) == 1 else b""
             if not peer.field or not await authorized(peer):
+                record("denied")
                 denied = peer.respond(401, "Unauthorized\n")
                 denied.headers["WWW-Authenticate"] = "Bearer"
                 return denied
             if not peer.transport.is_closing():
                 peer.queue = asyncio.Queue(QUEUE_SIZE)
                 peers.add(peer)
+                record("subscribed")
             return response
 
         async def send_edits(peer):
@@ -86,9 +96,11 @@ class Subscribers:
                 while True:
                     body = await peer.queue.get()
                     if not await authorized(peer):
+                        record("denied")
                         await peer.close(1008)
                         return
                     await peer.send(body, text=True)
+                    record("sent")
             except ConnectionClosed:
                 pass
 
