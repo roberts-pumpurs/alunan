@@ -40,6 +40,8 @@ pub struct Handler {
 
 #[derive(Default)]
 pub struct Definitions {
+    pub generic_functions:
+        std::collections::BTreeMap<String, crate::aliases::generics::GenericFunction>,
     pub constants: crate::adr_0035_library_policies::constants::Constants,
     pub methods: Vec<crate::adr_0022_receiver_fields::Method>,
     pub traits: Vec<crate::adr_0006_traits_and_effects::Trait>,

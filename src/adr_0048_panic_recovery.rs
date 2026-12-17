@@ -14,6 +14,7 @@ fn read_only(ty: Ty) -> bool {
         Ty::FieldRef
         | Ty::SelectedField(..)
         | Ty::ResultRef
+        | Ty::Parameter(_)
         | Ty::Variable
         | Ty::ByteArray
         | Ty::ByteRef(Access::Exclusive)

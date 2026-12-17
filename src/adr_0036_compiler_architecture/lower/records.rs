@@ -22,6 +22,7 @@ impl Builder<'_> {
         name: &str,
         fields: &[FieldInit],
         span: &Span,
+        expected: Option<Ty>,
     ) -> Result<(Ty, Op)> {
         if self.defs.aliases.capabilities.lookup(name).is_some() {
             return Err(Error::new(
@@ -29,9 +30,46 @@ impl Builder<'_> {
                 format!("only the host can issue {name}, take a borrowed capability parameter"),
             ));
         }
-        let Some(mut record) = self.defs.aliases.record(name) else {
-            return Err(Error::new(span.clone(), format!("unknown struct `{name}`")));
+        let aliases = &self.defs.aliases;
+        let mut inferred = Vec::new();
+        let mut record = if let Some(template) = aliases.generic_records.get(name) {
+            if let Some(Ty::Record(record)) =
+                expected.filter(|ty| template.arguments(*ty).is_some())
+            {
+                record
+            } else {
+                let mut args = vec![None; template.parameters.len()];
+                for field in fields {
+                    let Some((_, pattern)) =
+                        template.fields.iter().find(|(f, _)| f.name == field.name)
+                    else {
+                        return Err(Error::new(
+                            field.span.clone(),
+                            format!("{name} has no field `{}`", field.name),
+                        ));
+                    };
+                    let value =
+                        self.expr_with_type(&field.value, pattern.substitute(aliases, &args)?)?;
+                    pattern.infer(aliases, &mut args, self.ty(value), &field.value.span)?;
+                    inferred.push(value);
+                }
+                let types = args
+                    .into_iter()
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| {
+                        Error::new(
+                            span.clone(),
+                            format!("missing field to infer type arguments for {name}"),
+                        )
+                    })?;
+                template.instantiate(aliases, &types)?
+            }
+        } else {
+            aliases
+                .record(name)
+                .ok_or_else(|| Error::new(span.clone(), format!("unknown struct `{name}`")))?
         };
+        let mut inferred = inferred.into_iter();
         let decl = self.defs.aliases.records.get(record);
         // Evaluate expressions in source order. The finished value uses
         // declaration order so every caller agrees on the layout.
@@ -47,7 +85,9 @@ impl Builder<'_> {
                 ));
             }
             let field = &decl.fields[index];
-            let input = if field.ty.owns_file() {
+            let input = if let Some(id) = inferred.next() {
+                id
+            } else if field.ty.owns_file() {
                 let id = self.expr(value)?;
                 let actual = self.ty(id);
                 let Some(scope) = actual.file_scopes().next() else {

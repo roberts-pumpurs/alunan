@@ -65,6 +65,7 @@ fn supported(ty: Ty) -> bool {
         | Ty::OwnedFile(_)
         | Ty::Capability(..)
         | Ty::AppendDir(_)
+        | Ty::Parameter(_)
         | Ty::Variable => false,
         _ => true,
     }

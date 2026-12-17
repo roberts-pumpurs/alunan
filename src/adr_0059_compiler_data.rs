@@ -57,6 +57,7 @@ pub enum Ty {
     SelfRef(crate::adr_0035_library_policies::Record, Option<usize>),
     Fields(crate::adr_0035_library_policies::Record, Option<usize>),
     Record(crate::adr_0035_library_policies::Record),
+    Parameter(usize),
     Variable,
     Never,
     Bool,
@@ -449,6 +450,7 @@ impl Ty {
             }
             Self::FieldRef => "field reference",
             Self::ResultRef => "borrowed result",
+            Self::Parameter(i) => return format!("type parameter {}", i + 1),
             Self::Variable => "type parameter",
             Self::Never => "Never",
             Self::Bool => "Bool",

@@ -1,6 +1,7 @@
 //! A callback that can raise changes the return convention of its callers.
 //! Share a body across all callbacks with the same control effects. Keep
 //! ordinary service requirements bound at the caller, as before.
+use super::super::lower::{PendingBody, Specialization};
 use super::*;
 use crate::{
     adr_0035_library_policies::Record,
@@ -12,6 +13,7 @@ use std::collections::HashMap;
 
 #[derive(Default, Clone)]
 pub struct Instance {
+    pub generic: Option<Specialization>,
     pub directories: Vec<(usize, usize)>,
     pub library: bool,
     pub source: usize,
@@ -649,7 +651,7 @@ impl Directories {
     }
 }
 
-// Check every source body, including generic helpers with no callers.
+// Check source signatures and queue newly inferred specializations.
 // Lowering fixes the receiver type even through a forwarding helper.
 // Queue each concrete (helper, record) once, before checking recursion.
 pub fn lower_all(
@@ -661,6 +663,15 @@ pub fn lower_all(
 ) -> Result<Vec<super::super::lower::Lowered>> {
     use crate::data::{Op, Target};
     let mut variants = HashMap::new();
+    for template in defs.generic_functions.values() {
+        let (generic, signature) = Specialization::abstract_body(defs, template)?;
+        instances.push(Instance {
+            generic: Some(generic),
+            source: signatures.len(),
+            ..Instance::default()
+        });
+        signatures.push(signature);
+    }
     let mut directories = Directories::default();
     let mut results = Vec::with_capacity(instances.len());
     while results.len() < instances.len() {
@@ -679,7 +690,10 @@ pub fn lower_all(
             defs,
             signatures,
             i,
-            &trees[instance.source],
+            match &instance.generic {
+                Some(generic) => &defs.generic_functions[&generic.name].body,
+                None => &trees[instance.source],
+            },
             instance,
             lints,
             suspension_sites.filter(|_| !instance.library),
@@ -697,14 +711,21 @@ pub fn lower_all(
             }
         }
         if let Ok(lowered) = &mut result {
-            for (signature, body) in lowered.library.drain(..) {
-                instances.push(Instance {
-                    source: trees.len(),
-                    library: true,
-                    ..Instance::default()
-                });
+            for (signature, body) in lowered.pending.drain(..) {
+                let mut instance = Instance::default();
+                match body {
+                    PendingBody::Library(body) => {
+                        instance.source = trees.len();
+                        instance.library = true;
+                        trees.push(body);
+                    }
+                    PendingBody::Generic(generic) => {
+                        instance.source = signatures.len();
+                        instance.generic = Some(generic);
+                    }
+                }
+                instances.push(instance);
                 signatures.push(signature);
-                trees.push(body);
             }
         }
         if let Ok(lowered) = &mut result

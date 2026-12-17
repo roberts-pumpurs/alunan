@@ -1,0 +1,3 @@
+pub struct Hit<T> { pub line: usize, pub value: T }
+
+pub fn value<T>(hit: Hit<T>) -> T { hit.value }

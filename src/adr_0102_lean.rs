@@ -130,6 +130,7 @@ fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
         | Ty::SelfRef(..)
         | Ty::Fields(..)
         | Ty::Record(..)
+        | Ty::Parameter(_)
         | Ty::Variable
         | Ty::Never
         | Ty::Error(..)

@@ -311,7 +311,7 @@ impl Builder<'_> {
         let existing = self
             .signatures
             .iter()
-            .chain(self.library.iter().map(|(s, _)| s))
+            .chain(self.pending.iter().map(|(s, _)| s))
             .position(|s| {
                 matches!(s.result, Ty::Result(_, e) if e == member) && s.name.starts_with("finish<")
             });
@@ -325,8 +325,9 @@ impl Builder<'_> {
                 &[],
                 super::super::resolve::Scope::Library,
             )?;
-            let id = self.signatures.len() + self.library.len();
-            self.library.push((signature, source.body));
+            let id = self.signatures.len() + self.pending.len();
+            self.pending
+                .push((signature, PendingBody::Library(source.body)));
             id
         };
         Ok((
