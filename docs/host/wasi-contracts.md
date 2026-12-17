@@ -151,7 +151,8 @@ and async waits. No wasi:io resource or permit import exists there.
 
 These effects require a host-selected descriptor or preopen grant.
 [readPreopened](../adr/0176-wasi-input.md) implements a bounded read
-of a single component under one granted directory on 0.2.12.
+of a single component under one granted directory on 0.2.12 and
+[0.3.3](../adr/0209-wasi-file-stream.md).
 They expose WASI's own guarantees. Neither version supplies all the
 proofs for `FsOpenRead`, `FsOpenAppend`, `FsRead`, `FsAppend`, `FsSync`
 and `FsClose` as a complete file API. Keep the milestone refusal even

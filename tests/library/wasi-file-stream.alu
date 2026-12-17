@@ -1,0 +1,29 @@
+use std::wasi::{WasiPreopens, WasiOpen, WasiFileRead, WasiFileError, readPreopened};
+
+fn main() -> Int needs WasiPreopens, WasiOpen, WasiFileRead, Stall {
+    let mut storage = [0u8; 4097];
+    match readPreopened(b"missing", &mut storage) {
+        Err(WasiFileError.Open(code)) => {if code != 19 {return 1;}},
+        Err(_) => {return 2;}, Ok(_) => {return 3;},
+    };
+    match readPreopened(b"directory", &mut storage) {
+        Err(WasiFileError.Read(code)) => {if code != 13 {return 4;}},
+        Err(_) => {return 5;}, Ok(_) => {return 6;},
+    };
+    match readPreopened(b"empty", &mut storage[0..0]) {
+        Ok(n) => {if n != 0 {return 7;}}, Err(_) => {return 8;},
+    };
+    match readPreopened(b"data", &mut storage[0..4]) {
+        Err(WasiFileError.Full) => {},
+        Err(_) => {return 9;}, Ok(_) => {return 10;},
+    };
+    match readPreopened(b"data", &mut storage) {
+        Ok(n) => {if n != 5 || storage[0] != b'a' || storage[4] != b'e' {return 11;}},
+        Err(_) => {return 12;},
+    };
+    match readPreopened(b"large", &mut storage) {
+        Ok(n) => {if n != 4097 || storage[4095] != b'x' || storage[4096] != b'y' {return 13;}},
+        Err(_) => {return 14;},
+    };
+    0
+}

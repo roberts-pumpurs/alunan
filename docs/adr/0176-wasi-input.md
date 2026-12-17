@@ -40,8 +40,8 @@ slash or zero byte. Request read rights without following a final link,
 creating or truncating. The [world](../../src/adr_0071_host_environments/wasip2.wit)
 selects the [0.2.12 filesystem methods and error codes](https://github.com/WebAssembly/WASI/blob/v0.2.12/proposals/filesystem/wit/types.wit)
 and [preopen list](https://github.com/WebAssembly/WASI/blob/v0.2.12/proposals/filesystem/wit/preopens.wit).
-WASI 0.3 uses different completion rules. Reject this operation there
-during check, build and run.
+For WASI 0.3, [ADR 0209](0209-wasi-file-stream.md) defines when
+the stream and future establish a complete read.
 
 Request at most 4,096 bytes per read. Advance the offset by the actual
 count, including short reads. Stop on the EOF flag. When the destination
