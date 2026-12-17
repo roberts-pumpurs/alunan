@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ALUNAN = ROOT / "target/debug/alunan"
 SOURCE = ROOT / "tests/programs/obligations.alu"
+COMPTIME = SOURCE.with_name("comptime.alu")
 
 
 def prove(item, *options, source=SOURCE, status=0):
@@ -212,6 +213,56 @@ with tempfile.TemporaryDirectory() as directory:
         assert "omega could not prove" in failure, failure
     print("Lean rejected a stalled column, row underflow and both cycles")
 
+    (work / "Obligations.lean").write_text(prove("matches", source=COMPTIME).stdout)
+    graph = subprocess.check_output(
+        [ALUNAN, "dump-lean", "--item", "matches", COMPTIME], text=True,
+    )
+    for before, after, diagnostic in [
+        (".binary .gt 2 3", ".binary .lt 2 3", "omega could not prove"),
+        (".binary .lt 16 17", ".binary .le 16 17", "omega could not prove"),
+        (".index 0 21", ".index 1 21", "omega could not prove"),
+        (".index 1 23", ".index 1 17", "omega could not prove"),
+        ("29, .constant 1", "29, .constant 0", "i1.add 0"),
+        ("31, .constant 1", "31, .constant 0", "i0.add 0"),
+        # An empty pattern can reach start == usize::MAX if the hit test fails.
+        ("27, .len 1", "27, .constant 1", "omega could not prove"),
+    ]:
+        assert graph.count(before) == 1
+        (work / "Subject.lean").write_text(graph.replace(before, after))
+        lean("-o", "Subject.olean", "Subject.lean")
+        failure = lean("Obligations.lean", status=1)
+        assert diagnostic in failure, failure
+    print("Lean rejected unsafe guards, reads, stalled scans and a missed early return")
+
+    # wasm32 has no launcher for the fixture's main(argv). Keep matches verbatim.
+    scan = work / "scan.alu"
+    source = COMPTIME.read_text()
+    search = source[source.index("fn matches("):]
+    scan.write_text(search)
+    prove("matches", "--target", "wasm32-wasip2", source=scan)
+
+    renamed = search.replace(
+        "fn matches(line: Bytes, pattern: Bytes)", "fn scan(pattern: Bytes, line: Bytes)"
+    )
+    scan.write_text(renamed)
+    prove("scan", source=scan)
+
+    scan.write_text(renamed.replace("i < pattern.len()", "pattern.len() > i"))
+    loop = prove("scan", source=scan, status=2)
+    for expected in [
+        "open obligation for scan",
+        "scan.alu",
+        "-- exit",
+        "unsolved goals",
+        "x0.length <",
+        "x1.length <",
+        "bytes0 :",
+        "bytes1 :",
+        "∃ fuel",
+    ]:
+        assert expected in loop.stderr, loop.stderr
+    assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
+
     # The resettable counter occupies the earlier slot.
     clock = work / "clock.alu"
     clock.write_text("""fn tick(minutes: usize) -> usize {
@@ -242,18 +293,4 @@ prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
 prove("parity")
-loop = prove("matches", source=SOURCE.with_name("comptime.alu"), status=2)
-for expected in [
-    "open obligation for matches",
-    "comptime.alu",
-    "-- exit",
-    "unsolved goals",
-    "x0.length <",
-    "x1.length <",
-    "bytes0 :",
-    "bytes1 :",
-    "∃ fuel",
-]:
-    assert expected in loop.stderr, loop.stderr
-assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
-print("Proved reducePair and resetPair at both widths. matches still shows both input bounds.")
+print("Proved reducePair, resetPair and matches at both widths.")
