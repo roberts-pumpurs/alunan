@@ -246,6 +246,9 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                 "SocketPair" => names.extend(["socketpair"]),
                 "HandleClose" => names.extend(["close"]),
                 "FsInspect" => {
+                    if request.method == Some("beginTree") {
+                        names.extend(["sigaction", "sigemptyset", "malloc", "free"]);
+                    }
                     names.insert(if darwin { "fstatat" } else { "__fxstatat" });
                 }
                 "FsOpenRead" if request.method == Some("descend") => {

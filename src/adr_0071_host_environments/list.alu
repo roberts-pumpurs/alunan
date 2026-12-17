@@ -13,6 +13,9 @@ fn zzAluHostReadDir(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, z
 }
 
 effect zzAluHostFsInspect {
+    fn beginTree() -> Result<usize, zzAluHostListError>;
+    fn nextTree(cursor: usize, dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, zzAluHostListError>;
+    fn endTree(cursor: usize) -> Result<usize, zzAluHostListError>;
     fn walk(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, zzAluHostListError>;
 }
 effect zzAluHostFsOpenRead { fn descend() -> Unit; }

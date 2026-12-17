@@ -28,6 +28,11 @@ static Result end_walk(DIR *cursor, Result result) {
   return result;
 }
 
+static struct dirent *scan_entry(DIR *cursor) {
+  errno = 0;
+  return readdir(cursor);
+}
+
 // Only the root opens children. The parent cursor stays parked while
 // a child uses its name, so readdir cannot overwrite that name.
 static Result walk_level(int fd, const char *parent, Array dest, size_t used) {
@@ -38,8 +43,7 @@ static Result walk_level(int fd, const char *parent, Array dest, size_t used) {
   }
   size_t prefix = parent ? strlen(parent) + 1 : 0;
   for (;;) {
-    errno = 0;
-    struct dirent *entry = readdir(cursor);
+    struct dirent *entry = scan_entry(cursor);
     if (!entry)
       return end_walk(cursor, errno ? ListError_Read(errno) : (Result){.value = used});
     const char *name = entry->d_name;
@@ -154,8 +158,7 @@ static Result FsInspect_nextTree(void *ctx, size_t cursor, Array dest) {
     if (atomic_load(&stopping))
       return finish_tree(top, ListError_Read(ECANCELED));
     TreeLevel *level = *top;
-    errno = 0;
-    struct dirent *entry = readdir(level->cursor);
+    struct dirent *entry = scan_entry(level->cursor);
     if (atomic_load(&stopping))
       return finish_tree(top, ListError_Read(ECANCELED));
     if (!entry) {

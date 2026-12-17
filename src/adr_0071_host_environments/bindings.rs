@@ -76,7 +76,10 @@ const NATIVE: &[Binding] = bindings! {
     FsClose.release => close_publication in "adr_0071_host_environments/publish.c", "publication owners";
     FsRemove.removeSibling => remove_sibling in "adr_0071_host_environments/publish.c", "temporary cleanup and destination replacement";
     FsRename.publish => publish_sibling in "adr_0071_host_environments/publish.c", "ALUNAN_DIR_RENAME=managed:/absolute/directory";
-    FsList.scan => walk_level in "adr_0071_host_environments/walk.c", "ALUNAN_DIR_LIST=managed:/absolute/directory";
+    FsList.scan => scan_entry in "adr_0071_host_environments/walk.c", "ALUNAN_DIR_LIST=managed:/absolute/directory";
+    FsInspect.beginTree => FsInspect_beginTree in "adr_0071_host_environments/walk.c", "ALUNAN_DIR_INSPECT=managed:/absolute/directory";
+    FsInspect.nextTree => FsInspect_nextTree in "adr_0071_host_environments/walk.c", "ALUNAN_DIR_INSPECT=managed:/absolute/directory";
+    FsInspect.endTree => FsInspect_endTree in "adr_0071_host_environments/walk.c", "ALUNAN_DIR_INSPECT=managed:/absolute/directory";
     FsInspect.walk => FsInspect_walk in "adr_0071_host_environments/walk.c", "ALUNAN_DIR_INSPECT=managed:/absolute/directory";
     FsOpenRead.descend => descend in "adr_0071_host_environments/walk.c", "ALUNAN_DIR_DESCEND=managed:/absolute/directory";
     FsList.entries => FsList_entries in "adr_0071_host_environments/list.c", "ALUNAN_DIR_LIST=managed:/absolute/directory";
