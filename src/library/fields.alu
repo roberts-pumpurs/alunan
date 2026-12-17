@@ -1,0 +1,41 @@
+use core::bytes::find;
+
+// Borrow data[start..end]. When end < data.len(), the next field starts at end + 1.
+pub fn fieldEnd(data: Bytes, start: { i: usize | i <= data.len() }, delimiter: u8)
+    -> { end: usize | start <= end && end <= data.len() } {
+    start + find(&data[start..data.len()], delimiter)
+}
+
+// An empty suffix has one empty field. Stop when field.len() == data.len().
+pub fn splitField(data: Bytes, delimiter: u8)
+    -> { field: Bytes | field.len() <= data.len() } from data {
+    let end = fieldEnd(data, 0, delimiter);
+    &data[0..end]
+}
+
+fn asciiWhitespace(byte: u8) -> Bool {
+    byte == b' ' || (byte >= 9u8 && byte <= 13u8)
+}
+
+pub fn trimAsciiStart(data: Bytes) -> { start: usize | start <= data.len() } {
+    let mut start = 0;
+    while start < data.len() && asciiWhitespace(data[start]) {
+        start += 1;
+    }
+    start
+}
+
+pub fn trimAsciiEnd(data: Bytes, start: { i: usize | i <= data.len() })
+    -> { end: usize | start <= end && end <= data.len() } {
+    let mut end = data.len();
+    while end > start && asciiWhitespace(data[end - 1]) {
+        end -= 1;
+    }
+    end
+}
+
+pub fn trimAscii(data: Bytes) -> Bytes from data {
+    let start = trimAsciiStart(data);
+    let end = trimAsciiEnd(data, start);
+    &data[start..end]
+}
