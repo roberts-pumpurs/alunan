@@ -318,6 +318,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0282. Enforce the loopback grant in the WASI host](adr/0282-wasi-loopback-host.md) | Accepted for the optional Wasmtime host | Restrict TCP connections to one granted port even when a component ignores the guest check. |
 | [0283. Keep two file grants through an owned record](adr/0283-record-grants.md) | Accepted for two direct append files | Check which grant authorizes each append and close after a split. |
 | [0284. Mark calls that may suspend in Vim](adr/0284-suspension-sites.md) | Accepted for standalone files | Underline a helper call when the callback it receives can suspend. |
+| [0285. Lend records to workers at caller-chosen offsets](adr/0285-worker-cuts.md) | Accepted for macOS and Linux | Split a buffer at record boundaries and reject invalid offsets before starting any worker. |
 | [0286. Prove a path from the bytes written into a caller's array](adr/0286-assembled-paths.md) | Accepted for counted copies | Check the directory and stem once each before opening the assembled log path. |
 | [0287. Defer a record release with two allocators](adr/0287-deferred-record-release.md) | Accepted for two live allocator parameters | Follow a field replacement from the scheduled release to the block freed at exit. |
 

@@ -92,6 +92,16 @@ For five bytes and three workers, the slice lengths are 2, 2 and 1.
 With six workers, the last slice is empty. The parent sees the edits
 after all workers join.
 
+Use [cutOnWorkers](../adr/0285-worker-cuts.md) when a worker needs whole
+records. The [example](../../tests/library/cut-workers.alu) passes
+`&[WorkerCut { at: 2 }, WorkerCut { at: second }]` to
+`cutOnWorkers(&mut buffer, cuts, worker)`. When the input read returns
+five bytes, the three workers see `a|`, `bb|` and `ccc|`. Repeated offsets
+give a worker an empty slice.
+The same callback type, effects and grant apply. If the offsets decrease,
+exceed the initialized length or require more workers than available CPUs,
+the call returns 2 before starting any worker.
+
 ## Bounded standard input and output
 
 On macOS and Linux, [standard streams](../adr/0170-inherited-streams.md)
