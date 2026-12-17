@@ -9,10 +9,12 @@ fn guard(block: &Block) -> Option<(Binary, usize, BlockId, BlockId)> {
     let Exit::Branch { test, yes, no } = block.exit else {
         return None;
     };
-    let [.., field, limit, compare] = block.instructions.as_slice() else {
+    let [before @ .., field, limit, compare] = block.instructions.as_slice() else {
         return None;
     };
-    if let Op::Field(_, 0) = field.op
+    // A comparison after the write selects a byte, even for "left > limit".
+    if !before.iter().any(|i| matches!(i.op, Op::StoreField(..)))
+        && let Op::Field(_, 0) = field.op
         && let Op::Constant(n) = limit.op
         && let Op::Binary(op, x, y) = compare.op
         && (x, y, compare.dest) == (field.dest, limit.dest, test)
@@ -76,14 +78,20 @@ fn induction(
         ),
         None => (next, 0, ""),
     };
-    let (op, marker, byte, last) = guard(&pull.blocks[update])?;
-    if !matches!((op, marker), (Binary::Ne, 0) | (Binary::Eq, _))
-        || steps(byte) != steps(last)
-        || body.callees().count() != 2
+    let Exit::Branch { yes, no, .. } = pull.blocks[update].exit else {
+        return None;
+    };
+    if body.callees().count() != 2
+        || ![yes, no]
+            .iter()
+            .all(|&id| matches!(pull.blocks[id].exit, Exit::Return(_)))
     {
         return None;
     }
-    let success = steps(pull.entry) + guard_steps + steps(update) + steps(byte);
+    // Stop at the first possible back edge. Lean runs the remaining
+    // instructions only on the path that has not reached the header.
+    let success = steps(pull.entry) + guard_steps + steps(update) + steps(yes).min(steps(no));
+    let extra = steps(yes).abs_diff(steps(no));
     let cycle = success
         + repeated
             .iter()
@@ -139,6 +147,7 @@ fn induction(
         other = other.join(" "),
         prefix = prefix,
         cycle = cycle,
+        extra = extra,
         exit = body.blocks.values().map(size).sum::<usize>() + success,
     ))
 }

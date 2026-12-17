@@ -27,7 +27,10 @@ theorem loop (n : Nat) (z : Nat) (hz : z < 2)
   | succ n ih =>
     apply Scan.resume {cycle}
 {split}
-    all_goals try solve | apply ih <;> decide | simp [decreases]
+    all_goals try solve
+      | apply ih <;> decide
+      | simp [decreases]
+      | apply Scan.resume {extra} <;> cbv <;> apply ih <;> decide
 
 theorem scan (x : Nat) : Scan (start x) := by
   cases x with
@@ -35,4 +38,10 @@ theorem scan (x : Nat) : Scan (start x) := by
   | succ n =>
     apply Scan.resume {prefix}
 {split}
-    all_goals try solve | apply loop <;> decide | apply Scan.finish <;> rfl | simp [decreases]
+    all_goals try solve
+      | apply loop <;> decide
+      | apply Scan.finish <;> rfl
+      | simp [decreases]
+      | apply Scan.resume {extra} <;> cbv <;> first
+        | apply loop <;> decide
+        | apply Scan.finish <;> rfl

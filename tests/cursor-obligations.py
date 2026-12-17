@@ -121,8 +121,8 @@ def check_scans(bits, options):
 
     unbounded = work / "Unbounded.alu"
     guard = "if self.left > 2 { return Err(Fault.Broken); }"
-    source = SOURCE.read_text().replace(guard, "").replace("left == 1", "left != 0")
-    unbounded.write_text(source)
+    source = SOURCE.read_text().replace(guard, "")
+    unbounded.write_text(source.replace("left == 1", "left != 0"))
     check_scan(bits, options, unbounded, [
         # Restore the pre-subtraction count, even for the first pull.
         (".storeField 0 8", ".storeField 0 7", "decreases n.succ n.succ n.succ"),
@@ -132,8 +132,30 @@ def check_scans(bits, options):
         (".branch 24 14 15", ".branch 24 15 14", "State.stuck"),
     ])
 
-    check_open_scan(bits, options, source.replace("left != 0", "left != 3"))
-    check_open_scan(bits, options, guarded.replace("left == 1", "left != 3"))
+    scan = work / "NotThree.alu"
+    for text in [source, guarded]:
+        scan.write_text(text.replace("left == 1", "left != 3"))
+        prove("scan", scan, options)
+
+    # The last two tests select the same bytes. Neither bounds the scan.
+    for test in ["3 != self.left", "self.left > 3", "4 <= self.left"]:
+        unbounded.write_text(source.replace("self.left == 1", test))
+        prove("scan", unbounded, options)
+
+    asymmetric = work / "Asymmetric.alu"
+    asymmetric.write_text(guarded.replace("self.left == 1", "3 <= self.left")
+                          .replace("return Ok(Some(255u8));", "let b = 255u8; return Ok(Some(b));"))
+    check_scan(bits, options, asymmetric, [
+        ("⟨18, .copy 17⟩", "⟨18, .copy 21⟩", "State.stuck"),
+        ("⟨22, .someByte 21⟩", "⟨22, .someByte 17⟩", "State.stuck"),
+    ])
+
+    nested = "if self.left == 2 { return Ok(Some(42u8)); }\n        if self.left != 3"
+    for text in [source, guarded]:
+        check_open_scan(bits, options, text.replace("if self.left == 1", nested))
+    finite = work / "Finite.alu"
+    finite.write_text(SOURCE.read_text().replace("if self.left == 1", nested))
+    prove("scan", finite, options)
 
 
 with tempfile.TemporaryDirectory() as directory:
