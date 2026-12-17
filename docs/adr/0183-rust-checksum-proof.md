@@ -74,7 +74,8 @@ Trust the compilers, translation, library models, host ABI and the
 test's comparison of the generated C wrapper with its expected call.
 The raw read premise requires a live, initialized, contiguous loan in one
 allocation, valid for shared reads until return. Byte alignment is one.
-Aeneas does not track the native address space here. No claim follows
+The [allocation model](0187-checksum-loan.md) checks the read for a
+subrange of one live block. Aeneas does not track native addresses. No claim follows
 about arbitrary pointers, stack exhaustion, callbacks, retained pointers
 or other threads. This standalone check does not install a package claim.
 

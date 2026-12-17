@@ -1,0 +1,89 @@
+import Bridge
+open Aeneas Aeneas.Std Result alunan_bridge Alunan.V3
+
+namespace Loan
+
+-- Allocation identities are never reused. Each block contains initialized bytes.
+abbrev Heap := Nat → Option (Slice U8)
+
+structure Grant where
+  allocation : Nat
+  offset : Nat
+  count : Usize
+  token : ConstRawPtr U8
+
+def region (block : Slice U8) (g : Grant) : Slice U8 :=
+  Slice.from ((block.val.drop g.offset).take g.count.val) (by
+    have := block.property
+    simp only [List.length_take, List.length_drop]
+    omega)
+
+-- RawPtr.v is a token for the one argument in this call, not a native address.
+def read (heap : Heap) (g : Grant) (data : ConstRawPtr U8) (len : Usize) :
+    Result (Slice U8) :=
+  if data.v ≠ g.token.v ∨ len ≠ g.count then fail .undef
+  else match heap g.allocation with
+    | none => fail .undef
+    | some block =>
+      if g.offset + len.val ≤ block.val.length then ok (region block g)
+      else fail .undef
+
+abbrev memory (heap : Heap) (g : Grant) : RawParts := ⟨read heap g⟩
+
+theorem released (heap : Heap) (g : Grant) (dead : heap g.allocation = none) :
+    read heap g g.token g.count = fail .undef := by
+  simp [read, dead]
+
+theorem crosses (heap : Heap) (g : Grant) (block : Slice U8)
+    (live : heap g.allocation = some block) (over : block.val.length < g.offset + g.count.val) :
+    read heap g g.token g.count = fail .undef := by
+  simp [read, live, Nat.not_le.mpr over]
+
+theorem substituted (heap : Heap) (g : Grant) (other : ConstRawPtr U8)
+    (different : other ≠ g.token) :
+    read heap g other g.count = fail .undef := by
+  have ne : other.v ≠ g.token.v := by
+    intro same
+    exact different (by cases other; cases g.token; simp_all)
+  simp [read, ne]
+
+theorem from_heap (heap : Heap) (g : Grant) (block : Slice U8)
+    (live : heap g.allocation = some block)
+    (inside : g.offset + g.count.val ≤ block.val.length)
+    (bound : g.count ≤ IScalar.hcast .Usize core.num.Isize.MAX) :
+    @BRIDGE_SYMBOL (memory heap g) g.token g.count ⦃ result =>
+      let bytes := (block.val.drop g.offset).take g.count.val
+      let input := Value.bytes (bytes.map (·.val))
+      let output := Value.scalar .u32 result.val
+      let entry := Boundary.function ("BRIDGE_SYMBOL".toList.map Char.toNat)
+      result.val = checksum bytes ∧
+        Subject.program.run 2 [input] [output] =
+          some (.returned output [.assumed entry [input] output]) ⦄ := by
+  have length : g.count.val = (region block g).val.length := by
+    simp only [region, Slice.from_val, List.length_take, List.length_drop]
+    omega
+  have valid : (Value.bytes ((region block g).val.map (·.val))).valid 64 .bytes := by
+    have size : (region block g).val.length < 2^64 := by
+      have h := (region block g).property
+      rcases Usize.bounds_eq with h32 | h64
+      · rw [h32] at h
+        simp [U32.max, U32.numBits] at h
+        omega
+      · rw [h64] at h
+        simp [U64.max, U64.numBits] at h
+        omega
+    simp [Value.valid, List.all_eq_true]
+    exact ⟨rfl, size, fun x _ => x.hmax⟩
+  have loan : g.count ≠ 0#usize → ∃ s, read heap g g.token g.count = ok s ∧
+      s.val = (region block g).val := by
+    intro _
+    exact ⟨region block g, by simp [read, live, inside], rfl⟩
+  simpa only [region, Slice.from_val] using
+    (@supplies_answer (memory heap g) g.token g.count _ length valid bound loan)
+
+end Loan
+
+#print axioms Loan.from_heap
+#print axioms Loan.released
+#print axioms Loan.crosses
+#print axioms Loan.substituted

@@ -90,6 +90,7 @@ subset leaves the rest of a proposal open.
 | 0184 | [Generate induction proofs for counting loops](adr/0184-counted-loops.md) checks a single increasing word through the exported graph. | Another loop variable can require a stronger invariant. |
 | 0185 | [Account for installed operations across the graph](adr/0185-operation-selectors.md) checks exact coverage by operation and installed definition. | Instance numbers belong to one graph. The native stream comparison covers finite inputs. |
 | 0186 | [Check a fresh WebSocket session in a reused slot](adr/0186-slot-reuse.md) tracks three admissions across two live slots. | The test harness observes release and close. Worker identity remains local. |
+| 0187 | [Check the checksum loan against one allocation](adr/0187-checksum-loan.md) instantiates the translated raw read on a single immutable allocation. | The native pointer and lifetime must correspond to the model. |
 
 ### What changed after writing the WebSocket pair
 

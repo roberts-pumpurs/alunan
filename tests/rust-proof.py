@@ -113,6 +113,8 @@ extern uint32_t {symbol}(const uint8_t *, size_t);
 int main(void) {{
     static uint8_t bytes[UINT32_MAX / 255 + 2];
     memset(bytes, 255, sizeof bytes);
+    const uint8_t window[] = {{11, 23, 45, 67, 89}};
+    if ({symbol}(window + 1, 3) != 135) return 4;
     if ({symbol}(NULL, 0) != 0) return 1;
     if ({symbol}(bytes + 1, sizeof bytes - 2) != UINT32_MAX) return 2;
     if ({symbol}(bytes + 1, sizeof bytes - 1) != 254) return 3;
@@ -249,11 +251,17 @@ def check(work, symbol, env, mutation):
     for name in ["Alunan", "Subject"]:
         run(work, "lean", "-o", name + ".olean", name + ".lean", env=env)
     shutil.copy(proof / "Checksum.lean", work)
-    bridge = (proof / "Bridge.lean.in").read_text().replace("BRIDGE_SYMBOL", symbol)
-    (work / "Bridge.lean").write_text(bridge)
-    for module, theorem, bad in [
-        ("Checksum", "hash_spec", "arithmetic"),
-        ("Bridge", "supplies_answer", "length"),
+    for module in ["Bridge", "Loan"]:
+        template = (proof / f"{module}.lean.in").read_text()
+        (work / f"{module}.lean").write_text(template.replace("BRIDGE_SYMBOL", symbol))
+    for module, theorems, bad in [
+        ("Checksum", ["hash_spec"], "arithmetic"),
+        ("Bridge", ["bridge_spec", "supplies_answer"], "length"),
+        (
+            "Loan",
+            ["Loan.from_heap", "Loan.released", "Loan.crosses", "Loan.substituted"],
+            None,
+        ),
     ]:
         result = subprocess.run(
             ["lean", "-o", module + ".olean", module + ".lean"],
@@ -272,9 +280,16 @@ def check(work, symbol, env, mutation):
             print(f"{mutation} mutation rejected by {module}")
             return
         assert result.returncode == 0, log
-        (axioms,) = re.findall(rf"'{theorem}' depends on axioms: \[(.*)\]", log)
-        assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
-        print(theorem, axioms)
+        for theorem in theorems:
+            (axioms,) = re.findall(
+                rf"'{re.escape(theorem)}' depends on axioms: \[(.*)\]", log
+            )
+            assert set(axioms.split(", ")) <= {
+                "propext",
+                "Classical.choice",
+                "Quot.sound",
+            }
+            print(theorem, axioms)
     # The Rust proof is unchanged. The actual caller must supply its input.
     shutil.copy(work.parent / "Wrong.lean", work / "Subject.lean")
     run(work, "lean", "-o", "Subject.olean", "Subject.lean", env=env)
@@ -291,7 +306,7 @@ def main(root):
     charon, translator, env = tools(root)
     source, symbol, implementation = snapshot(root)
     execute(source, symbol, env)
-    print("Empty, maximum and wrapping sums passed")
+    print("Interior slice, empty, maximum and wrapping sums passed")
     for name, file, before, after in [
         ("original", None, "", ""),
         (

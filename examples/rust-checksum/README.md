@@ -103,9 +103,10 @@ On arm64 macOS, inspect the assumed call from this directory.
 ```
 
 [The proof](../../docs/adr/0183-rust-checksum-proof.md) connects this
-graph to the Rust body, adapter and slice reconstruction. It assumes
-that a nonempty raw slice reads the live Alunan loan. The checker
-rebuilds the extraction for each mutation.
+graph to the Rust body, adapter and slice reconstruction. The
+[allocation model](../../docs/adr/0187-checksum-loan.md) checks the
+range and token for a live block. Relating that token to a native
+address remains a premise. The checker rebuilds each Rust mutation.
 
 Use Python 3.11 or later, rustup, Lean 4.36.0, Nix with flakes and
 the system C compiler. From the repository root, prepare the pinned
