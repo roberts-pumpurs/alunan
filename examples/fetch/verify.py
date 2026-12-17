@@ -115,9 +115,11 @@ def exchange(binary, command="GET", path="/", *, stdout=subprocess.PIPE):
         server.settimeout(3)
         port = server.getsockname()[1]
         host = f"localhost:{port}"
-        with fetch(binary, command, host, path, f"127.0.0.1:{port}", stdout=stdout) as client:
-            with visit(server, command, host, path) as peer:
-                yield peer, client
+        with (
+            fetch(binary, command, host, path, f"127.0.0.1:{port}", stdout=stdout) as client,
+            visit(server, command, host, path) as peer,
+        ):
+            yield peer, client
         idle(server)
 
 

@@ -1,7 +1,7 @@
 use core::bytes::{copyBytes, equal, equalAscii, find};
 use core::uri::validOriginForm;
 use http_codec::Method;
-use std::net::{NetSend, SendFailure, TcpStream, sendAllBefore};
+use std::net::{NetSend, SendFailure, TcpStream, WriteDeadline, sendAllBefore};
 
 pub enum Command { Get, Head, IssuesCsv }
 pub enum RequestError { Command, Host, Path }
@@ -112,10 +112,15 @@ fn parseCommand(command: Bytes) -> Result<Command, RequestError> {
     Err(RequestError.Command)
 }
 
-pub fn request(command: Bytes, host: Bytes, path: Bytes) -> Result<Request, RequestError> from { host, path } {
-    let action = parseCommand(command)?;
+fn validateTarget(host: Bytes, path: Bytes) -> Result<Unit, RequestError> {
     if !validHost(host) { return Err(RequestError.Host); }
     if !validPath(path) { return Err(RequestError.Path); }
+    Ok(())
+}
+
+pub fn request(command: Bytes, host: Bytes, path: Bytes) -> Result<Request, RequestError> from { host, path } {
+    let action = parseCommand(command)?;
+    validateTarget(host, path)?;
     Ok(Request { command: action, host: host, path: path })
 }
 
@@ -139,5 +144,23 @@ impl Request {
         sendAllBefore(stream, &deadline, b" HTTP/1.1\r\nHost: ")?;
         sendAllBefore(stream, &deadline, self.host)?;
         sendAllBefore(stream, &deadline, b"\r\nConnection: close\r\n\r\n")
+    }
+}
+
+pub struct UploadRequest { host: Bytes, path: Bytes }
+
+pub fn uploadRequest(host: Bytes, path: Bytes) -> Result<UploadRequest, RequestError> from { host, path } {
+    validateTarget(host, path)?;
+    Ok(UploadRequest { host: host, path: path })
+}
+
+impl UploadRequest {
+    pub fn sendHead(&self, stream: &TcpStream, deadline: &WriteDeadline)
+        -> Result<Unit, SendFailure> needs NetSend, Stall, Suspend {
+        sendAllBefore(stream, deadline, b"PUT ")?;
+        sendAllBefore(stream, deadline, self.path)?;
+        sendAllBefore(stream, deadline, b" HTTP/1.1\r\nHost: ")?;
+        sendAllBefore(stream, deadline, self.host)?;
+        sendAllBefore(stream, deadline, b"\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")
     }
 }

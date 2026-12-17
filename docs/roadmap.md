@@ -153,7 +153,9 @@ Local peers on macOS and Linux verified deadlines, cancellation and
 backpressure. A direct fetch rejects redirects. With
 [`--follow`](adr/0503-fetch-redirects.md), each new destination must
 match the original name and port. The client stops after five redirects.
-Uploads and connection reuse remain open.
+The [upload command](adr/0504-streaming-put.md) streams a chunked PUT
+from stdin and requires a final 204 and successful close. It never
+retries or follows a redirect. Connection reuse remains open.
 
 The [TLS probe](adr/0520-rust-tls-client.md) stops before compilation.
 Both rustls 0.23.46 and ring 0.17.14 require build scripts that the Rust

@@ -168,3 +168,44 @@ resumes. When `ps` is available, the test reports resident memory before
 the response and at the stall. Neither sample measures peak memory.
 See [ADR 0501](../../docs/adr/0501-fetch.md) for the publication and
 authority decisions.
+
+## Upload bytes from stdin
+
+Use `upload HOST:PORT PATH` with a plain HTTP/1.1 endpoint that accepts
+chunked PUT requests and returns `204 No Content`. Python's
+`http.server` above does not implement PUT. To run the upload against
+a local test peer, run this command in `examples/fetch`.
+
+```sh
+python3 -B verify_upload.py "$A"
+```
+
+The [verifier](verify_upload.py) starts its own loopback listeners.
+It also uses `cc` to build a copy of the command with a
+[test header](tests/upload-io.h) that limits each send to two bytes
+and can report a failed socket close.
+
+For your own server, set both [destination grants](#choose-the-destination).
+This example writes three bytes to `/sample` on port 8081.
+
+```sh
+mkdir -p target
+alunan build --locked --bin upload -o target/upload
+printf '\000\377A' | ALUNAN_RESOLVE=localhost:8081 ALUNAN_CONNECT=127.0.0.1:8081 \
+    target/upload localhost:8081 /sample
+```
+
+The command sends bytes as they arrive. Close stdin to finish the
+request. Success is silent. Check the exit status before you assume the
+server accepted the upload. A failure can leave part or all of the
+body at the server. The command never retries or follows a redirect.
+
+One five-second deadline covers the request head, all chunks and
+the terminator. It cannot interrupt a blocked stdin read. If stdin
+resumes after the deadline, the next write fails. Use SIGINT or
+SIGTERM to cancel the wait. A separate five-second deadline covers
+all response heads, including interim replies. Each head must fit
+in 16,384 bytes.
+
+See [ADR 0504](../../docs/adr/0504-streaming-put.md) for the framing
+and failure rules.
