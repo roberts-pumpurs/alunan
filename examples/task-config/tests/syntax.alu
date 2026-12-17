@@ -64,10 +64,11 @@ fn rejects(data: Bytes, offset: usize, expected: Problem) -> Bool {
 
 fn testBareNamesOnly() -> Bool {
     rejects(b"[other.x]", 1, Problem.Unsupported) &&
+        rejects(b"[[tasks.a]]", 1, Problem.Unsupported) &&
         rejects(b"[tasks.]", 7, Problem.Syntax) &&
-        rejects(b"[tasks.\"x\"]", 7, Problem.Syntax) &&
-        rejects(b"[tasks.x.y]", 8, Problem.Syntax) &&
-        rejects(b"x.y=\"z\"", 1, Problem.Syntax)
+        rejects(b"[tasks.\"x\"]", 7, Problem.Unsupported) &&
+        rejects(b"[tasks.x.y]", 8, Problem.Unsupported) &&
+        rejects(b"x.y=\"z\"", 1, Problem.Unsupported)
 }
 
 fn testInvalidStrings() -> Bool {

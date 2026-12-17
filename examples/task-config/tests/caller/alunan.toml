@@ -1,0 +1,6 @@
+[package]
+name = "inspect_tasks"
+version = "0.1.0"
+
+[dependencies]
+task_config = { path = "../.." }

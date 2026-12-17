@@ -55,12 +55,15 @@ fn trivia(data: Bytes, at: usize, until: Until) -> Result<usize, ConfigError> {
     Ok(i)
 }
 
-fn bare(c: u8) -> Bool {
+pub fn bare(c: u8) -> Bool {
     (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') ||
         (c >= b'0' && c <= b'9') || c == b'_' || c == b'-'
 }
 
 fn bareEnd(data: Bytes, at: usize) -> Result<{ end: usize | at < end && end <= data.len() }, ConfigError> {
+    if at < data.len() && (data[at] == b'"' || data[at] == b'\'') {
+        return Err(ConfigError.At(at, Problem.Unsupported));
+    }
     let mut i = at;
     while i < data.len() && bare(data[i]) { i += 1; }
     if i == at { return Err(ConfigError.At(i, Problem.Syntax)); }
@@ -68,12 +71,15 @@ fn bareEnd(data: Bytes, at: usize) -> Result<{ end: usize | at < end && end <= d
 }
 
 fn closingQuote(data: Bytes, start: usize) -> Result<{ end: usize | end < data.len() }, ConfigError> {
+    if start < data.len() && data[start] == b'"' && start + 1 < data.len() && data[start + 1] == b'"' {
+        return Err(ConfigError.At(start, Problem.Unsupported));
+    }
     let mut i = start;
     while i < data.len() {
         let c = data[i];
         if c == b'"' { return Ok(i); }
         if c == b'\\' { return Err(ConfigError.At(i, Problem.Unsupported)); }
-        if control(c) { return Err(ConfigError.At(i, Problem.Syntax)); }
+        if control(c) && c != b'\t' { return Err(ConfigError.At(i, Problem.Syntax)); }
         i += 1;
     }
     Err(ConfigError.At(i, Problem.Syntax))
@@ -109,6 +115,7 @@ fn arrayEnd(data: Bytes, at: usize) -> Result<usize, ConfigError> {
 
 fn table(data: Bytes, start: { i: usize | i < data.len() }) -> Result<Statement, ConfigError> {
     let root = spaces(data, start + 1);
+    if root < data.len() && data[root] == b'[' { return Err(ConfigError.At(root, Problem.Unsupported)); }
     let rootEnd = bareEnd(data, root)?;
     if !equal(&data[root..rootEnd], b"tasks") {
         return Err(ConfigError.At(root, Problem.Unsupported));
@@ -118,6 +125,7 @@ fn table(data: Bytes, start: { i: usize | i < data.len() }) -> Result<Statement,
     let keyStart = spaces(data, dot + 1);
     let keyEnd = bareEnd(data, keyStart)?;
     let close = spaces(data, keyEnd);
+    if close < data.len() && data[close] == b'.' { return Err(ConfigError.At(close, Problem.Unsupported)); }
     if close >= data.len() || data[close] != b']' { return Err(ConfigError.At(close, Problem.Syntax)); }
     let next = trivia(data, close + 1, Until.Newline)?;
     Ok(Statement { kind: Kind.Table, start, keyStart, keyEnd, valueStart: close, valueEnd: close, next })
@@ -133,6 +141,7 @@ pub fn statement(data: Bytes, at: usize) -> Result<Statement, ConfigError> {
     if data[start] == b'[' { return table(data, start); }
     let keyEnd = bareEnd(data, start)?;
     let equals = spaces(data, keyEnd);
+    if equals < data.len() && data[equals] == b'.' { return Err(ConfigError.At(equals, Problem.Unsupported)); }
     if equals >= data.len() || data[equals] != b'=' { return Err(ConfigError.At(equals, Problem.Syntax)); }
     let value = spaces(data, equals + 1);
     if value >= data.len() || data[value] == b'#' || control(data[value]) {

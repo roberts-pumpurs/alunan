@@ -1,5 +1,5 @@
 use core::bytes::equal;
-use crate::syntax::{ConfigError, Kind, Problem, Statement, item, statement};
+use crate::syntax::{ConfigError, Kind, Problem, Statement, bare, item, statement};
 
 pub struct Span implements Copy { pub start: usize, pub end: usize }
 
@@ -21,8 +21,7 @@ fn letterOrUnderscore(c: u8) -> Bool {
 fn bareName(name: Bytes) -> Bool {
     let mut i = 0;
     while i < name.len() {
-        let c = name[i];
-        if !letterOrUnderscore(c) && c != b'-' && (c < b'0' || c > b'9') { return false; }
+        if !bare(name[i]) { return false; }
         i += 1;
     }
     name.len() > 0
