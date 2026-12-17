@@ -182,6 +182,13 @@ fn an_assumed_reply_cannot_replace_mutations_by_a_helper_or_handler() {
             "fn next",
             "Counter",
         ),
+        (
+            "scan",
+            "Pairs.next",
+            "tests/programs/lending-cursor.alu",
+            "fn next",
+            "Pairs",
+        ),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_alunan"))
             .args(["dump-lean", "--item", item, "--assume", assumed, file])
@@ -309,6 +316,51 @@ fn cursor_export_preserves_the_error_declaration_and_rejects_larger_layouts() {
         .replace("left: 2 }", "left: 2, seen: false }");
     let error = scan(&pair).unwrap_err();
     assert!(error.contains("does not support type Counter"), "{error}");
+}
+
+#[test]
+fn lending_export_requires_a_local_owner_and_an_exclusive_whole_record_loan() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("lending.alu");
+    let source = include_str!("programs/lending-cursor.alu");
+    for (extra, unsupported) in [
+        ("fn read(p: Pairs) -> usize { p.at }", "type Pairs"),
+        ("fn read(p: &Pairs) -> usize { p.at }", "type &Pairs"),
+        (
+            "fn read(p: Pairs only { &data, &mut at }) -> usize { p.at }",
+            "type Pairs only",
+        ),
+        (
+            "fn read(data: Bytes) -> usize {
+                let p = Pairs { data, at: 0 };
+                let q = move p;
+                q.at
+            }",
+            "cursor moves",
+        ),
+        (
+            "fn read(data: Bytes) -> Option<Bytes> from data { Some(data) }",
+            "type Option<Bytes>",
+        ),
+    ] {
+        fs::write(&file, format!("{source}\n{extra}")).unwrap();
+        let error = export(&file, "read").unwrap_err();
+        assert!(
+            error.contains(&format!("Lean export does not support {unsupported}")),
+            "{error}"
+        );
+    }
+    fs::write(&file, source).unwrap();
+    let error = export(&file, "nextOrReset").unwrap_err();
+    assert!(error.contains("cursor copies or reborrows"), "{error}");
+
+    let conflict = source.replace(
+        "if view.len()",
+        "if count == 0 { discard pairs.next(); discard view.len(); break; } if view.len()",
+    );
+    fs::write(&file, conflict).unwrap();
+    let error = export(&file, "scan").unwrap_err();
+    assert!(error.contains("invalidate borrowed bytes"), "{error}");
 }
 
 #[test]

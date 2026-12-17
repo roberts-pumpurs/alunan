@@ -1,0 +1,24 @@
+fn exhausted(data: Bytes) -> Bool {
+    let mut pairs = Pairs { data, at: 0 };
+    match pairs.next() { Some(_) => false, None => pairs.at == 0 }
+}
+
+fn pulls(data: Bytes, left: u8, right: u8) -> Bool {
+    let mut pairs = Pairs { data, at: 0 };
+    let Some(first) = pairs.next() else { return false; };
+    if first.len() != 2 || first[0] != b'a' || first[1] != b'b' { return false; }
+    if pairs.at != 1 { return false; }
+    let Some(second) = pairs.next() else { return false; };
+    if second.len() != 2 || second[0] != left || second[1] != right { return false; }
+    if pairs.at != 2 { return false; }
+    match pairs.next() { Some(_) => false, None => pairs.at == 2 }
+}
+
+fn main() -> Int {
+    if !scan(b"", 0) || !exhausted(b"") { return 1; }
+    if !scan(b"a", 0) || !exhausted(b"a") { return 2; }
+    if !scan(b"abc", 2) || !pulls(b"abc", b'b', b'c') { return 3; }
+    if scan(b"abc", 1) { return 4; }
+    if scan(b"abd", 2) || !pulls(b"abd", b'b', b'd') { return 5; }
+    0
+}

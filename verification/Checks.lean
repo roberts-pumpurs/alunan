@@ -107,6 +107,29 @@ private def overlap : Program :=
 example : overlap.run 8 [.cell 0] = some (.stuck []) := by decide +kernel
 example : overlap.run 8 [.cell (2^32)] = none := by decide +kernel
 
+private def duplicateCursorLoan : Program :=
+  ⟨32, ⟨[.bytes, .usize], .unit, [.bytes, .usize, .cursor, .cursorRef, .cursorRef, .unit],
+    [⟨[⟨2, .cursor 0 1⟩, ⟨3, .borrow 2⟩, ⟨4, .borrow 2⟩,
+       ⟨5, .call (.body 1) [3, 4]⟩], .retUnit⟩]⟩,
+    [⟨[.cursorRef, .cursorRef], .unit, [.cursorRef, .cursorRef], [⟨[], .retUnit⟩]⟩], []⟩
+
+example : duplicateCursorLoan.run 8 [.bytes [97], .scalar .usize 0] = some (.stuck []) :=
+  by decide +kernel
+example : (program ⟨[.cursorRef], .unit, [.cursorRef, .cursorRef],
+    [⟨[⟨1, .borrow 0⟩], .retUnit⟩]⟩).wellFormed = false := by decide +kernel
+example : (program ⟨[.cursor], .unit, [.cursor], [⟨[], .retUnit⟩]⟩).wellFormed = false :=
+  by decide +kernel
+example : (Value.cursor [256] 0).valid 32 .cursorRef = false := by decide +kernel
+example : (Value.cursor [] (2^32)).valid 32 .cursorRef = false := by decide +kernel
+
+private def unwrapBytes : Program :=
+  program ⟨[.optionalBytes], .bytes, [.optionalBytes, .bytes], [⟨[⟨1, .payload 0⟩], .ret 1⟩]⟩
+
+example : unwrapBytes.run 2 [.optionalBytes none] = some (.stuck []) := by decide +kernel
+example : unwrapBytes.run 2 [.optionalBytes (some [])] = some (.returned (.bytes []) []) :=
+  by decide +kernel
+example : unwrapBytes.run 2 [.optionalBytes (some [256])] = none := by decide +kernel
+
 private def flag (t : Ty) : Program :=
   program ⟨[.boolCell, t], .unit, [.boolCell, t, .unit], [⟨[⟨2, .storeField 0 1⟩], .retUnit⟩]⟩
 

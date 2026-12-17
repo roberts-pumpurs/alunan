@@ -42,7 +42,7 @@ def Fault.family : Fault → Family
 
 inductive Ty where
   | bool | int | u8 | u32 | u64 | usize | bytes | array | unit | allocator | buffer
-  | writeError | optionalByte | cell | boolCell
+  | writeError | optionalByte | optionalBytes | cell | boolCell | cursor | cursorRef
   | result (ok : Ty) (err : Family)
   | capture (localType : Ty)
   deriving BEq, DecidableEq
@@ -54,14 +54,15 @@ def Ty.limit (bits : Nat) : Ty → Nat
   | .u32 => 2^32
   | .u64 => 2^64
   | .usize => 2^bits
-  | .int | .optionalByte | .cell | .boolCell | .writeError | .bytes | .array | .allocator | .buffer | .result .. | .capture .. => 0
+  | .int | .optionalByte | .optionalBytes | .cursor | .cursorRef
+  | .cell | .boolCell | .writeError | .bytes | .array | .allocator | .buffer | .result .. | .capture .. => 0
 
 private def Ty.cellField : Ty → Option Ty
   | .cell => some .usize
   | .boolCell => some .bool
   | _ => none
 
-private def Ty.isCell (t : Ty) := t.cellField.isSome
+private def Ty.isCell (t : Ty) := t.cellField.isSome || t == .cursorRef
 
 def Ty.unsigned : Ty → Bool
   | .u8 | .u32 | .u64 | .usize => true
@@ -80,6 +81,8 @@ inductive Value where
   | allocator
   | buffer (data : Buffer)
   | optionalByte (byte : Option Nat)
+  | optionalBytes (data : Option (List Nat))
+  | cursor (data : List Nat) (offset : Nat)
   | cell (value : Nat)
   | cellRef (owner : Nat)
   | signed (n : Int)
@@ -91,16 +94,21 @@ inductive Value where
   | error (cause : Fault)
   deriving DecidableEq
 
+@[simp] private def validBytes (bits : Nat) (expected : Ty) (xs : List Nat) :=
+  (expected == .bytes || expected == .array) && xs.length < 2^bits && xs.all (· < 256)
+
 def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
   | .allocator => expected == .allocator
   | .buffer .. | .view .. | .waitingWrite | .cellRef _ => false
+  | .cursor xs n => expected == .cursorRef && validBytes bits .bytes xs && n < 2^bits
+  | .optionalBytes xs => expected == .optionalBytes && xs.all (validBytes bits .bytes)
   | .cell n => expected.cellField.any (fun t => n < t.limit bits)
   | .optionalByte b => expected == .optionalByte && b.all (· < 256)
   | .signed n =>
     let sign : Int := 2^(bits - 1)
     expected == .int && -sign ≤ n && n < sign
   | .scalar t n => expected == t && n < t.limit bits
-  | .bytes xs => (expected == .bytes || expected == .array) && xs.length < 2^bits && xs.all (· < 256)
+  | .bytes xs => validBytes bits expected xs
   | .ok v => match expected with
     | .result t _ => v.valid bits t
     | _ => false
@@ -157,11 +165,17 @@ inductive Op where
   | constant (n : Nat)
   | signed (n : Int)
   | bytes (xs : List Nat)
+  | cursor (data offset : Nat)
+  | cursorData (src : Nat)
+  | cursorOffset (src : Nat)
+  | setOffset (dst src : Nat)
   | borrow (src : Nat)
   | loadField (src : Nat)
   | storeField (dst src : Nat)
   | someByte (src : Nat)
   | noByte
+  | someBytes (src : Nat)
+  | noBytes
   | isSome (src : Nat)
   | copy (src : Nat)
   | copyResult (src : Nat)
@@ -266,6 +280,7 @@ private def distinctLoans (target : Target) (params : List Ty) (args : List Nat)
 def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool := Id.run do
   let some t := d.locals[i.dest]? | return false
   let has := fun n ty => d.locals[n]? == some ty
+  let cursor := fun n => has n .cursor || has n .cursorRef
   let readable := fun n => has n .bytes || has n .array
   return match i.op with
     | .constant n => n < t.limit p.bits
@@ -290,16 +305,23 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
     | .slice x a b =>
       ((t == .bytes && readable x) || (t == .array && has x .array && i.dest ≥ d.params.length)) &&
         has a .usize && has b .usize
-    | .borrow x => t.isCell && i.dest ≥ d.params.length && d.params[x]? == some t
+    | .cursor x n => t == .cursor && has x .bytes && has n .usize
+    | .cursorData x => t == .bytes && cursor x
+    | .cursorOffset x => t == .usize && cursor x
+    | .setOffset x n => t == .unit && cursor x && has n .usize
+    | .borrow x => i.dest ≥ d.params.length &&
+      if t == .cursorRef then has x .cursor else t.isCell && d.params[x]? == some t
     | .loadField x => (d.locals[x]?.bind Ty.cellField) == some t
     | .storeField x v => t == .unit && (d.locals[x]?.bind Ty.cellField).any (has v)
     | .someByte x => t == .optionalByte && has x .u8
     | .noByte => t == .optionalByte
-    | .isSome x => t == .bool && has x .optionalByte
+    | .someBytes x => t == .optionalBytes && has x .bytes
+    | .noBytes => t == .optionalBytes
+    | .isSome x => t == .bool && (has x .optionalByte || has x .optionalBytes)
     | .copyResult x => match d.locals[x]?, t with
       | some (.result _ a), .result _ b => b.includes a
       | _, _ => false
-    | .copy x | .take x => !t.isCell && t != .array && t != .buffer && t != .allocator && has x t
+    | .copy x | .take x => !t.isCell && t != .cursor && t != .array && t != .buffer && t != .allocator && has x t
     | .neg x => t == .bool && has x .bool
     | .len x => t == .usize && readable x
     | .index x k => t == .u8 && readable x && has k .usize
@@ -313,6 +335,7 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
     | .payload x => match d.locals[x]? with
       | some (.result payload _) => t == payload
       | some .optionalByte => t == .u8
+      | some .optionalBytes => t == .bytes
       | _ => false
     | .error e => (Value.error e).valid p.bits t
     | .call target args => match target.signature p with
@@ -345,7 +368,7 @@ def Exit.valid (d : Definition) : Exit → Bool
 
 -- A cell can enter the root. Only a checked body can borrow it.
 private def Ty.passable : Ty → Bool
-  | .cell | .boolCell | .writeError | .array | .buffer | .allocator | .capture _ => false
+  | .cursor | .cursorRef | .cell | .boolCell | .writeError | .array | .buffer | .allocator | .capture _ => false
   | .result t _ => t.passable
   | _ => true
 
@@ -546,6 +569,16 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .bytes xs ← f.value x | none
     guard (first ≤ past && past ≤ xs.length)
     return .bytes ((xs.drop first).take (past - first))
+  | .cursor x n => do
+    let .bytes xs ← f.read x | none
+    let .scalar .usize offset ← f.read n | none
+    return .cursor xs offset
+  | .cursorData x => do
+    let .cursor xs _ ← f.value x | none
+    return .bytes xs
+  | .cursorOffset x => do
+    let .cursor _ offset ← f.value x | none
+    return .scalar .usize offset
   | .borrow x => return .cellRef x
   | .loadField x => do
     let .cell n ← f.value x | none
@@ -554,9 +587,15 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .scalar .u8 n ← f.read x | none
     return .optionalByte (some n)
   | .noByte => return .optionalByte none
+  | .someBytes x => do
+    let .bytes xs ← f.read x | none
+    return .optionalBytes (some xs)
+  | .noBytes => return .optionalBytes none
   | .isSome x => do
-    let .optionalByte b ← f.read x | none
-    return boolean b.isSome
+    match ← f.read x with
+    | .optionalByte b => return boolean b.isSome
+    | .optionalBytes xs => return boolean xs.isSome
+    | _ => none
   | .copy x | .take x => f.read x
   | .copyResult x => do
     let v ← f.read x
@@ -596,6 +635,7 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     match ← f.read x with
     | .ok v => return v
     | .optionalByte (some n) => return .scalar .u8 n
+    | .optionalBytes (some xs) => return .bytes xs
     | _ => none
   | .error e => some (.error e)
   | .writeCause x => do
@@ -609,7 +649,7 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .scalar .usize confirmed ← f.read n | none
     return .error (.writeZero confirmed)
   | .stdin .. | .stdout .. | .writePrefix .. | .writeWhenReady .. | .free .. | .clear .. | .grow ..
-  | .call .. | .storeField .. | .storeByte .. => none  -- These also update the frame in advance.
+  | .call .. | .setOffset .. | .storeField .. | .storeByte .. => none  -- These also update the frame in advance.
 
 inductive State where
   | running (machine : Machine)
@@ -792,6 +832,11 @@ private def advance (p : Program) (m : Machine) : Option Transition := do
         | none => .ok (.scalar .unit 0)
         | some e => .error (.write e)
       return .resume (next.store i.dest result) m.callers (some (.output xs failure))
+    if let .setOffset x v := i.op then
+      let .cursor xs _ ← f.value x | none
+      let .scalar .usize n ← f.read v | none
+      let updated := next.store (f.cellOwner x) (.cursor xs n)
+      return .resume (updated.store i.dest (.scalar .unit 0)) m.callers
     if let .storeField x v := i.op then
       let .cell _ ← f.value x | none
       let .scalar _ n ← f.read v | none

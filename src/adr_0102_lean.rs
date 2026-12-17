@@ -72,6 +72,25 @@ fn mutable_cell(t: Ty, aliases: &crate::aliases::Aliases) -> Option<&'static str
     }
 }
 
+fn byte_cursor(t: Ty, aliases: &crate::aliases::Aliases) -> bool {
+    let record = match t {
+        Ty::Record(r) => r,
+        Ty::SelfRef(r, writes @ Some(_))
+            if (0..2).all(|i| {
+                aliases.writes.access(writes, i) == crate::ownership::Access::Exclusive
+            }) =>
+        {
+            r
+        }
+        _ => return false,
+    };
+    matches!(aliases.records.get(record).fields.as_slice(), [data, at]
+        if data.ty == Ty::Bytes && at.ty == Ty::Usize
+            && data.requirement.is_none() && at.requirement.is_none())
+}
+
+const OPTIONAL_BYTES: Ty = Ty::Optional(OptionItem::View(View::Bytes));
+
 fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
     match t {
         Ty::Bool => Some(".bool"),
@@ -197,6 +216,9 @@ impl Graph<'_, '_> {
         let ty = self.body.locals[id].0;
         self.types.push(match ty {
             Ty::ByteArray => ".array".into(),
+            OPTIONAL_BYTES => ".optionalBytes".into(),
+            Ty::Record(_) if byte_cursor(ty, &self.program.aliases) => ".cursor".into(),
+            Ty::SelfRef(..) if byte_cursor(ty, &self.program.aliases) => ".cursorRef".into(),
             t if let Some(cell) = mutable_cell(t, &self.program.aliases) => cell.into(),
             Ty::Error(Errors::WRITE) => ".writeError".into(),
             Ty::Buffer(storage) if storage.view == View::Bytes => ".buffer".into(),
@@ -243,6 +265,27 @@ impl Graph<'_, '_> {
             Op::ScalarError(n, c) if c.index == 1 && write_failure(&program.aliases, c.member) => {
                 format!(".writeZero {}", slot(n)?)
             }
+            Op::Record(ref fields) if byte_cursor(dest, &program.aliases) => {
+                format!(".cursor {} {}", slot(fields[0])?, slot(fields[1])?)
+            }
+            Op::Copy(x) if byte_cursor(dest, &program.aliases) => {
+                if !matches!((locals[x].0, dest), (Ty::Record(r), Ty::SelfRef(s, _)) if r == s) {
+                    return Err(unsupported("cursor copies or reborrows"));
+                }
+                format!(".borrow {}", slot(x)?)
+            }
+            Op::Take(_) if byte_cursor(dest, &program.aliases) => {
+                return Err(unsupported("cursor moves"));
+            }
+            Op::Field(x, 0) if byte_cursor(locals[x].0, &program.aliases) => {
+                format!(".cursorData {}", slot(x)?)
+            }
+            Op::Field(x, 1) if byte_cursor(locals[x].0, &program.aliases) => {
+                format!(".cursorOffset {}", slot(x)?)
+            }
+            Op::StoreField(x, 1, v) if byte_cursor(locals[x].0, &program.aliases) => {
+                format!(".setOffset {} {}", slot(x)?, slot(v)?)
+            }
             Op::Copy(x) if mutable_cell(dest, &program.aliases).is_some() => {
                 format!(".borrow {}", slot(x)?)
             }
@@ -255,8 +298,14 @@ impl Graph<'_, '_> {
             Op::Copy(x) if dest == Ty::Optional(OptionItem::U8) && locals[x].0 == Ty::U8 => {
                 format!(".someByte {}", slot(x)?)
             }
+            Op::Copy(x) if dest == OPTIONAL_BYTES && locals[x].0 == Ty::Bytes => {
+                format!(".someBytes {}", slot(x)?)
+            }
+            Op::NoView if dest == OPTIONAL_BYTES => ".noBytes".into(),
             Op::NoView if dest == Ty::Optional(OptionItem::U8) => ".noByte".into(),
-            Op::IsSome(x) if locals[x].0 == Ty::Optional(OptionItem::U8) => {
+            Op::IsSome(x)
+                if matches!(locals[x].0, Ty::Optional(OptionItem::U8) | OPTIONAL_BYTES) =>
+            {
                 format!(".isSome {}", slot(x)?)
             }
             Op::Copy(x)
@@ -322,6 +371,7 @@ impl Graph<'_, '_> {
                 if matches!(
                     locals[x].0,
                     Ty::Optional(OptionItem::U8)
+                        | OPTIONAL_BYTES
                         | Ty::Result(ResultShape::Scalar(_) | ResultShape::OptionalByte, _)
                 ) =>
             {
@@ -510,6 +560,7 @@ impl Graph<'_, '_> {
             match local.0 {
                 Ty::Allocator(_) if !allocator => allocator = true,
                 Ty::ByteArray if !root => (),
+                Ty::SelfRef(..) if byte_cursor(local.0, &self.program.aliases) => (),
                 t if mutable_cell(t, &self.program.aliases).is_some() => (),
                 t => {
                     self.checked_type(t, &sig.span)?;
@@ -523,7 +574,15 @@ impl Graph<'_, '_> {
 
     fn encode(&mut self, sig: &Signature) -> Result<String> {
         let body = self.body;
-        let result = self.checked_type(sig.result, &sig.span)?;
+        let result = if sig.result == OPTIONAL_BYTES
+            && matches!(sig.from.as_slice(), [src] if src.field.is_none()
+                && matches!(sig.params[src.param].1, Ty::SelfRef(..))
+                && byte_cursor(sig.params[src.param].1, &self.program.aliases))
+        {
+            ".optionalBytes".into()
+        } else {
+            self.checked_type(sig.result, &sig.span)?
+        };
         let params = self.bind_parameters(sig)?;
         self.block(body.entry);
         let mut blocks = Vec::new();
