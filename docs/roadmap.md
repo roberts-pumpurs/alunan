@@ -44,9 +44,9 @@ the remaining P2 extensions.
    mutations. [Slot reuse](adr/0186-slot-reuse.md) checks two live
    sessions across three admissions. The two-worker run pauses both
    tasks in the same local slot. [Admission accounting](adr/0193-admission-accounting.md)
-   checks capacity after a failed accept and on two workers. Next, check
-   the order of successful reservations against failed compare-exchange
-   observations. The native memory ordering proof remains open.
+   checks capacity after a failed accept. Force both workers to load
+   the same count and reject a retry that skips the updated value.
+   The native memory ordering proof remains open.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).

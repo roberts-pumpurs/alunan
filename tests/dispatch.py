@@ -142,14 +142,30 @@ def observe_admission(source, fail_first):
     )
     source = once(source, "reserve_admission(void)", "reserve_admission(Task *slot)")
     source = once(source, "reserve_admission())", "reserve_admission(free_slot))")
+    load = "long available = atomic_load(&admission_slots);"
+    source = once(
+        source,
+        load,
+        load
+        + r"""
+  fprintf(stderr, "observe %zu %td %ld\n", (size_t)pthread_self(), slot - tasks, available);
+#if PROBE_WORKERS == 2
+  // Both workers must use the same initial value before either can accept.
+  static _Atomic unsigned arrived;
+  if (atomic_fetch_add(&arrived, 1) == 0)
+    while (atomic_load(&arrived) < 2) {}
+#endif""",
+    )
     cas = "atomic_compare_exchange_weak(&admission_slots, &available, available - 1)"
     source = once(
         source,
         f"if ({cas})\n      return 1;",
-        f"""if ({cas}) {{
+        f"""long expected = available;
+    if ({cas}) {{
       fprintf(stderr, "reserve %zu %td %ld\\n", (size_t)pthread_self(), slot - tasks, available);
       return 1;
-    }}""",
+    }}
+    fprintf(stderr, "retry %zu %td %ld %ld\\n", (size_t)pthread_self(), slot - tasks, available, expected);""",
     )
     release = "atomic_fetch_add(&admission_slots, 1);"
     for marker, event, index in [
@@ -180,20 +196,30 @@ def accounting(log, records, failed):
     (start, limit), *events, (stop, final) = log
     assert start == "limit" and stop == "final", log
     if failed:
-        assert [e[0] for e in events[:2]] == ["reserve", "rollback"], events
+        assert [e[0] for e in events if e[0] not in ("observe", "retry")][:2] == [
+            "reserve",
+            "rollback",
+        ], events
+    else:
+        assert any(e[0] == "retry" and e[3] != e[4] for e in events), events
     places = {row[0]: tuple(row[1][1:3]) for row in records}
     assert sorted(places.values()) == sorted(
-        (int(w), int(s)) for kind, w, s, _ in events if kind == "retire"
+        (int(w), int(s)) for kind, w, s, *_ in events if kind == "retire"
     )
 
     # A worker can be preempted between the atomic operation and fprintf.
     # Find a merge of the per-worker logs consistent with every old value.
     streams = {}
-    for kind, worker, slot, old in events:
-        assert kind in ("reserve", "rollback", "retire")
-        streams.setdefault(worker, []).append(
-            (kind == "reserve", worker, slot, int(old))
-        )
+    for kind, worker, slot, old, *extra in events:
+        if kind == "retry":
+            (expected,) = extra
+            action = f"(.retry {int(expected)})"
+        elif kind in ("rollback", "retire"):
+            action = ".release"
+        else:
+            assert kind in ("observe", "reserve")
+            action = "." + kind
+        streams.setdefault(worker, []).append((action, worker, slot, int(old)))
 
     def merge(free, remaining):
         if not remaining:
@@ -202,7 +228,8 @@ def accounting(log, records, failed):
             if not stream or stream[0][-1] != free:
                 continue
             change = stream.pop(0)
-            tail = merge(free + (-1 if change[0] else 1), remaining - 1)
+            delta = {".reserve": -1, ".release": 1}.get(change[0], 0)
+            tail = merge(free + delta, remaining - 1)
             stream.insert(0, change)
             if tail is not None:
                 return [change, *tail]
@@ -210,11 +237,7 @@ def accounting(log, records, failed):
 
     path = merge(int(limit), len(events))
     assert path is not None, log
-    rows = [
-        f"⟨{str(take).lower()}, ({worker}, {slot}), {old}⟩"
-        for take, worker, slot, old in path
-    ]
-    return limit, final, rows
+    return limit, final, path
 
 
 def masked(header, data):
@@ -252,7 +275,15 @@ def trace(binary, source, reuse=False, parallel=False, admission=None):
                 assert select.select([server.stderr], [], [], 5)[0], "no dispatch"
                 line = server.stderr.readline().decode().split()
                 assert line, server.poll()
-                if line[0] not in ("limit", "reserve", "rollback", "retire", "final"):
+                if line[0] not in (
+                    "limit",
+                    "observe",
+                    "retry",
+                    "reserve",
+                    "rollback",
+                    "retire",
+                    "final",
+                ):
                     return line
                 admission.append(line)
 
@@ -396,7 +427,20 @@ def check(work):
     capacity, end, retried = accounting(reuse_log, recycled_run, True)
 
     def history(rows):
-        return "[" + ", ".join(rows) + "]"
+        return (
+            "["
+            + ", ".join(
+                f"⟨{action}, ({worker}, {slot}), {old}⟩"
+                for action, worker, slot, old in rows
+            )
+            + "]"
+        )
+
+    rollback = next(i for i, e in enumerate(retried) if e[0] == ".release")
+    wrong_slot = retried.copy()
+    wrong_slot[rollback] = (".release", 0, 0, retried[rollback][-1])
+    missing = retried[:rollback] + retried[rollback + 1 :]
+    stale_load = [e for e in changes if not e[0].startswith("(.retry")]
 
     # Carry the previous text validation offset into the new binary reader.
     # Binary echo ignores that offset, so the replies alone still agree.
@@ -426,10 +470,9 @@ theorem retryBudget : balanced {capacity} {end} {history(retried)} = true := by 
 #print axioms retryBudget
 example : balanced {limit} {final} {history(changes[:-1])} = false := by decide +kernel
 -- Returning the wrong slot preserves all the counter values.
-example : balanced {capacity} {end} (match ({history(retried)} : List Change) with
-    | first :: second :: rest => first :: {{second with slot := (0, 0)}} :: rest
-    | _ => []) = false := by decide +kernel
-example : balanced {capacity} {end} {history(retried[:1] + retried[2:])} = false := by decide +kernel
+example : balanced {capacity} {end} {history(wrong_slot)} = false := by decide +kernel
+example : balanced {capacity} {end} {history(missing)} = false := by decide +kernel
+example : balanced {limit} {final} {history(stale_load)} = false := by decide +kernel
 theorem observed : {witness(records)} = true := by decide +kernel
 theorem execution : {witness(records).replace("accepts", "Verified")} := refines observed
 #print axioms execution
@@ -481,7 +524,7 @@ def main(work):
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
-        "Checked eight frames each on one and two workers, six across slot reuse. Checked capacity and rollback. Rejected eight mutations."
+        "Checked eight frames each on one and two workers, six across slot reuse. Checked contention, capacity and rollback. Rejected nine mutations."
     )
 
 
