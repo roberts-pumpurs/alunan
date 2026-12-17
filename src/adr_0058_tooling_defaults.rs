@@ -16,6 +16,7 @@ use std::{
 };
 
 const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
+       alunan fmt [--check] [FILE | --workspace | -p PACKAGE | --package PACKAGE]
        alunan check --suspension-sites FILE
        alunan lint inspect
        alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace|evidence] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
@@ -25,6 +26,7 @@ struct Options {
     file: Option<PathBuf>,
     output: Option<PathBuf>,
     workspace: bool,
+    check: bool,
     package: Option<String>,
     bin: Option<String>,
     item: Option<String>,
@@ -65,6 +67,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
                 opts.item = Some(iter.next().and_then(|s| s.to_str()).ok_or(USAGE)?.into());
             }
             "--workspace" => opts.workspace = true,
+            "--check" if cmd == "fmt" && !opts.check => opts.check = true,
             "--trace" if cmd == "build" || cmd == "check" => opts.trace = true,
             "--suspension-sites" if cmd == "check" => opts.suspension_sites = true,
             "--locked" => opts.locked = true,
@@ -95,6 +98,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
     if opts.file.is_some()
         && (opts.package.is_some() || opts.bin.is_some() || opts.workspace || opts.locked)
         || opts.package.is_some() && opts.workspace
+        || cmd == "fmt" && (opts.bin.is_some() || opts.target.is_some() || opts.locked)
         || cmd == "explain" && !opts.host
         || matches!(cmd, "dump-lean" | "prove-lean") && opts.item.is_none()
     {
@@ -402,6 +406,7 @@ pub fn command() -> Result<u8, String> {
     if !matches!(
         cmd,
         "check"
+            | "fmt"
             | "lint"
             | "build"
             | "run"
@@ -492,6 +497,9 @@ pub fn command() -> Result<u8, String> {
         )?;
         (Some(graph), roots)
     };
+    if cmd == "fmt" {
+        return crate::adr_0350_source_formatting::run(graph.as_ref(), &roots, opts.check);
+    }
     if (opts.output.is_some() || cmd.starts_with("dump-") || cmd == "prove-lean")
         && roots.len() != 1
     {

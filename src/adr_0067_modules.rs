@@ -357,8 +357,8 @@ impl Tree {
             .into_iter()
             .map(|(a, _, b)| (a, b))
             .collect();
-        if let Some(e) = errors.first() {
-            return Err(format!("{}: {}", path.display(), e.message));
+        if let Some(e) = errors.into_iter().next() {
+            return Err(e.render(&path.to_string_lossy(), &text));
         }
         let mut m = Module {
             path: path.into(),
@@ -867,6 +867,24 @@ impl Tree {
             }),
         })
     }
+}
+
+/// Follow mod declarations within one crate, without loading its dependencies.
+pub(crate) fn module_sources(
+    graph: &Graph,
+    root: &Root,
+) -> Result<impl Iterator<Item = (PathBuf, String)>> {
+    let node = &graph.nodes[&root.package];
+    let mut tree = Tree::default();
+    // Collecting imports needs only the local names, before Cargo resolution.
+    let aliases = node.rust.dependencies.keys().cloned().zip(0..).collect();
+    tree.rust_aliases.insert(0, aliases);
+    tree.load(&root.file, None, &node.source)?;
+    Ok(tree
+        .modules
+        .into_iter()
+        .filter(|m| m.from_disk)
+        .map(|m| (m.path, m.text)))
 }
 
 pub fn load(

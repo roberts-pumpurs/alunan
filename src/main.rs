@@ -110,6 +110,7 @@ mod adr_0110_verification;
 mod adr_0114_unsigned_bits;
 mod adr_0231_default_lints;
 mod adr_0284_suspension_sites;
+mod adr_0350_source_formatting;
 use adr_0071_host_environments as host;
 use adr_0081_execution_restrictions as restrictions;
 use adr_0231_default_lints as lint;
