@@ -9,12 +9,13 @@ waits to send a text message? Who checked the text?
 
 ```sh
 rg -n 'fn deliver|bind\(request|fn request|sendClient' examples/websocket-relay/src/main.alu
-rg -n 'fn finish|textMessage|impl Message|impl Frame' examples/websocket/src/frames.alu
+rg -n 'utf8Prefix|fn finish|impl Message|impl Frame' examples/websocket/src/frames.alu
 rg -n 'bound_input|lend_fields|callback_argument' src/adr_0036_compiler_architecture/lower*
 ```
 
-[MessageState.finish](../../examples/websocket/src/frames.alu)
-validates text after the final fragment. The [relay](../../examples/websocket-relay/src/main.alu)
+[MessageState.append](../../examples/websocket/src/frames.alu)
+checks text as fragments arrive. The final fragment goes through
+[MessageState.finish](0161-utf8-prefix.md). The [relay](../../examples/websocket-relay/src/main.alu)
 used to split that message into an opcode and a byte view because
 [bind](0088-bound-callbacks.md) accepted each separately. The upstream
 sender could pair the text opcode with unrelated bytes.

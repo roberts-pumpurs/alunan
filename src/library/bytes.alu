@@ -27,6 +27,17 @@ pub fn validUtf8(data: Bytes) -> Bool {
     match utf8(data) { Ok(_) => true, Err(_) => false, }
 }
 
+// Keep the bytes after this prefix for the next chunk.
+pub fn utf8Prefix(data: Bytes) -> Result<{ n: usize | n <= data.len() }, Utf8Error> {
+    match utf8(data) {
+        Ok(_) => Ok(data.len()),
+        Err(e) => {
+            if e.incomplete() { return Ok(e.offset()); }
+            Err(move e)
+        },
+    }
+}
+
 pub fn copyBytes(data: Bytes, dest: { b: &mut [u8] | data.len() <= b.len() }) -> Unit {
     let mut i = 0;
     while i < data.len() {

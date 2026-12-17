@@ -128,6 +128,7 @@ a hardware-independent example before adopting it as a general rule.
 ### Bytes and storage
 
 * [0025. Bytes and text](0025-bytes-and-text.md)
+* [0161. Validate UTF-8 across fragments](0161-utf8-prefix.md)
 * [0026. Owned strings](0026-owned-strings.md)
 
 ### Scoped access and I/O

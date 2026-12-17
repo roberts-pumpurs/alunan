@@ -56,6 +56,7 @@ pub const SOURCES: &[Source] = &[
         "equal",
         "equalAscii",
         "validUtf8",
+        "utf8Prefix",
         "copyBytes",
         "xorCycle",
         "readBig",

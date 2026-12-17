@@ -1,4 +1,4 @@
-use core::bytes::{copyBytes, xorCycle, readBig, writeBig, validUtf8};
+use core::bytes::{copyBytes, xorCycle, readBig, writeBig, validUtf8, utf8Prefix};
 use std::net::{TcpStream, StreamInput, DeadlineReads};
 use std::io::{ReadError, WriteFailure};
 use std::net::{NetReceive, NetSend, readExactWith, WriteDeadline, sendAllBefore};
@@ -184,9 +184,8 @@ fn validClose(data: Bytes) -> Bool {
     n >= 1000 && n <= 1014 && n != 1004 && n != 1005 && n != 1006
 }
 
-fn readLength(stream: &TcpStream, second: u8)
+fn readLength(stream: &TcpStream, n: usize)
     -> Result<usize, SessionError | ReceiveFailure> needs StreamInput, Stall {
-    let n = widenUsize(bitAnd(second, 0x7fu8));
     if n < 126 { return Ok(n); }
     let mut ext = [0u8; 8];
     if n == 126 {
@@ -204,15 +203,14 @@ fn readLength(stream: &TcpStream, second: u8)
     Ok(count)
 }
 
-struct Header { opcode: Opcode, fin: Bool, length: usize }
+struct Header { opcode: Opcode, fin: Bool, lengthCode: usize }
 
-fn decodeHeader(stream: &TcpStream, role: Role, first: u8, second: u8)
-    -> Result<Header, SessionError | ReceiveFailure> needs StreamInput, Stall {
+fn decodeHeader(role: Role, first: u8, second: u8) -> Result<Header, SessionError> {
     let masked = second >= 128u8;
     if masked != (role == Role.Server) { return Err(SessionError.Protocol); }
     let opcode = parseOpcode(first)?;
-    let n = readLength(stream, second)?;
-    Ok(Header { opcode: opcode, fin: first >= 128u8, length: n })
+    let n = widenUsize(bitAnd(second, 0x7fu8));
+    Ok(Header { opcode: opcode, fin: first >= 128u8, lengthCode: n })
 }
 
 fn readPayload(stream: &TcpStream, data: &mut [u8], role: Role)
@@ -226,7 +224,7 @@ fn readPayload(stream: &TcpStream, data: &mut [u8], role: Role)
 }
 
 enum Fragment { Idle, Text, Binary }
-struct MessageState { fragment: Fragment, used: usize }
+struct MessageState { fragment: Fragment, used: usize, validated: usize }
 
 impl MessageState {
     fn idle(&self) -> Bool { self.fragment == Fragment.Idle }
@@ -245,12 +243,23 @@ impl MessageState {
         -> Result<{ end: usize | end <= message.len() }, SessionError | ReceiveFailure>
         needs StreamInput, Stall {
         let next = self.next(frame.opcode)?;
+        let length = readLength(stream, frame.lengthCode)?;
         let start = self.used;
-        if start > message.len() || frame.length > message.len() - start {
+        if start > message.len() || length > message.len() - start {
             return Err(SessionError.TooLarge);
         }
-        let end = start + frame.length;
+        let end = start + length;
         readPayload(stream, &mut message[start..end], role)?;
+        if next == Fragment.Text && !frame.fin {
+            let offset = self.validated;
+            if offset > start { return Err(SessionError.InvalidText); }
+            // Resume at the first byte of any split UTF-8 character.
+            let count = match utf8Prefix(&message[offset..end]) {
+                Ok(n) => n,
+                Err(_) => { return Err(SessionError.InvalidText); },
+            };
+            self.validated = offset + count;
+        }
         self.fragment = next;
         self.used = end;
         Ok(end)
@@ -258,12 +267,16 @@ impl MessageState {
 
     fn finish(&mut self, data: Bytes) -> Result<Message, SessionError> from data {
         let kind = self.fragment;
+        let offset = self.validated;
         self.fragment = Fragment.Idle;
         self.used = 0;
+        self.validated = 0;
         match kind {
-            Fragment.Text => match textMessage(data) {
-                Ok(text) => Ok(move text),
-                Err(_) => Err(SessionError.InvalidText),
+            Fragment.Text => {
+                if offset > data.len() || !validUtf8(&data[offset..data.len()]) {
+                    return Err(SessionError.InvalidText);
+                }
+                Ok(Message { opcode: Opcode.Text, data: data })
             },
             Fragment.Binary => Ok(binaryMessage(data)),
             Fragment.Idle => Err(SessionError.Protocol),
@@ -323,10 +336,11 @@ impl Session {
         if got == 0 { return Ok(Step.Disconnected); }
         if got == 1 { readExactWith(stream, &mut head[1..2])?; }
 
-        let frame = decodeHeader(stream, role, head[0], head[1])?;
+        let frame = decodeHeader(role, head[0], head[1])?;
         if frame.opcode.isControl() {
-            let n = frame.length;
+            let n = frame.lengthCode;
             if !frame.fin || n > control.len() { return Err(SessionError.Protocol); }
+            if frame.opcode == Opcode.Close && n == 1 { return Err(SessionError.Protocol); }
             readPayload(stream, &mut control[0..n], role)?;
             let data = &control[0..n];
             if frame.opcode == Opcode.Close { return Ok(self.onClose(stream, data)?); }
@@ -360,7 +374,7 @@ impl Session {
             Ok(value) => move value,
             Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
         };
-        let mut state = MessageState { fragment: Fragment.Idle, used: 0 };
+        let mut state = MessageState { fragment: Fragment.Idle, used: 0, validated: 0 };
         loop {
             let step = (handle self.readFrame(stream, &mut state, &mut message) with DeadlineReads(&deadline))?;
             if step != Step.Next { return Ok(step); }

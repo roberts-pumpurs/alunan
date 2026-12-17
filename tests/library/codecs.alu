@@ -1,5 +1,12 @@
 use core::encoding::{base64, sha1};
-use core::bytes::{equal, equalAscii, copyBytes, readBig, writeBig, validUtf8, xorCycle};
+use core::bytes::{equal, equalAscii, copyBytes, readBig, writeBig, validUtf8, utf8Prefix, xorCycle};
+
+fn prefix(data: Bytes, tail: Bytes) -> Bool {
+    match utf8Prefix(data) {
+        Ok(n) => equal(&data[n..data.len()], tail),
+        Err(_) => false,
+    }
+}
 
 fn encoded(data: Bytes, expected: Bytes) -> Bool {
     let mut buf = [0u8; 28];
@@ -35,6 +42,13 @@ fn main() -> Int {
                b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") { return 14; }
     if !equalAscii(b"Az\xff", b"aZ\xff") || equalAscii(b"@", b"`") { return 15; }
     if !validUtf8(b"\xc3\xa9") || validUtf8(b"\xff") { return 16; }
+    if !prefix(b"", b"") || !prefix(b"a\xc3\xa9", b"")
+        || !prefix(b"\xc3", b"\xc3") || !prefix(b"a\xe2\x82", b"\xe2\x82")
+        || !prefix(b"\xc3\xa9\xf0\x9f\x8c", b"\xf0\x9f\x8c") { return 24; }
+    match utf8Prefix(b"abc\xed\xa0") {
+        Err(e) => { if e.incomplete() || e.offset() != 3 { return 25; } },
+        Ok(_) => { return 26; },
+    };
     copyBytes(b"Hello", &mut block[0..5]);
     xorCycle(&mut block[0..5], b"\x37\xfa\x21\x3d");
     if !equal(&block[0..5], b"\x7f\x9f\x4d\x51\x58") { return 17; }

@@ -18,6 +18,9 @@ use z3::{
 struct State {
     locals: ArenaMap<LocalId, Int>,
     fields: ArenaMap<LocalId, Vec<Int>>,
+    // On a validation failure the offset is inside the original input.
+    // A negative length means the validation site is unknown.
+    utf8_lengths: ArenaMap<LocalId, Int>,
 }
 
 impl std::ops::Index<LocalId> for State {
@@ -30,8 +33,22 @@ impl std::ops::Index<LocalId> for State {
 impl State {
     fn initial(body: &Body) -> Self {
         let mut state = Self::default();
+        let track_offsets = body
+            .blocks
+            .values()
+            .flat_map(|b| &b.instructions)
+            .any(|i| matches!(i.op, Op::Utf8Offset(_)));
         for (id, local) in body.locals.iter() {
             state.locals.insert(id, Int::fresh_const("local"));
+            if track_offsets
+                && matches!(local.0,
+                Ty::Result(_, errors) | Ty::Error(errors) | Ty::BorrowedError(errors)
+                if errors.contains(Errors::UTF8))
+            {
+                state
+                    .utf8_lengths
+                    .insert(id, Int::fresh_const("utf8_length"));
+            }
             if let Some(record) = local.0.record() {
                 state.fields.insert(
                     id,
@@ -45,10 +62,24 @@ impl State {
     }
 
     fn values(&self) -> impl Iterator<Item = &Int> {
-        self.locals.values().chain(self.fields.values().flatten())
+        self.locals
+            .values()
+            .chain(self.fields.values().flatten())
+            .chain(self.utf8_lengths.values())
     }
 
     fn assign(&mut self, inst: &Instruction, result: Int, vars: &mut Vec<Int>) {
+        if self.utf8_lengths.get(inst.dest).is_some() {
+            let length = match inst.op {
+                Op::Utf8(bytes) => Some(&self[bytes]),
+                Op::Copy(src) | Op::Take(src) => self.utf8_lengths.get(src),
+                _ => None,
+            };
+            self.utf8_lengths.insert(
+                inst.dest,
+                length.cloned().unwrap_or_else(|| Int::from_i64(-1)),
+            );
+        }
         match inst.op {
             Op::StoreRef(reference, rhs) => {
                 self.locals.insert(reference, self[rhs].clone());
@@ -560,6 +591,7 @@ fn check_with_budget(
             .flatten()
             .map(|n| fits(n, if cross32 { &max64 } else { &max })),
     );
+    bounds.extend(initial.utf8_lengths.values().map(|n| n.eq(-1)));
     // A branch such as flag != true && flag != false has no witness.
     // The reachability query must not invent an out-of-range parameter.
     let max32 = Int::from_u64(u32::MAX.into());
@@ -840,6 +872,11 @@ fn check_with_budget(
             if let Op::Bits(Bits::And, a, b) = inst.op {
                 path = Bool::and(&[path, result.le(&state[a]), result.le(&state[b])]);
             }
+            if let Op::Utf8Offset(error) = inst.op
+                && let Some(length) = state.utf8_lengths.get(error)
+            {
+                path = Bool::and(&[path, length.ge(0).implies(result.lt(length))]);
+            }
             observations.observe(inst, &result, &state, &mut history, &mut path);
             state.assign(inst, result, &mut vars);
         }
@@ -884,6 +921,9 @@ fn check_with_budget(
                 failed.locals.insert(result, Int::from_i64(-1));
                 edge(failure, &path, &failed);
                 state.locals.insert(dest, state[result].clone());
+                if let Some(length) = state.utf8_lengths.get_mut(dest) {
+                    *length = Int::from_i64(-1);
+                }
                 // Extracting Ok(Err(Overflow)) succeeds. Only a scalar
                 // payload establishes that the mathematical sum fits.
                 let ok = if matches!(body.locals[dest].0, Ty::Result(..) | Ty::Union(_)) {
@@ -1057,6 +1097,41 @@ fn check_with_budget(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utf8_error_offset_is_bounded_by_the_selected_input() {
+        let source = r#"
+            fn badByte(data: Bytes, other: Bytes) -> u8 {
+                let checked = utf8(data);
+                match move checked {
+                    Ok(_) => 0u8,
+                    Err(e) => data[e.offset()],
+                }
+            }
+        "#;
+        let shorter = source.replace(
+            "utf8(data)",
+            "if data.len() < other.len() { utf8(data) } else { utf8(other) }",
+        );
+        for valid in [source, &shorter] {
+            crate::compiler::compile(valid).unwrap();
+            crate::compiler::compile(&valid.replace("move checked", "&checked")).unwrap();
+        }
+        for invalid in [
+            source.replace("data[e.offset()]", "other[e.offset()]"),
+            shorter.replace("data.len() < other.len()", "other.len() == 0"),
+            source.replace("utf8(data)", "check(other)")
+                + "fn check(b: Bytes) -> Result<&str, Utf8Error> from b { utf8(b) }",
+        ] {
+            let error = crate::compiler::compile(&invalid)
+                .err()
+                .expect("unrelated offset");
+            assert!(
+                error.message.contains("cannot prove the byte index"),
+                "{error:?}"
+            );
+        }
+    }
 
     #[test]
     fn target_proofs_agree_with_fixed_array_bounds_on_both_branches() {

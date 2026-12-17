@@ -134,7 +134,9 @@ cargo test --locked utf8_views
 An error keeps the prefix offset and whether the last sequence
 was incomplete. Use `error.offset()` and `error.incomplete()` on
 the bound error. These provisional method names mirror the two
-questions a streaming caller must answer.
+questions a streaming caller must answer. For chunked input,
+[utf8Prefix](0161-utf8-prefix.md) returns the length of the complete
+prefix or an error for an invalid sequence.
 
 The [loan checker](../../src/adr_0060_loan_analysis.rs) follows the
 source through a moved or borrowed match, a returned result and the

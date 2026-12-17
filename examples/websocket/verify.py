@@ -237,9 +237,18 @@ async def client_protocol_errors(failing_close):
             assert await reader.read() == b"", "client sent a frame after a rejected upgrade"
 
     protocol = b"Invalid WebSocket frame\n"
+    invalid_text = b"Invalid UTF-8 in WebSocket frame\n"
     for invalid, expected, output, diagnostic in [
         (frame(129, b"wrong mask"), 1002, b"", protocol),
-        (b"\x81\x01\xff", 1007, b"", b"Invalid UTF-8 in WebSocket frame\n"),
+        # Withhold the extended length or payload. The header already fails.
+        (b"\x89\x7e", 1002, b"", protocol),
+        (b"\x88\x01", 1002, b"", protocol),
+        (b"\x80\x7f", 1002, b"", protocol),
+        (b"\x02\x00\x81\x7e", 1002, b"", protocol),
+        (b"\x81\x01\xff", 1007, b"", invalid_text),
+        (b"\x01\x01\xff", 1007, b"", invalid_text),
+        (b"\x01\x01\xed\x00\x01\xa0", 1007, b"", invalid_text),
+        (b"\x01\x01\xf0\x80\x00", 1007, b"", invalid_text),
         (b"\x88\x02\x03\xe8", 1000, b"", b"Peer closed before sending a reply\n"),
         (b"\x82\x7f" + struct.pack("!Q", 1 << 63), 1002, b"", protocol),
         (b"\x82\x7f" + struct.pack("!Q", 1048577), 1009, b"", b"WebSocket reply exceeds 1 MiB\n"),
@@ -253,6 +262,16 @@ async def client_protocol_errors(failing_close):
             await writer.drain()
             assert await masked(reader, 136) == struct.pack("!H", expected)
             assert await reader.read() == b"", "client sent bytes after close"
+
+    async with exchange(b"", "🌍".encode(), status=0) as (reader, writer, _):
+        writer.write(b"\r\n")
+        assert await masked(reader, 129) == b"test"
+        writer.write(b"\x01\x01\xf0\x00\x01\x9f\x89\x01p")
+        assert await masked(reader, 138) == b"p"
+        writer.write(b"\x00\x00\x00\x01\x8c\x80\x01\x8d")
+        assert await masked(reader, 136) == b"\x03\xe8"
+        writer.write(b"\x88\x02\x03\xe8")
+        assert await reader.read() == b""
 
     for partial, diagnostic in [
         (b"", b"Peer disconnected without a WebSocket close\n"),
@@ -595,6 +614,11 @@ async def framing(port):
     reader, writer = await raw(port)
     writer.write(frame(1, b"\xf0\x9f") + frame(137, b"?") + frame(128, b"\x8c\x8d"))
     assert await reader.readexactly(9) == b"\x8a\x01?\x81\x04\xf0\x9f\x8c\x8d"
+    # Split each character at every byte. The empty fragment preserves the tail.
+    text = "aé€🌍z".encode()
+    writer.write(frame(1, text[:1]) + b"".join(frame(0, bytes([c])) + frame(0, b"")
+                                              for c in text[1:]) + frame(128, b""))
+    assert await reader.readexactly(2 + len(text)) == bytes([129, len(text)]) + text
     # FragmentCases.interleaved starts text, responds to a ping, then
     # accepts both a nonfinal continuation and a final continuation.
     writer.write(frame(1, b"") + frame(137, b"?") + frame(0, b"a") + frame(128, b"b"))
@@ -621,6 +645,13 @@ async def framing(port):
         writer.close()
         await writer.wait_closed()
     for data, code in [
+        # The sender stays open without sending the rest of the frame.
+        (b"\x89\xfe", 1002), (b"\x8a\xff", 1002), (b"\x88\x81", 1002),
+        (b"\x80\xff", 1002), (frame(1, b"a") + b"\x82\xfe", 1002),
+        (frame(1, b"\xff"), 1007),
+        (frame(1, b"abc\xed") + frame(0, b"\xa0"), 1007),
+        (frame(1, b"a\xf4") + frame(0, b"\x90"), 1007),
+        (frame(1, b"a\xf0") + frame(0, b"\x9f") + frame(128, b""), 1007),
         (b"\x81\x00", 1002), (frame(193, b""), 1002), (frame(128, b""), 1002),
         (frame(1, b"") + frame(130, b"second start"), 1002),
         (frame(2, b"binary") + frame(129, b"second start"), 1002),
@@ -634,7 +665,7 @@ async def framing(port):
     ]:
         reader, writer = await raw(port)
         writer.write(data)
-        actual = await reader.readexactly(4)
+        actual = await asyncio.wait_for(reader.readexactly(4), 2)
         assert actual == struct.pack("!BBH", 136, 2, code), (data[:8], actual)
         writer.close()
 

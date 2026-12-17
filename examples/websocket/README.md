@@ -21,8 +21,11 @@ see which fragments may follow a text frame. Even an empty first
 fragment starts a message. The session uses a separate buffer for
 control frames and tracks whether it has sent a close.
 
-`MessageState.finish` checks UTF-8 after the last text fragment.
-It returns a [borrowed Message](../../docs/adr/0131-borrowed-record-results.md)
+`MessageState.append` [checks UTF-8](../../docs/adr/0161-utf8-prefix.md)
+as each nonfinal text fragment arrives. It keeps up to three bytes of a
+split character for the next fragment. An invalid sequence triggers close
+code 1007 even if the peer sends no final frame. `MessageState.finish`
+checks the last suffix and returns a [borrowed Message](../../docs/adr/0131-borrowed-record-results.md)
 that keeps the payload and opcode together. Only complete text and
 binary messages reach `Peer.deliver`. The server echoes the bytes
 directly from the receive buffer. The client writes them to stdout.

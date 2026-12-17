@@ -12,8 +12,9 @@ rg -n 'struct Message |fn finish|state.finish|onMessage|Peer.deliver' examples/w
 rg -n 'fn deliver|message.data' examples/websocket/src/bin
 ```
 
-[MessageState.finish](../../examples/websocket/src/frames.alu) validates
-text after the last fragment. It constructs a Message only for a complete
+[MessageState.finish](../../examples/websocket/src/frames.alu) checks
+the [remaining text](0161-utf8-prefix.md) after the last fragment.
+It constructs a Message only for a complete
 text or binary message. The fields are private. A handler receives
 `&Message` and reads the opcode and data from the same value.
 
