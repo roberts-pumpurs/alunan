@@ -492,6 +492,16 @@ pub fn emit(
         // The shared stdio loops precede the target provider.
         c.insert_str(0, "#define ALU_NETWORK\n");
     }
+    if directory || network {
+        c.push_str("\n#define ALU_BIND_STDIO\n");
+        for service in ["Stdin", "Stdout", "Stderr"] {
+            let used = u8::from(names.contains(service));
+            c.push_str(&format!(
+                "\n#define ALU_USE_{} {used}\n",
+                service.to_ascii_uppercase()
+            ));
+        }
+    }
     for (service, flag) in [
         ("NetAccept", "LISTEN"),
         ("NetConnect", "CONNECT"),

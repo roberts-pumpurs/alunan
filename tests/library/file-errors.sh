@@ -16,6 +16,16 @@ case $code in
         export PREOPENED_LOG=1 ;;
     *) echo "unexpected lookup result $code" >&2; exit 1 ;;
 esac
+if test "$#" -eq 3; then
+    : > "$log"
+    if test -n "${PREOPENED_LOG:-}"; then
+        TEST_CLOSED_STREAMS=01 CLEAN_CLOSE=1 "$3" 3>>"$log"
+    else
+        "$2" <&- >&-
+    fi
+    printf log | cmp - "$log"
+    echo "The log received its append and no stdout bytes"
+fi
 check() {
     printf old > "$log"
     code=0

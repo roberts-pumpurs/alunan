@@ -1,0 +1,16 @@
+use std::io::Stdout;
+use std::fs::{PathPolicy, AppendDir, AppendFile, FsOpenAppend, FsAppend, FsClose};
+
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+
+fn main(logs: &AppendDir<Logs>) -> Int
+    needs FsOpenAppend<Logs>, FsAppend<Logs>, FsClose<Logs>, Stdout, Stall {
+    let mut file = match logs.openAppend(b"app/today.log") {
+        Ok(f) => move f, Err(_) => -> AppendFile<Logs> { return 1; },
+    };
+    let printed = match Stdout.line(b"output") { Ok(_) => true, Err(_) => false, };
+    let appended = match file.appendSome(b"log") { Ok(n) => n == 3, Err(_) => false, };
+    match AppendFile.close(move file) { Ok(_) => {}, Err(_) => { return 3; }, };
+    if printed || !appended { return 4; }
+    0
+}

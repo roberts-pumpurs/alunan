@@ -1,3 +1,29 @@
+#ifdef ALU_BIND_STDIO
+// Only inherited descriptors can back standard streams. A later open,
+// socket or accept may reuse a number that was free at entry.
+static int bind_inherited(int *fd, _Bool used) {
+  if (used) {
+    int status;
+    do {
+      status = fcntl(*fd, F_GETFD);
+    } while (status < 0 && errno == EINTR);
+    if (status >= 0)
+      return 1;
+    if (errno != EBADF)
+      return 0;
+  }
+  *fd = -1;
+  return 1;
+}
+static int bind_standard_streams(void) {
+  return bind_inherited(&input_fd, ALU_USE_STDIN) &&
+         bind_inherited(&output_fd, ALU_USE_STDOUT) &&
+         bind_inherited(&diagnostics_fd, ALU_USE_STDERR);
+}
+#else
+static int bind_standard_streams(void) { return 1; }
+#endif
+
 static int prepare_host(void) {
 #ifdef ALU_PARALLEL
   const char *workers = getenv("ALUNAN_THREADS");

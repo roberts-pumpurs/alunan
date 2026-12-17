@@ -292,6 +292,8 @@ A second slow reader stays blocked during shutdown. The test checks
 that the process joins its workers within four seconds. Linux uses
 the process affinity mask. Darwin uses the online CPU count.
 
+The test starts the client with [stdout closed](../../docs/adr/0170-inherited-streams.md).
+The peer checks that the reply never comes back as raw TCP bytes.
 The test interrupts the client while it waits on input and while
 its output pipe is full. It also fills stderr, rejects the upgrade and
 checks that the socket closes before the client waits to report the

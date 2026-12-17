@@ -52,6 +52,10 @@ A failed launch returns 2 before any callback starts.
 
 ## Bounded standard input and output
 
+On macOS and Linux, [standard streams](../adr/0170-inherited-streams.md)
+use the descriptors open at command entry. A closed stream stays
+unavailable even if a file or socket later gets the same number.
+
 The [input helpers](../../src/library/stdin.alu) take a mutable slice.
 Use `readExact` when another message can follow. It stops as soon as
 the slice fills. `UnexpectedEof(n)` and `Read(n, cause)` report the initialized

@@ -43,11 +43,15 @@ def unused_port():
 
 async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b"", executable=BIN / "client",
                  fail_send=False, stdout=asyncio.subprocess.PIPE, host_header=None, resolve=None, path="/echo",
-                 expire_upgrade=False, expire_reply=False, expire_close=False, expire_send=None):
+                 expire_upgrade=False, expire_reply=False, expire_close=False, expire_send=None,
+                 close_stdout=False):
     address = endpoint(port)
     args = [executable, address if host_header is None else host_header, path, message]
     if binary:
         args.append("--binary")
+    if close_stdout:
+        # Leave descriptor 1 available for the TCP socket.
+        args = ["/bin/sh", "-c", 'exec "$@" >&-', "client", *args]
     env = dict(BASE, ALUNAN_CONNECT=address)
     if resolve:
         env["ALUNAN_RESOLVE"] = resolve
@@ -304,6 +308,13 @@ async def client_protocol_errors(failing_close):
             assert await masked(reader, 129) == b"test"
             writer.write(b"\x81\x01x")
             assert await reader.read() == b""
+
+    async with exchange(b"Could not write reply to standard output\n",
+                        close_stdout=True) as (reader, writer, _):
+        writer.write(b"\r\n")
+        assert await masked(reader, 129) == b"test"
+        writer.write(b"\x81\x05hello")
+        assert await reader.read(1) == b"", "stdout wrote to the connection"
 
     # Keep answering pings but never deliver a second reply during close.
     async with exchange(b"", b"x", status=0) as (reader, writer, _):

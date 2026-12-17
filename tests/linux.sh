@@ -2,14 +2,16 @@
 # Run from the repository root with Zig and Docker on PATH.
 set -eu
 alu=${1:-target/debug/alunan}
-dir=$(mktemp -d)
-trap 'rm -rf "$dir"' EXIT
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 for cpu in aarch64 x86_64; do
     case "$cpu" in
         aarch64) arch=arm64 ;;
         x86_64) arch=amd64 ;;
     esac
     target=$cpu-unknown-linux-gnu
+    dir=$work/$target
+    mkdir "$dir"
     compile() {
         # Zig defines NDEBUG at -O2. The fault fixtures check syscall results with assert.
         zig cc -target "$cpu-linux-gnu.2.28" -std=c11 -O2 -UNDEBUG "$@"
@@ -21,7 +23,13 @@ for cpu in aarch64 x86_64; do
     "$alu" build --target "$target" tests/library/spi.alu -o "$dir/spi"
     "$alu" build --target "$target" tests/library/signed-int.alu -o "$dir/signed"
     "$alu" build --target "$target" tests/library/nested-streams.alu -o "$dir/nested"
-    cp tests/library/relay-scopes.py tests/library/nested-streams.py tests/library/worker-launch.sh tests/library/file-errors.sh "$dir/"
+    "$alu" dump-c --target "$target" tests/library/inherited.alu > "$dir/inherited.c"
+    compile -D_GNU_SOURCE tests/library/closed-streams.c "$dir/inherited.c" -o "$dir/inherited"
+    "$alu" build --target "$target" tests/library/inherited-file.alu -o "$dir/inherited-file"
+    "$alu" dump-c --target "$target" tests/library/inherited-file.alu > "$dir/inherited-file.c"
+    compile -include "$PWD/tests/library/file-errors.c" "$dir/inherited-file.c" -c -o "$dir/preopened.o"
+    compile tests/library/closed-streams.c "$dir/preopened.o" -o "$dir/preopened"
+    cp tests/library/inherited.py tests/library/relay-scopes.py tests/library/nested-streams.py tests/library/worker-launch.sh tests/library/file-errors.sh "$dir/"
     for fixture in relay-scopes connection-errors resolution tcp-deadlines read-deadline io-errors provider-errors launch-order worker-launch file-errors; do
         "$alu" dump-c --target "$target" "tests/library/$fixture.alu" > "$dir/$fixture.c"
         compile -include "$PWD/tests/library/$fixture.c" "$dir/$fixture.c" -o "$dir/$fixture"
@@ -63,8 +71,9 @@ for cpu in aarch64 x86_64; do
                 FAIL_RELEASE=$owner check_launch 2 "$ready"
             done
             sh worker-launch.sh ./worker-launch
-            sh file-errors.sh ./file-errors
+            sh file-errors.sh ./file-errors ./inherited-file ./preopened
             python nested-streams.py ./nested
+            python inherited.py ./inherited --before-main
             python relay-scopes.py ./relay-scopes
             result=$(printf "round trip" | ./streams)
             test "$result" = "round trip"

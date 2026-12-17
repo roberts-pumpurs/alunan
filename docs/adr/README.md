@@ -158,6 +158,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0118. Clock domains](0118-clock-domains.md)
 * [0119. Stream failures](0119-stream-failures.md)
 * [0125. Standard error](0125-standard-error.md)
+* [0170. Bind standard streams before opening files or sockets](0170-inherited-streams.md)
 * [0120. Managed directories](0120-managed-directories.md)
 * [0085. Directory launch](0085-directory-launch.md)
 * [0121. Directory inputs](0121-directory-inputs.md)

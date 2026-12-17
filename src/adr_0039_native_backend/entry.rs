@@ -9,7 +9,7 @@ pub(super) fn native_command(
     args: &[String],
 ) {
     c.push_str(
-        "int main(int argc, char **argv) {\n    intptr_t status = 2;\n    int failed = 0;\n",
+        "int main(int argc, char **argv) {\n    intptr_t status = 2;\n    int failed = 0;\n    if (!bind_standard_streams()) return 2;\n",
     );
     // A setup failure enters the cleanup chain at the last acquired owner.
     let mut unwind = String::from("return 2");

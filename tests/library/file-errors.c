@@ -80,6 +80,8 @@ static ssize_t injected_write(int fd, const void *p, size_t n) {
   return -1;
 }
 static int checked_flags(int fd, int command) {
+  if (command == F_GETFD && fd == STDOUT_FILENO)
+    return fcntl(fd, command);
   if (command != F_GETFL)
     abort();
   int flags = fcntl(fd, command);

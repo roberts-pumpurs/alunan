@@ -98,6 +98,7 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
         names.extend(["posix_memalign", "free"]);
     }
     let entry = program.command.ok_or(crate::compiler::ENTRY_ERROR)?;
+    let mut directory = false;
     for (_, ty) in &program.signatures[entry].params {
         match ty {
             Ty::Arguments => {
@@ -105,7 +106,8 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
             }
             Ty::Allocator(_) => names.extend(["malloc", "free"]),
             Ty::AppendDir(_) if native(program) => {
-                names.extend(["getenv", "strncmp", "open", "close"])
+                directory = true;
+                names.extend(["getenv", "strncmp", "open", "close"]);
             }
             Ty::AppendFile(_) | Ty::AppendDir(_) | Ty::Capability(..) => {
                 names.insert("signal");
@@ -115,6 +117,9 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
     }
     for i in reachable(program, entry) {
         for request in requests(program, i).into_iter().filter(|r| r.host) {
+            if directory && matches!(request.service, "Stdin" | "Stdout" | "Stderr") {
+                names.insert("fcntl");
+            }
             match request.service {
                 "Stdin" => names.extend(["read"]),
                 "Stdout" | "Stderr" => names.extend(["write", "signal"]),

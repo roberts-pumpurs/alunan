@@ -213,6 +213,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0167. WebSocket upgrades](adr/0167-websocket-upgrades.md) | Accepted for the prototype | Check Host and request targets in core and distinguish offers from the selected protocol. |
 | [0168. TCP admission](adr/0168-tcp-admission.md) | Accepted for the native TCP provider | Count usable descriptors and allow for outbound calls before accepting a peer. |
 | [0169. Build inputs](adr/0169-build-inputs.md) | Accepted for the prototype | Protect source files, Cargo library roots and proofs when installing executables. |
+| [0170. Inherited streams](adr/0170-inherited-streams.md) | Accepted for macOS and Linux | Keep closed standard streams separate from new sockets and files. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

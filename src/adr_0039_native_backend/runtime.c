@@ -41,6 +41,7 @@ static int memcmp(const void *a, const void *b, size_t n) {
 #else
 #include <errno.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,6 +127,7 @@ static Bytes argument(Arguments argv, size_t i) {
 }
 
 static int input_fd = STDIN_FILENO, output_fd = STDOUT_FILENO, diagnostics_fd = STDERR_FILENO;
+static _Atomic _Bool invalid_input;
 #ifdef ALU_NETWORK
 static int stdio_ready(int fd, _Bool writing);
 #endif
@@ -138,19 +140,21 @@ static size_t io_request_size(size_t len) {
 
 static Result read_input(void *context, Array dest) {
     if (!dest.len) return (Result){0};
-    if (*(int *)context < 0) return (Result){.error=READ_ERROR, .value=IO_BINDING};
+    if (*(int *)context < 0) return (Result){.error=READ_ERROR, .value=EBADF};
+    if (context == &input_fd && atomic_load(&invalid_input))
+        return (Result){.error=READ_ERROR, .value=IO_BINDING};
     size_t request = io_request_size(dest.len);
     ssize_t n;
     do {
 #ifdef ALU_NETWORK
-        if (context == &input_fd && !stdio_ready(STDIN_FILENO, 0))
+        if (context == &input_fd && !stdio_ready(input_fd, 0))
             return (Result){.error=READ_ERROR, .value=errno};
 #endif
         n = read(*(int *)context, dest.data, request);
     } while (n < 0 && errno == EINTR);
     if (n < 0) return (Result){.error=READ_ERROR, .value=errno};
     if ((size_t)n > request) {
-        if (context == &input_fd) input_fd = -1;
+        if (context == &input_fd) atomic_store(&invalid_input, 1);
         return (Result){.error=READ_ERROR, .value=IO_BINDING};
     }
     return (Result){.error=OK, .value=(size_t)n};
@@ -158,11 +162,12 @@ static Result read_input(void *context, Array dest) {
 
 static Result write_prefix(int fd, Bytes src) {
     if (!src.len) return (Result){0};
+    if (fd < 0) return (Result){.error=WRITE_ERROR, .value=EBADF};
     size_t request = io_request_size(src.len);
     ssize_t n;
     do {
 #ifdef ALU_NETWORK
-        if ((fd == STDOUT_FILENO || fd == STDERR_FILENO) && !stdio_ready(fd, 1))
+        if ((fd == output_fd || fd == diagnostics_fd) && !stdio_ready(fd, 1))
             return (Result){.error=WRITE_ERROR, .value=errno};
 #endif
         n = write(fd, src.data, request);

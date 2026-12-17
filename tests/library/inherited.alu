@@ -1,0 +1,22 @@
+use std::io::{Stdin, Stdout, Stderr, ReadError};
+use std::net::{TcpStream, NetConnect, NetClose, withConnection};
+
+// The connection stays open, but this callback has no NetReceive or NetSend.
+fn visit(stream: &TcpStream) -> Int needs Stdin, Stdout, Stderr {
+    let mut buffer = [0u8; 1];
+    let missing = match Stdin.read(&mut buffer) {
+        Err(ReadError.Failed) => true,
+        Err(_) => { return 3; },
+        Ok(_) => false,
+    };
+    let printed = match Stdout.line(b"output") { Ok(_) => true, Err(_) => false, };
+    let reported = match Stderr.write(b"error") { Ok(_) => true, Err(_) => false, };
+    if missing { return 10; }
+    if !printed { return 11; }
+    if !reported { return 12; }
+    0
+}
+
+fn main() -> Int needs NetConnect, NetClose, Stall, Suspend, Stdin, Stdout, Stderr {
+    match withConnection(visit) { Ok(status) => status, Err(_) => 2, }
+}

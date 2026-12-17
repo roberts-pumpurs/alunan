@@ -1246,6 +1246,93 @@ fn main() -> Int {
 }
 
 #[test]
+fn launch_checks_only_reachable_streams_before_the_first_grant() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"
+        use std::fs::{PathPolicy, ReadDir};
+        use std::io::{Stdout, Stderr};
+        struct Config implements PathPolicy { const pattern: Bytes = b"config.toml" }
+        fn unused() -> Unit needs Stderr { discard Stderr.line(b"unused"); }
+        fn main(root: &ReadDir<Config>) -> Int needs Stdout {
+            match Stdout.line(b"entered") { Ok(_) => 0, Err(_) => 1, }
+        }
+    "#;
+    let mut launch = with_faults(
+        dir,
+        source,
+        r#"
+        #define _GNU_SOURCE
+        #define _DARWIN_C_SOURCE
+        #include <errno.h>
+        #include <fcntl.h>
+        #include <stdlib.h>
+        #include <unistd.h>
+        static int probes;
+        static int inspect(int fd, int command) {
+            if (fd != STDOUT_FILENO || command != F_GETFD || ++probes > 2) abort();
+            if (getenv("FAIL_INSPECTION")) { errno = EIO; return -1; }
+            if (probes == 1) { errno = EINTR; return -1; }
+            return fcntl(fd, command);
+        }
+        static int acquire(const char *path, int flags) {
+            if (probes != 2) abort();
+            return open(path, flags);
+        }
+        #define fcntl inspect
+        #define open acquire
+    "#,
+    );
+    launch
+        .env_clear()
+        .env("ALUNAN_DIR_READ_Config", managed(dir));
+    let entered = launch.output().unwrap();
+    assert!(entered.status.success(), "{entered:?}");
+    assert_eq!(entered.stdout, b"entered\n");
+    let refused = launch.env("FAIL_INSPECTION", "1").output().unwrap();
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(refused.stdout.is_empty());
+    // The ordinary linked command needs fcntl even with no file operations.
+    ok(dir, &["build", "caller.alu", "-o", "linked"]);
+}
+
+#[test]
+fn closed_stdout_stays_closed_when_a_log_gets_descriptor_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(
+        dir,
+        "caller.alu",
+        include_str!("library/inherited-file.alu"),
+    );
+    write(dir, "app/today.log", "");
+    ok(dir, &["build", "caller.alu", "-o", "caller"]);
+    // The directory takes descriptor zero and the log takes descriptor one.
+    let status = Command::new("sh")
+        .args(["-c", r#"exec "$1" <&- >&-"#, "caller"])
+        .arg(dir.join("caller"))
+        .env("ALUNAN_DIR_APPEND_Logs", managed(dir))
+        .status()
+        .unwrap();
+    assert_eq!(fs::read(dir.join("app/today.log")).unwrap(), b"log");
+    assert!(status.success(), "{status}");
+}
+
+#[test]
+fn standard_streams_cannot_rebind_to_a_new_socket() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "caller.alu", include_str!("library/inherited.alu"));
+    ok(dir, &["build", "caller.alu", "-o", "caller"]);
+    let status = Command::new("python3")
+        .arg("tests/library/inherited.py")
+        .arg(dir.join("caller"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
+}
+
+#[test]
 fn nested_outbound_loans_are_separate_for_each_suspended_connection() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
