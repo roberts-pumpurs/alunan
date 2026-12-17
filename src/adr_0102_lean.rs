@@ -91,7 +91,7 @@ fn byte_cursor(t: Ty, aliases: &crate::aliases::Aliases) -> bool {
 
 const OPTIONAL_BYTES: Ty = Ty::Optional(OptionItem::View(View::Bytes));
 
-fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
+fn ty(t: Ty, aliases: &crate::aliases::Aliases, machine: bool) -> Option<String> {
     match t {
         Ty::Bool => Some(".bool"),
         Ty::U8 => Some(".u8"),
@@ -102,6 +102,10 @@ fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
         Ty::Bytes => Some(".bytes"),
         Ty::Arguments => Some(".arguments"),
         Ty::Unit => Some(".unit"),
+        Ty::Enum(id) if machine => {
+            let schema = fieldless(aliases, aliases.enum_member(id))?;
+            return Some(format!("(.tag {schema})"));
+        }
         Ty::Optional(OptionItem::U8) => Some(".optionalByte"),
         Ty::Result(payload @ (ResultShape::Scalar(_) | ResultShape::OptionalByte), errors) => {
             let family = match errors {
@@ -121,7 +125,10 @@ fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
                 }
                 _ => format!("(.declared {})", fieldless(aliases, errors)?),
             };
-            return Some(format!("(.result {} {family})", ty(payload.ty(), aliases)?));
+            return Some(format!(
+                "(.result {} {family})",
+                ty(payload.ty(), aliases, machine)?
+            ));
         }
         Ty::RustOwner(..)
         | Ty::Enum(..)
@@ -182,6 +189,7 @@ enum Origin {
 // Parameters come first. Number the remaining slots on first use and blocks
 // in breadth-first order. Arena allocation order is not part of the subject.
 struct Graph<'a, 's> {
+    machine: bool,
     instance: Instance,
     selection: &'s mut Selection<'a>,
     program: &'a Program,
@@ -196,7 +204,7 @@ struct Graph<'a, 's> {
 
 impl Graph<'_, '_> {
     fn checked_type(&self, t: Ty, span: &Span) -> Result<String> {
-        ty(t, &self.program.aliases).ok_or_else(|| {
+        ty(t, &self.program.aliases, self.machine).ok_or_else(|| {
             Error::new(
                 span.clone(),
                 format!(
@@ -212,8 +220,6 @@ impl Graph<'_, '_> {
             return Ok(n);
         }
         let n = self.types.len();
-        // Only calls with a body can borrow arrays. Roots and
-        // assumed signatures still go through checked_type.
         let ty = self.body.locals[id].0;
         self.types.push(match ty {
             Ty::ByteArray => ".array".into(),
@@ -560,10 +566,12 @@ impl Graph<'_, '_> {
             .collect();
         let root = self.instance == self.selection.queue[0];
         let mut allocator = false;
+        let mut root_array = false;
         for (id, local) in locals.take(sig.params.len()) {
             match local.0 {
                 Ty::Allocator(_) if !allocator => allocator = true,
                 Ty::ByteArray if !root => (),
+                Ty::ByteArray if self.machine && !root_array => root_array = true,
                 Ty::SelfRef(..) if byte_cursor(local.0, &self.program.aliases) => (),
                 t if mutable_cell(t, &self.program.aliases).is_some() => (),
                 t => {
@@ -696,6 +704,16 @@ pub fn extract(
     item: &str,
     assumptions: &[String],
 ) -> std::result::Result<Export, String> {
+    extract_with_mode(program, sources, item, assumptions, false)
+}
+
+pub fn extract_with_mode(
+    program: &Program,
+    sources: &Sources,
+    item: &str,
+    assumptions: &[String],
+    machine: bool,
+) -> std::result::Result<Export, String> {
     let index = locate(program, sources, item)?;
     let sig = &program.signatures[index];
     let files = sources.diagnostic_sources().collect::<Vec<_>>();
@@ -708,6 +726,7 @@ pub fn extract(
     while let Some(instance) = selection.queue.get(definitions.len()).cloned() {
         let sig = &program.signatures[instance.function];
         let mut graph = Graph {
+            machine,
             program,
             body: &program.bodies[instance.function],
             instance,

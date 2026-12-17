@@ -1,10 +1,14 @@
 use std::{fs, path::Path, process::Command};
 
 fn export(file: &Path, item: &str) -> Result<String, String> {
+    dump_lean(".", item, &[file.to_str().unwrap()])
+}
+
+fn dump_lean(dir: &str, item: &str, args: &[&str]) -> Result<String, String> {
     let output = Command::new(env!("CARGO_BIN_EXE_alunan"))
-        .arg("dump-lean")
-        .arg(file)
-        .args(["--item", item])
+        .current_dir(dir)
+        .args(["dump-lean", "--item", item])
+        .args(args)
         .output()
         .unwrap();
     if output.status.success() {
@@ -145,10 +149,65 @@ fn handler_sites_distinguish_repeated_requests_and_shared_source() {
 }
 
 #[test]
-fn a_mutable_array_needs_an_internal_caller_to_receive_the_updates() {
-    let file = Path::new("verification/ranges.alu");
-    let error = export(file, "mark").unwrap_err();
-    assert!(error.contains("does not support type [u8]"), "{error}");
+fn machine_exports_the_checked_task_graph_transitions() {
+    for (item, params) in [
+        ("cancel", "[.array], .unit"),
+        ("finish", "[.array, .usize, (.tag "),
+    ] {
+        let data = dump_lean(
+            "examples/task-graph/tests/caller",
+            item,
+            &["--machine", "--locked"],
+        )
+        .unwrap();
+        assert!(data.contains(params));
+        assert!(data.contains(".call (.body ") && data.contains(".storeByte "));
+        assert!(!data.contains(".assumed "));
+    }
+}
+
+#[test]
+fn only_machine_roots_can_take_a_single_mutable_byte_slice() {
+    let loans = "verification/loans.alu";
+    for (item, args) in [
+        ("checkedWrite", &[loans][..]),
+        ("mark", &["--machine", "verification/ranges.alu"]),
+        (
+            "afterError",
+            &["--machine", "--assume", "checkedWrite", loans],
+        ),
+    ] {
+        let error = dump_lean(".", item, args).unwrap_err();
+        assert!(error.contains("does not support type [u8]"), "{error}");
+    }
+}
+
+#[test]
+fn machine_tags_preserve_the_enum_declaration_and_variant_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("tag.alu");
+    fs::write(
+        &file,
+        "enum Flag { Up, Down } fn up(f: Flag) -> Bool { f != Flag.Down }",
+    )
+    .unwrap();
+    let error = export(&file, "up").unwrap_err();
+    assert!(error.contains("does not support type Flag"), "{error}");
+    let data = dump_lean(".", "up", &["--machine", file.to_str().unwrap()]).unwrap();
+    let tag = format!("(.tag {:?} [{:?}, {:?}])", b"Flag", b"Up", b"Down");
+    assert!(data.contains(&tag), "{data}");
+    assert!(data.contains(".constant 1") && data.contains(".binary .ne "));
+
+    let error = dump_lean(
+        ".",
+        "check",
+        &["--machine", "tests/programs/signed-record.alu"],
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("does not support type Result<Bool, Fault>"),
+        "{error}"
+    );
 }
 
 #[test]
