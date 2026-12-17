@@ -29,16 +29,16 @@ pub fn fileDigest<S>(
 }
 
 pub fn toolDigest<S>(
-    root: &ReadDir<S>, path: Bytes, dest: { b: &mut [u8] | b.len() == 32 }
+    root: &ReadDir<S>, id: Bytes, dest: { b: &mut [u8] | b.len() == 32 }
 ) -> Bool needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Stall {
-    if path.len() == 0 { return false; }
+    if id.len() == 0 || id.len() > 64 { return false; }
     let mut i = 0;
-    while i < path.len() {
-        let c = path[i];
+    while i < id.len() {
+        let c = id[i];
         let valid = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') ||
             (c >= b'0' && c <= b'9') || c == b'_' || c == b'-';
         if !valid { return false; }
         i += 1;
     }
-    fileDigest(root, path, &mut dest)
+    fileDigest(root, id, &mut dest)
 }

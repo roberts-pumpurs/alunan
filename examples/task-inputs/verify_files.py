@@ -56,9 +56,11 @@ def check_tools(binary, grants, tools):
         observe(binary, grants, "tool", "compiler", data)
     (tools / "A_B-9").write_bytes(b"\0\xff")
     observe(binary, grants, "tool", "A_B-9", b"\0\xff")
+    (tools / ("x" * 64)).write_bytes(b"limit")
+    observe(binary, grants, "tool", "x" * 64, b"limit")
     (tools / "linked").symlink_to("compiler")
     (tools / "bin").mkdir()
-    for name in ("bin/compiler", "compiler.exe", "c c", "café"):
+    for name in ("bin/compiler", "compiler.exe", "c c", "café", "x" * 65):
         (tools / name).write_bytes(b"invalid tool")
         observe(binary, grants, "tool", name)
     for name in ("", "missing", "linked", "../project/compiler"):
