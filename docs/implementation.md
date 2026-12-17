@@ -140,6 +140,8 @@ first caller. Each step below can fail independently.
 - [x] [Remove directory and environment imports](adr/0523-tls-client-inputs.md)
       from the standalone client. Verify the linked import list and repeat
       the peer and entropy checks.
+- [x] [Check the standalone TLS link](adr/0524-tls-admission.md) on arm64 macOS.
+      Reject changed inputs, missing approval and unreviewed imports.
 - [ ] Admit an optional native TLS provider with explicit build inputs,
       entropy, clock and trust grants. Preserve the default host imports.
 - [ ] Check HTTPS identity with an explicit trust root. Reject a wrong

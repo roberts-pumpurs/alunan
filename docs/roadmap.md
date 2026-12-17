@@ -185,7 +185,9 @@ stopped before sending a request when initial seeding or reseeding
 failed. On arm64 macOS the [memory-only build](adr/0523-tls-client-inputs.md)
 reduced the linked imports from 81 to 71 by removing directory and
 environment access. It still calls `CCRandomGenerateBytes`. The existing
-entropy grant covers `getentropy`. Neither TLS build ships in `fetch`.
+entropy grant covers `getentropy`. The [standalone check](adr/0524-tls-admission.md)
+pins the build inputs and checks the four client entry points and 71 imports.
+It runs outside the compiler. `fetch` still has no HTTPS support.
 
 ### Durable store progress
 

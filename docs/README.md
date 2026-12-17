@@ -371,6 +371,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0521. Test an optional native TLS record provider](adr/0521-native-tls-records.md) | Proposed | Check which handshake failures prevent a request and what still blocks native admission. |
 | [0522. Keep the static TLS provider outside Alunan](adr/0522-static-tls-provider.md) | Evaluated outside the host | Compare the provider's final imports with the native entropy grant. |
 | [0523. Verify TLS peers without directory or environment access](adr/0523-tls-client-inputs.md) | Standalone prototype | Compare the exact 71 imports with the 81 from the unmodified static build. |
+| [0524. Check the arm64 macOS TLS client in isolation](adr/0524-tls-admission.md) | Standalone check | Pin the memory build and reject unreviewed inputs and imports. |
 | [0600. Commit one batch of store operations per log frame](adr/0600-store-log.md) | Implemented for byte buffers | Find the last complete transaction and distinguish an interrupted append from a corrupt frame. |
 | [0610. Read a stored value without moving the file cursor](adr/0610-positioned-file-reads.md) | Implemented for native files | Find the offset check and trace the next sequential read. |
 | [0620. Check the log before appending one transaction](adr/0620-store-commit.md) | Implemented for a managed file | Find when the writer can acknowledge a transaction and when a caller must reopen the log. |
