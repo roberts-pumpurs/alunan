@@ -108,6 +108,10 @@ subset leaves the rest of a proposal open.
 | 0202 | [Check the read count against the borrowed range](adr/0202-read-count.md) preserves the result bound on an installed read operation. | One mutable slice and a scalar result. Host reads remain outside the model. |
 | 0203 | [Check each worker's trace against the proposed admission order](adr/0203-worker-traces.md) checks the proposed merge against every recorded worker and ties each frame to a live slot. | The probes and parser remain trusted. Other executions and native memory ordering remain open. |
 | 0204 | [Check a second checksum after the first loan ends](adr/0204-checksum-reuse.md) checks two calls at the same address against distinct loan identities. | The model assigns identities. The caller must supply a valid native pointer for each call. |
+| 0205 | [Transfer one read-only file over a private socket pair](adr/0205-read-only-descriptor-transfer.md) The wrapper checks access and reports cleanup failures. | One process, shared offset. The launcher controls aliases. |
+| 0206 | [Carry handler state between reads](adr/0206-handler-captures.md) Lean checks the line and pending suffix at every cut of a five-byte input, including EOF and cancellation. | Fixed arrays and at most three reads. No heap or host input. |
+| 0207 | [Check the compiler's admission counter operations](adr/0207-admission-atomics.md) Lean requires `seq_cst` at six sites and checks the free count at every prefix of each replay. | Trust the IR extractor, probes and compiler. The proof covers one counter and the recorded schedules. |
+| 0208 | [Prove progress with a sum of counters](adr/0208-counter-sums.md) Lean checks a decreasing sum and proves word bounds for each update at native and wasm32 widths. | The sum can increase when a counter resets. The author still sees the termination goal. |
 
 ### What changed after writing the WebSocket pair
 

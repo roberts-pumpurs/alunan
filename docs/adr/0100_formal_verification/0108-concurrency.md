@@ -6,6 +6,7 @@ Status: Proposed
 connections on one worker against the fragment model, including
 [slot reuse](../0186-slot-reuse.md).
 [Worker traces](../0203-worker-traces.md) connect each observed frame to a live reservation on one or two workers.
+[Admission atomics](../0207-admission-atomics.md) check the optimized counter operations against each recorded prefix.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

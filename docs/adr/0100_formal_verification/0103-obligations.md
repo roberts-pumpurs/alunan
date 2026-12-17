@@ -18,6 +18,7 @@ calls](../0195-repeated-loop-calls.md) can pass a scalar result into the next lo
 [Conditional calls](../0199-conditional-loop-calls.md) cover both arms after a comparison.
 [Descending loops](../0200-descending-loops.md) can read bytes from the end.
 [Distance to a target](../0201-distance-to-target.md) covers a loop that can count in either direction.
+[Counter sums](../0208-counter-sums.md) allow an individual counter to increase when the sum decreases.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

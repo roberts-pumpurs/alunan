@@ -31,8 +31,10 @@ the remaining P2 extensions.
    cover both arms in `branchAfterCall` and `chooseSearch`. [Descending
    loops](adr/0200-descending-loops.md) cover a reverse search after a
    decrement. [Distance to a target](adr/0201-distance-to-target.md)
-   proves progress on both sides of the target in `seek`. Next, prove
-   `reducePair`, where one counter can increase as the sum decreases.
+   proves progress on both sides of the target in `seek`. A [decreasing
+   sum](adr/0208-counter-sums.md) proves termination for `reducePair`
+   even when one counter increases. Next, prove `resetPair` when a row
+   decreases and resetting the column increases the sum.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
@@ -45,8 +47,10 @@ the remaining P2 extensions.
    preserve adjacent writes and untouched bytes. [Read handlers](adr/0198-mutable-handler-input.md)
    expose a stray store even when both the count and events agree.
    [Read counts](adr/0202-read-count.md) must fit the borrowed slice.
-   Next, keep a partial line across two reads and flush it at EOF.
-   The stream loop also needs dynamic allocation.
+   [Handler captures](adr/0206-handler-captures.md) preserve a partial
+   line across reads. At all six cuts of a five-byte input the handler
+   flushes the suffix only at EOF. Next, check the growable
+   buffer in [stream](../examples/stream.alu) when allocation fails.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run
@@ -58,8 +62,11 @@ the remaining P2 extensions.
    the same count and reject a retry that skips the updated value.
    [Worker traces](adr/0203-worker-traces.md) tie each observed frame
    to a live slot. Omitting a failed reservation and its rollback must
-   fail even when the counters balance. Next, check which native atomic
-   operations justify the order. The proof still trusts the probes.
+   fail even when the counters balance. The [optimized
+   operations](adr/0207-admission-atomics.md) must use sequential
+   consistency at six sites. The proof trusts the probes and the IR
+   extractor. Next, show that capacity holds for arbitrary worker
+   interleavings, including failed reservations and slot reuse.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).
@@ -86,7 +93,7 @@ the remaining P2 extensions.
 | Verified | [Build](../src/adr_0058_tooling_defaults.rs) checks one target per invocation. It stages the selected binaries and protects source and proof inputs. Each rename commits separately. | Run the package suite, `python3 tests/native-imports.py` and `python3 tests/verification.py`. Fail the second binary's link check and preserve both old executables. Reject output aliases of required inputs. |
 | Verified | [Core exports](../src/adr_0070_core_by_default.rs) need no host by default. [Bindings](../src/adr_0071_host_environments/bindings.rs) select explicit services. Native code covers the [twelve initial requests](host/contracts.md#operation-list), TCP and workers. | Check missing grants before entry, partial I/O, failed sync and consuming close in [provider fixtures](../tests/library). Run `python3 tests/wasi.py` for exact imports on both WASI versions. |
 | Verified | [Standard library](../src/library) covers byte slices, UTF-8, unsigned decimal formatting, URI, codecs, bounded streams, file copy, clocks and entropy. [WriteError.Closed](../src/adr_0009_recoverable_errors.rs) distinguishes an unavailable descriptor from a broken pipe. | Distinguish a [closed stream](adr/0170-inherited-streams.md) from a broken pipe in [the inherited stream test](../tests/library/inherited.alu). Preserve confirmed counts on a short write followed by failure. Keep the catchall for unknown errors. |
-| Partial | [Ownership](ownership-correctness.md) covers selected views, cleanup and swaps. The [finite model](../src/adr_0014_explicit_cleanup/model.rs) covers two allocations and two independent shared views. | Run `cargo test --locked ownership_model` for [failed growth and swaps](../tests/programs/arena-swap.alu). The compiler and model agree on 54 single-block and 200 two-block view programs. The [loop](../tests/programs/swap-loop.alu) checks fresh views across swaps and release order on exit. The model still bounds the number of blocks and views. |
+| Partial | [Ownership](ownership-correctness.md) covers selected views, cleanup and swaps. The [finite model](../src/adr_0014_explicit_cleanup/model.rs) covers two allocations and two independent shared views. | Run `cargo test --locked ownership_model` for [failed growth and swaps](../tests/programs/arena-swap.alu). The compiler and model agree on 54 single-block and 200 two-block view programs. The [loop](../tests/programs/swap-loop.alu) checks fresh views across swaps and release order on exit. [Failed growth](../tests/programs/arena-join.alu) preserves a view across a join and releases both owners to the right arenas. Native tests check physical replacement. |
 | Partial | [Rust imports](adr/0090_rust_support/README.md) cover reviewed core calls, byte visitors and selected owners. [Verification](adr/0100_formal_verification/README.md) covers checked graphs and finite traces. | Run [Rust package tests](../tests/packages/rust.rs) and [finite replay](../tests/finite.py). Require changed echo opcodes to fail. Lean checks [independent fragment sessions](../examples/websocket/model/FragmentCases.lean) across arbitrary finite interleavings. The [dispatch test](../tests/dispatch.py) checks eight frames on each of one and two workers and six across slot reuse. A proof for every native dispatch remains open. |
 
 ## P2. Extend the supported subset
@@ -96,7 +103,8 @@ the remaining P2 extensions.
 | Verified | [Native listing](adr/0174-directory-listing.md) and [two-level traversal](adr/0189-directory-walk.md) cover one managed root. Reading a name grants no access to the named file. | Run `cargo test --locked directory_` and `sh tests/linux.sh`. Require inspection and descent grants. Report deleted entries by name, reject a substituted symlink and close both cursors on failure. |
 | Verified | [File replacement](adr/0175-file-publication.md) requires matching create, rename and sync grants for a managed local directory. | Run `cargo test --locked publication_requires` and `sh tests/linux.sh`. Compare old contents before rename, new contents after failed directory sync and a reused name after an uncertain rename. |
 | Verified | [Supervised child](adr/0173-supervised-child.md) runs a single granted executable on the native launch thread. | Run `cargo test --locked supervised_child` and `sh tests/linux.sh`. Distinguish launch failure from exit 127, reject direct signalling and count terminal waits on cancellation. |
-| Missing | The [host protocols](host/protocols.md) also cover descriptor transfer and shared memory. Internal worker mappings grant no application access. | Export a single read handle under HandleExport. Reject an ungranted handle, close all received descriptors after truncated ancillary data and check the receiver cannot append. |
+| Verified | [Descriptor transfer](adr/0205-read-only-descriptor-transfer.md) passes one read-only descriptor inside a process. Both ends share the file offset. | Run `cargo test --locked descriptor_transfer` and `sh tests/linux.sh`. Reject mismatched grants and writable handles. Close every delivered descriptor on truncation. Linux supplies the flag. The macOS fixture injects it. |
+| Missing | The [host protocols](host/protocols.md) cover shared memory. Internal worker mappings grant no application access. | Map a granted range read-only, reject writes and out-of-range access, then release the mapping exactly once on success and cancellation. |
 | Partial | [WASI input](adr/0176-wasi-input.md) reads one file from a 0.2.12 preopen. No socket provider. | Run `python3 -Bu tests/wasi.py` for foreign grants, path escapes, short reads, disposal and exact imports. Next, check the 0.3.3 terminal future after an empty stream and after partial input. For sockets, enforce the destination grant before connecting. |
 | Partial | [Scoped parallelism](adr/0082-scoped-parallelism.md) and [buffer consumption](adr/0178-worker-buffer.md) allow one worker to read an owned payload. The parent retains the allocator. | Run `cargo test --locked consume_on_worker` and `sh tests/linux.sh`. Reject live aliases and count one release on cancellation and failed startup. Before allowing mutable captures, prove exclusive access across callbacks and join on every exit. |
 | Partial | [Weather](../examples/weather/verify.py) exercises WASI and virtual Chip A. The board lends fixed devices. | Run the linked board traces. Before DMA, reject reuse during cancellation until the device acknowledges completion. Physical timing and nested interrupts need hardware evidence. |

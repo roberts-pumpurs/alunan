@@ -78,6 +78,11 @@ validate every transferred handle, close rejected descriptors and
 surface control truncation. No imported owner inherits a local grant
 just because its number matches an earlier one.
 
+[The native wrapper](../adr/0205-read-only-descriptor-transfer.md)
+passes one read-only descriptor through a private socket pair.
+The launcher must control other users of the shared file offset.
+The wrapper closes the received descriptor before returning.
+
 [readTransferred](../adr/0205-read-only-descriptor-transfer.md) sends
 one inherited read-only regular file over a private Unix datagram pair
 on macOS and Linux. The launcher selects the same file for export,

@@ -251,6 +251,10 @@ driver and interrupt APIs to the rules they depend on.
 | [0202. Check the read count against the borrowed range](adr/0202-read-count.md) | Accepted for the prototype | Lean stops before a read handler can return a count larger than the borrowed slice. |
 | [0203. Check each worker's trace against the proposed admission order](adr/0203-worker-traces.md) | Accepted for the prototype | Lean checks the order of every worker's events and proves that a live reservation backs each observed frame. |
 | [0204. Check a second checksum after the first loan ends](adr/0204-checksum-reuse.md) | Accepted for the prototype | The extracted checksum bridge sees the updated byte order after a swap. The loan model rejects expired grants. |
+| [0205. Transfer one read-only file over a private socket pair](adr/0205-read-only-descriptor-transfer.md) | Accepted for the prototype | Read through one transferred descriptor and close every received right. |
+| [0206. Carry handler state between reads](adr/0206-handler-captures.md) | Accepted for the prototype | Let installed handlers retain counters and byte slices between reads. |
+| [0207. Check the compiler's admission counter operations](adr/0207-admission-atomics.md) | Accepted for the prototype | Compare the optimized admission operations with the recorded slot history. |
+| [0208. Prove progress with a sum of counters](adr/0208-counter-sums.md) | Accepted for the prototype | Prove loop progress when individual counters can increase. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
