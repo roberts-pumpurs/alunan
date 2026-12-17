@@ -1,0 +1,58 @@
+use core::bytes::copyBytes;
+use crate::format::{Operation, Kind, crc32};
+
+pub enum EncodeError { Invalid, TooLarge, Full }
+
+fn writeLength(dest: { b: &mut [u8] | b.len() == 2 }, n: { length: usize | length <= 65535 }) -> Unit {
+    dest[0] = lowByte(shiftRight(n, 8));
+    dest[1] = lowByte(n);
+}
+
+fn measureOrWriteBody(dest: &mut [u8], source: Bytes, ops: &[Operation])
+    -> Result<{ n: usize | n <= 65535 }, EncodeError> {
+    if ops.len() == 0 { return Err(EncodeError.Invalid); }
+    let mut used = 0;
+    let mut i = 0;
+    while i < ops.len() {
+        let op = ops[i];
+        let { kind, keyStart, keyEnd, valueStart, valueEnd } = move op;
+        if keyStart > keyEnd || keyEnd > source.len() || valueStart > valueEnd || valueEnd > source.len() {
+            return Err(EncodeError.Invalid);
+        }
+        if kind == Kind.Delete && valueStart != valueEnd { return Err(EncodeError.Invalid); }
+        let key = &source[keyStart..keyEnd];
+        let value = &source[valueStart..valueEnd];
+        if key.len() > 65535 || value.len() > 65535 { return Err(EncodeError.TooLarge); }
+        let keyAt = used + 5;
+        let valueAt = keyAt + key.len();
+        let end = valueAt + value.len();
+        if end > 65535 { return Err(EncodeError.TooLarge); }
+        if dest.len() > 0 {
+            if end > dest.len() { return Err(EncodeError.Full); }
+            dest[used] = match kind { Kind.Put => 1u8, Kind.Delete => 2u8, };
+            writeLength(&mut dest[used + 1..used + 3], key.len());
+            writeLength(&mut dest[used + 3..keyAt], value.len());
+            copyBytes(key, &mut dest[keyAt..valueAt]);
+            copyBytes(value, &mut dest[valueAt..end]);
+        }
+        used = end;
+        i += 1;
+    }
+    Ok(used)
+}
+
+pub fn append(dest: &mut [u8], at: usize, source: Bytes, ops: &[Operation]) -> Result<usize, EncodeError> {
+    let mut empty = [0u8; 0];
+    let n = measureOrWriteBody(&mut empty, source, ops)?;
+    if at > dest.len() || n + 12 > dest.len() - at { return Err(EncodeError.Full); }
+    let end = at + 7 + n;
+    copyBytes(b"AL\x01", &mut dest[at..at + 3]);
+    writeLength(&mut dest[at + 3..at + 5], n);
+    writeLength(&mut dest[at + 5..at + 7], 65535 - n);
+    discard measureOrWriteBody(&mut dest[at + 7..end], source, ops)?;
+    let mut sum = [0u8; 4];
+    crc32(&dest[at..end], &mut sum);
+    copyBytes(&sum[0..4], &mut dest[end..end + 4]);
+    dest[end + 4] = b'!';
+    Ok(end + 5)
+}
