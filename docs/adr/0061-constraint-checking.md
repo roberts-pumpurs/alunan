@@ -71,7 +71,7 @@ retry the group with the declared lengths and target word width.
 Only an unsatisfiable violation query discharges the group. Otherwise
 check each site with the remaining budget.
 
-Why does [SHA-1](../../src/library/sha1.alu) benefit? Search for
+Why does [SHA-1](../../examples/handshake-digest/src/lib.alu) benefit? Search for
 `tail` and follow the two compression calls. A symbolic length below
 128 can make the second slice invalid. The declared length rules out
 that case. The [matcher](../../examples/line.alu) takes two slices

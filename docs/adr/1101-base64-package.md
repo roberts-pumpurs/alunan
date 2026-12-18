@@ -43,13 +43,13 @@ that already call `base64`, [alias the dependency](../../examples/base64/README.
 and import `base64_codec::base64` to keep those calls searchable.
 
 ```sh
-rg -n 'core::encoding::|base64' examples/websocket/src/handshake.alu examples/issue-auth/src/lib.alu tests/library/codecs.alu
+rg -n 'handshake_digest|base64' examples/websocket/src/handshake.alu examples/issue-auth/src/lib.alu examples/base64/tests/caller/src/main.alu
 ```
 
 The [handshake](../../examples/websocket/src/handshake.alu) and
 [session issuer](../../examples/issue-auth/src/lib.alu) each wrap
 `base64` in a local `encode` function. Both require an exact fit.
-The [standalone test](../../tests/library/codecs.alu) checks the raw
+The [digest caller](../../examples/handshake-digest/tests/caller/src/main.alu) checks the raw
 SHA-1 bytes, including boundary lengths around the last block.
 The [package caller](../../examples/base64/tests/caller/src/main.alu)
 checks the same hashes after encoding, including the upgrade challenge.
@@ -63,6 +63,7 @@ to preserve the relative path when testing private edits.
 
 After the caller migration, removing the built-in encoder reduced
 public declaration paths from 250 to 249. The [inventory](../research/library-inventory.md)
-still finds 27 child modules, three reserved roots and 59 bare names.
-`core::encoding` continues to supply `sha1`. The [lookup check](../../scripts/library-inventory/lookup.py)
+then counted 27 child modules, three reserved roots and 59 bare names.
+[Moving the digest](1107-handshake-digest.md) later removed the last
+`core::encoding` export. The [lookup check](../../scripts/library-inventory/lookup.py)
 requires the old Base64 import to fail and checks every remaining path.

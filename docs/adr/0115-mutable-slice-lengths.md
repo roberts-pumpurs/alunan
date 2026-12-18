@@ -11,7 +11,7 @@ Does the copy loop have to check the destination size again?
 
 ```sh
 rg -n 'fn sendClient|copyBytes|xorCycle' examples/websocket/src/frames.alu src/library/bytes.alu
-rg -n 'fn storeWord|fn expand|storeWord\(' src/library/sha1.alu
+rg -n 'fn storeWord|fn expand|storeWord\(' examples/handshake-digest/src/lib.alu
 ```
 
 Follow the slice endpoints at the call to the length requirement on
@@ -37,7 +37,7 @@ Mutating bytes cannot resize the slice. Keep the existing loan checks
 for overlapping arguments. A callback with a stronger input requirement
 cannot stand in for one accepting an arbitrary slice.
 
-The [digest](../../src/library/sha1.alu) requires exactly 20 output
+The [digest](../../examples/handshake-digest/src/lib.alu) requires exactly 20 output
 bytes. Each word store requires four. A caller with unknown capacity
 can branch once and lend an exact subslice. The checker erases the
 proof operations. The ordinary slice still carries its address and

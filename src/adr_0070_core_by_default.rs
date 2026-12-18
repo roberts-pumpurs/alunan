@@ -90,7 +90,6 @@ pub const SOURCES: &[Source] = &[
         "validOriginForm",
         "validHttpTarget"
     ),
-    library!("core::encoding", "sha1", "sha1"),
 ];
 impl Source {
     pub fn space(&self, name: &str) -> Space {

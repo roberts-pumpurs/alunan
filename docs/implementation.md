@@ -294,6 +294,8 @@ needs one observable result across the service, database and live clients.
       versions after removing the compiler, sources and package index.
 - [x] [Package the handshake digest](adr/1107-handshake-digest.md) and
       test the output length and raw bytes in a relocated caller.
+- [x] Move both digest callers, refresh three locks and retire
+      `core::encoding`. Compare host grants across all five binaries.
 
 ## Language reference and conformance
 

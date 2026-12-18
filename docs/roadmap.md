@@ -374,7 +374,9 @@ Search filters use the same delimiter scan as the line reader.
 
 The [handshake digest package](adr/1107-handshake-digest.md) checks
 the 20-byte result against raw test vectors, including lengths on both
-sides of the padding boundary.
+sides of the padding boundary. The WebSocket and Base64 callers use it
+through their locks. Retiring `core::encoding` leaves [242 public paths
+and 26 child modules](research/library-inventory.md#handshake-digest).
 
 In [five arm64 macOS comparisons](adr/1106-package-footprint.md),
 adding an unused Base64 dependency left the 33,432-byte executable

@@ -7,13 +7,13 @@ Why does a cold server check ask Z3 twice about the same SHA-1 slices?
 ```sh
 rg -n 'fn connection|acceptUpgrade\(' examples/websocket/src/bin/server.alu
 rg -n 'headers\(|requestField|Sec-WebSocket-Key|digest\(|sha1\(' examples/websocket/src/handshake.alu
-rg -n 'fn compress|schedule =|tail =|h\.compress' src/library/sha1.alu
+rg -n 'fn compress|schedule =|tail =|h\.compress' examples/handshake-digest/src/lib.alu
 rg -n 'let bad =|target_bounds|combined|fn work' src/adr_0061_constraint_checking.rs
 ```
 
 Follow `connection` through `acceptUpgrade` and the header parser.
 For a valid client key, `requestField` calls `digest`. The
-[hash function](../../src/library/sha1.alu) compresses the first
+[hash function](../../examples/handshake-digest/src/lib.alu) compresses the first
 64 bytes of a 128-byte tail. It also compresses the second half
 when the padding needs two blocks.
 

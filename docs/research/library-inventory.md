@@ -45,7 +45,7 @@ only `core` heads the table of names available without a module import.
 The test runs in the ordinary Cargo suite.
 
 A removal can leave a historical row. The [lookup check](../../scripts/library-inventory/lookup.py)
-separately rejects the old Base64 and whole-file imports. To propose a new
+separately rejects retired package imports. To propose a new
 compiler path, explain which language rule or provider check requires it,
 review the generated row and include it in the change. The test cannot
 detect an unqualified operation implemented entirely outside these
@@ -143,7 +143,7 @@ rg -n 'fn (files|selected|validate_bindings)' src/adr_0071_host_environments/mod
 `alloc` and `std` at the first component. [The registry](../../src/adr_0070_core_by_default.rs)
 recognizes module prefixes and resolves exports in the type or value
 namespace. [The loader](../../src/adr_0067_modules.rs) records a
-reference to `zzAluLib_core_encoding_sha1` and collects the matching
+reference to `zzAluLib_core_bytes_xorCycle` and collects the matching
 source. It checks that each registered export exists and is public.
 The file contains private declarations too. An unused import can pass
 lookup without selecting the body.
@@ -211,3 +211,13 @@ counts 243 paths, of which 144 are package candidates, 85 are intrinsics
 and 14 supply language operations. The 59 bare names, three roots and
 27 child modules are unchanged. The lookup check rejects the five old
 paths and the earlier Base64 and whole-file reader imports.
+
+## Handshake digest
+
+[ADR 1107](../adr/1107-handshake-digest.md) moved `sha1` to
+[handshake_digest](../../examples/handshake-digest/src/lib.alu).
+It was the last export of `core::encoding`. The lookup check rejects
+both that module and the old function path. The inventory now counts
+242 paths and 26 child modules under three roots. Of those paths,
+143 are package candidates, 85 are intrinsics and 14 supply language
+operations. The 59 bare names are unchanged.

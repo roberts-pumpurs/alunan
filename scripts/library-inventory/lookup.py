@@ -41,17 +41,18 @@ def check(compiler):
         )
         main = "fn main() -> Int { 0 }\n"
         probe(imports + main)
-        probe("use core::encoding::digit;\n" + main, "unknown toolchain path core::encoding::digit")
+        probe("use core::bytes::lowerAscii;\n" + main, "unknown toolchain path core::bytes::lowerAscii")
 
         probe((ROOT / "tests/library/codecs.alu").read_text())
         for retired in (
-            "core::encoding::base64", "std::fs::readFile", "core::bytes::fieldEnd",
+            "core::encoding", "core::encoding::sha1", "core::encoding::base64",
+            "std::fs::readFile", "core::bytes::fieldEnd",
             "core::bytes::splitField", "core::bytes::trimAsciiStart", "core::bytes::trimAsciiEnd",
             "core::bytes::trimAscii",
         ):
             probe(f"use {retired};\n" + main, f"unknown toolchain path {retired}")
         print(f"Checked {len(paths)} declarations, {len(modules)} modules including roots, "
-              "private digit and retired package imports.")
+              "private lowerAscii and retired package imports.")
 
 
 if __name__ == "__main__":

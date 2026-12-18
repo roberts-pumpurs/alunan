@@ -108,14 +108,19 @@ fi
     assert out.read_bytes() == previous
 
 
+def wasmtime(profile):
+    args = ["wasmtime", "run"]
+    if profile == "p3":
+        args.extend(["-S", "p3", "-W", "component-model-more-async-builtins"])
+    return args
+
+
 def check_file(tmp, profile, version):
     tmp.mkdir()
     source = Path("tests/library/wasi-file.alu")
     component = tmp / "file.wasm"
     target = ["--target", f"wasm32-wasi{profile}"]
-    runner = ["wasmtime", "run"]
-    if profile == "p3":
-        runner.extend(["-S", "p3", "-W", "component-model-more-async-builtins"])
+    runner = wasmtime(profile)
     run(alu, "build", *target, source, "-o", component)
     wit = run("wasm-tools", "component", "wit", component).decode()
     imports = set(re.findall(r"^\s*import ([^;]+);", wit, re.MULTILINE))
@@ -226,9 +231,7 @@ def check_tcp(tmp, profile, version):
         port, other = listener.getsockname()[1], refused.getsockname()[1]
         grant = f"127.0.0.1:{port}"
         wrong = f"127.0.0.1:{other}"
-        runtime = ["wasmtime", "run"]
-        if profile == "p3":
-            runtime.extend(["-S", "p3", "-W", "component-model-more-async-builtins"])
+        runtime = wasmtime(profile)
         runner = [*runtime, "-S", "inherit-network"]
         build(port, "        Err(WasiTcpError.Denied) => 0,")
         for value in [None, "127.0.0.1:0", "127.0.0.1:65536",
@@ -413,7 +416,7 @@ def verify(tmp, profile, version):
     subprocess.run([alu, "build", *args, "-o", digest], cwd=caller, check=True, timeout=60)
     wit = run("wasm-tools", "component", "wit", digest).decode()
     assert not re.search(r"^\s*import ", wit, re.MULTILINE), wit
-    subprocess.run([alu, "run", *args], cwd=caller, check=True, timeout=60)
+    assert run(*wasmtime(profile), digest) == b""
     check_unexpected_import(tmp, target)
     print(target, "imports, link rejection, core codecs, early exit, binary streams, transfer failures, clocks and entropy passed")
 
