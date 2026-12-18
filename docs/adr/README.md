@@ -219,6 +219,7 @@ a hardware-independent example before adopting it as a general rule.
 * [1103. Read a whole file through a locked package](1103-file-reader-package.md)
 * [1104. Restore reviewed packages from a private directory](1104-local-package-index.md)
 * [1105. Ship byte field operations as a package](1105-byte-fields.md)
+* [1106. Measure package bytes and linked code separately](1106-package-footprint.md)
 * [0073. Application composition](0073-application-composition.md)
 * [0400. Decode task manifests as byte ranges](0400-task-manifests.md)
 * [0401. Claim a task only after its prerequisites succeed](0401-task-graph.md)

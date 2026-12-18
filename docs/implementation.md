@@ -281,11 +281,13 @@ needs one observable result across the service, database and live clients.
       Retire the built-in `std::fs::readFile` after migrating the callers.
 - [x] [Restore two versions from a private index](adr/1104-local-package-index.md).
       Review transitive inputs and grants, then run offline without the index.
-
 - [x] [Extract byte field operations](adr/1105-byte-fields.md).
       Check the five functions in a locked caller outside the checkout.
 - [x] Migrate eight field callers, compare grants and retire all five
       built-in paths. Check the 19 affected lockfiles.
+- [x] [Measure linked code and install offline](adr/1106-package-footprint.md).
+      Compare core with an unused locked dependency and run both client
+      versions after removing the compiler, sources and package index.
 
 ## Language reference and conformance
 

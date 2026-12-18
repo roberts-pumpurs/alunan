@@ -1,0 +1,32 @@
+compiler sha256 fd4fd2e54f4ee325ce868e70e8b4e284602e30e10557ca6cf4a43b1600bc9522
+macOS 27.0.1 aarch64-apple-darwin
+round case file_bytes text_bytes sha256
+Apple clang version 21.0.0 (clang-2100.4.1.1)
+macOS SDK 27.2 at /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk
+core launch args only, libSystem _strlen
+1 core 33432 128 17aba647e01c73ccdd6909200831e459734db794d344b6ef6fc9a7fec3101cb8
+unused launch args only, libSystem _strlen
+Base64 source 1082, manifest 44, raw 1126, archive 1245 bytes
+1 unused 33432 128 17aba647e01c73ccdd6909200831e459734db794d344b6ef6fc9a7fec3101cb8
+used launch args only, libSystem ___stack_chk_fail ___stack_chk_guard _strlen
+1 used 33560 388 f58d7d8593cfaaf2f994a820170512e95a3a276faa37781b261ecf98564523ad
+2 core 33432 128 17aba647e01c73ccdd6909200831e459734db794d344b6ef6fc9a7fec3101cb8
+2 unused 33432 128 17aba647e01c73ccdd6909200831e459734db794d344b6ef6fc9a7fec3101cb8
+2 used 33560 388 f58d7d8593cfaaf2f994a820170512e95a3a276faa37781b261ecf98564523ad
+3 core 33432 128 17aba647e01c73ccdd6909200831e459734db794d344b6ef6fc9a7fec3101cb8
+3 unused 33432 128 17aba647e01c73ccdd6909200831e459734db794d344b6ef6fc9a7fec3101cb8
+3 used 33560 388 f58d7d8593cfaaf2f994a820170512e95a3a276faa37781b261ecf98564523ad
+4 core 33432 128 17aba647e01c73ccdd6909200831e459734db794d344b6ef6fc9a7fec3101cb8
+4 unused 33432 128 17aba647e01c73ccdd6909200831e459734db794d344b6ef6fc9a7fec3101cb8
+4 used 33560 388 f58d7d8593cfaaf2f994a820170512e95a3a276faa37781b261ecf98564523ad
+5 core 33432 128 17aba647e01c73ccdd6909200831e459734db794d344b6ef6fc9a7fec3101cb8
+5 unused 33432 128 17aba647e01c73ccdd6909200831e459734db794d344b6ef6fc9a7fec3101cb8
+5 used 33560 388 f58d7d8593cfaaf2f994a820170512e95a3a276faa37781b261ecf98564523ad
+bytes, median [min, max]
+core file 33432 [33432, 33432]
+core __text 128 [128, 128]
+unused file 33432 [33432, 33432]
+unused __text 128 [128, 128]
+used file 33560 [33560, 33560]
+used __text 388 [388, 388]
+identical core and unused hashes in all rounds True

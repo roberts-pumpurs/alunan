@@ -1,0 +1,6 @@
+use core::bytes::equal;
+
+fn main(args: &[Bytes]) -> Int {
+    if args.len() != 3 { return 2; }
+    if equal(args[1], args[2]) { 0 } else { 1 }
+}

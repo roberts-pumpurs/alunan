@@ -366,6 +366,12 @@ Eight packages now depend on it directly. The migration removed five
 built-in names, leaving [243 public paths](research/library-inventory.md#byte-fields).
 Search filters use the same delimiter scan as the line reader.
 
+In [five arm64 macOS comparisons](adr/1106-package-footprint.md),
+adding an unused Base64 dependency left the 33,432-byte executable
+byte-for-byte identical. Calling the encoder added 260 bytes of code,
+including the caller. Two versions of a separate client ran offline
+after the test removed its compiler, sources and package index.
+
 ### Language reference and conformance
 
 [Version 1 of the reference](reference/README.md) covers integer arithmetic,
