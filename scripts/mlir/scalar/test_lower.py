@@ -25,6 +25,7 @@ COUNT_BRANCH = """fn main(args: &[Bytes]) -> Int {
 }
 """
 GLOB_GUARD = MLIR / "scalar/fixtures/argument-bytes.alu"
+BORROWED_SLICES = MLIR / "scalar/fixtures/borrowed-slices.alu"
 SECOND_BYTE = """fn main(args: &[Bytes]) -> Int {
     if args.len() < 3 { return 11; }
     let value = args[2];
@@ -74,8 +75,12 @@ fn main(inputs: &[Bytes]) -> Int {
         cls.choose = checked(CHOOSE)
         cls.glob = checked(GLOB_GUARD.read_text())
         cls.scan = checked(SCAN)
+        cls.slices = checked(BORROWED_SLICES.read_text())
 
     def test_programs(self):
+        field = SCAN.replace("let at = locate(args[1]);", """let word = args[1];
+    if word.len() < 6 { return 12; }
+    let at = locate(&word[2..6]);""")
         for dump, cases in [
             (self.status, {0: 2}),
             (self.choose, {0: 6}),
@@ -94,6 +99,8 @@ fn main(inputs: &[Bytes]) -> Int {
                 ("abc", ":"): 3, (b"\xff\x80:",): 2, ("x" * 255 + ":",): 255,
                 ("x" * 256 + ":",): 41, ("x" * 256,): 41,
             }),
+            (checked(field), {("x:abc",): 12, ("x:ab:c",): 2, ("x:abcdxx:",): 4}),
+            (checked(field.replace("[2..6]", "[2..2]")), {("x:ab:c",): 0}),
             # Both paths that continue the loop must prove the increment safe.
             (checked(SCAN.replace("return pos;", "if pos > 0 { return pos; }")), {
                 (":abc",): 4, (":ab:",): 3,
@@ -127,19 +134,50 @@ fn main(inputs: &[Bytes]) -> Int {
         self.assertIn(r'absent \"file\".alu":81:17', mlir)
         dump = self.count.replace("v0.len()  @4:45", "v0.len()  @91:27")
         self.assertIn(r'absent \"file\".alu":91:27', lower(dump, source))
-        mlir = lower(self.glob, source)
+        dump = self.glob.replace("v6.len()  @4:8", "v6.len()  @92:19")
+        mlir = lower(dump, source)
         self.assertRegex(mlir, r'llvm\.load .*":3:17\)')
-        self.assertRegex(mlir, r'@strlen\(.*":4:8\)')
+        self.assertRegex(mlir, r'func\.call @strlen\(.*":3:17\)')
+        self.assertIn('":92:19)', mlir)
         self.assertRegex(mlir, r'llvm\.load .*":5:8\)')
         self.assertRegex(mlir, r'llvm\.load .*":6:8\)')
 
         mlir = lower(self.scan, source)
-        self.assertIn("func.func private @alunan_locate_0(%v0: !llvm.ptr) -> i64", mlir)
+        self.assertRegex(mlir, r'@alunan_locate_0\(%\w+: !llvm\.ptr, %\w+: i64\) -> i64')
+        self.assertIn('":3:17)', mlir)
         self.assertRegex(mlir, r'arith\.cmpi ult, .*":3:11\)')
         self.assertRegex(mlir, r'llvm\.load .* -> i8 .*":4:12\)')
         self.assertRegex(mlir, r'arith\.addi .*":5:9\)')
         self.assertRegex(mlir, r'cf\.br .*":3:5\)')
         self.assertRegex(mlir, r'func\.call @alunan_locate_0\(.*":12:14\)')
+
+    def test_slice_locations(self):
+        mlir = lower(self.slices, Path("program.alu"))
+        self.assertEqual(mlir.count("func.call @strlen("), 1)
+        self.assertRegex(mlir, r'func\.call @strlen\(.*":12:16\)')
+        self.assertRegex(mlir, r'llvm\.getelementptr .*":14:19\)')
+        self.assertRegex(mlir, r'arith\.subi .*":14:19\)')
+        self.assertRegex(mlir, r'func\.call @alunan_find_0\(.*\) : \(!llvm\.ptr, i64\).*":14:14\)')
+
+    def test_slice_bounds(self):
+        lower(self.slices, Path("program.alu"))
+        for before, after in [
+            ("return v10  @13:25", "jump b4  @13:25"),
+            ("v6[v11..v12]", "v6[v12..v11]"),
+            ("v12: usize = 5", "v12: usize = 6"),
+            ("v6[v11..v12]", "v6[v11..v7]"),
+        ]:
+            with self.subTest(before=before, after=after):
+                self.assertIn(before, self.slices)
+                self.assert_rejected(self.slices.replace(before, after, 1), "slice")
+
+    def test_slice_other_bytes(self):
+        graph = checked(BORROWED_SLICES.read_text().replace(
+            "let data = argv[1];", "let data = argv[1]; let other = argv[0];"
+        ))
+        lower(graph, Path("program.alu"))
+        self.assertIn("v8: Bytes = v0[v7]", graph)
+        self.assert_rejected(graph.replace("slice v6[", "slice v8["), "slice")
 
     def test_scan_bounds(self):
         advance = "v13: usize = 1  @4:17\n  v2: usize = v2 + v13  @4:17\n  "
