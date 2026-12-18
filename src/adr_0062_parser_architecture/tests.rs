@@ -72,6 +72,23 @@ fn recover_after_an_unknown_character_or_missing_brace() {
 }
 
 #[test]
+fn trailing_effect_comma_points_before_the_body() {
+    for body in ["0", "value", "let x = 1; x", ""] {
+        let header = "fn f() -> Int needs Stderr, Free<A>";
+        let source = format!("{header}, // keep this\n {{ {body} }}");
+        let Err(err) = parse(&source) else {
+            panic!("accepted a trailing effect comma")
+        };
+        assert_eq!(err.span, header.len()..header.len() + 1);
+        assert_eq!(
+            err.message,
+            "remove the trailing comma after the last effect in `needs`"
+        );
+        parse(&source.replacen(">,", ">", 1)).unwrap();
+    }
+}
+
+#[test]
 fn effect_names_are_resolved_after_parsing() {
     let source = "fn f() -> Unit needs Diagnostics {}";
     parse(source).unwrap();

@@ -399,7 +399,8 @@ fn binary(left: Expr, op: Binary, right: Expr) -> Expr {
     }
 }
 
-type Issue<'a> = ParseError<usize, Token<'a>, (Span, &'static str)>;
+type ParseDiagnostic = (Span, &'static str);
+type Issue<'a> = ParseError<usize, Token<'a>, ParseDiagnostic>;
 
 fn diagnostic(issue: Issue<'_>, tokens: &[Spanned<'_>]) -> Error {
     let (span, expected) = match issue {
