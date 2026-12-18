@@ -26,7 +26,7 @@ def main(compiler):
         report = subprocess.check_output(
             [compiler, "explain", "--host", "--locked"], cwd=caller, text=True
         )
-        if any(line.startswith(("request ", "provider ")) for line in report.splitlines()):
+        if any(line.startswith(("request ", "binding ", "provider ")) for line in report.splitlines()):
             raise AssertionError(report)
         subprocess.run([compiler, "run", "--locked"], cwd=caller, check=True)
         native = Path(work) / "native"
@@ -42,21 +42,25 @@ def main(compiler):
         original = source.read_text()
         source.write_text(original.replace("use handshake_digest::sha1;", ""))
         rejected("unknown function `sha1`")
+        for size in (19, 21):
+            source.write_text(original.replace("[0u8; 20]", f"[0u8; {size}]"))
+            rejected("dest.len() == 20")
         source.write_text(original)
 
         lock = caller / "alunan.lock"
         locked = lock.read_text()
         lock.unlink()
         rejected("alunan.lock is missing or stale under --locked")
-        lock.write_text(locked.replace('version = "0.1.0"', 'version = "0.1.1"'))
-        rejected("alunan.lock is missing or stale under --locked")
         lock.write_text(locked)
 
-        (library / "alunan.toml").unlink()
+        manifest = library / "alunan.toml"
+        manifest.write_text(manifest.read_text().replace("0.1.0", "0.1.1"))
+        rejected("alunan.lock is missing or stale under --locked")
+        manifest.unlink()
         rejected("dependencies.handshake_digest")
 
     print("The locked caller passed in both engines and checked on wasm32-wasip2 and wasm32-wasip3.")
-    print("Locked checks rejected a missing import, a missing package and missing or stale locks.")
+    print("Locked checks rejected wrong buffer sizes, missing imports or packages and missing or stale locks.")
 
 
 if __name__ == "__main__":

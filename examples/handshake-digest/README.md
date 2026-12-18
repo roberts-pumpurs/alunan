@@ -26,5 +26,7 @@ python3 -B verify.py "$(command -v alunan)"
 ```
 
 The [verifier](verify.py) runs the [locked caller](tests/caller/src/main.alu)
-in the interpreter and as a native executable. It checks both WASI targets
-and rejects host requests, missing imports or packages, and missing or stale locks.
+in the interpreter and as a native executable. It checks `wasm32-wasip2`
+and `wasm32-wasip3` without running them. It checks for host requests
+and verifies that wrong buffer sizes, missing imports or packages,
+and missing or stale locks fail the build check.
