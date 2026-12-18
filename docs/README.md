@@ -423,6 +423,7 @@ driver and interrupt APIs to the rules they depend on.
 | [1302. Check the four-byte mask against bytewise XOR](adr/1302-mask-correspondence.md) | Proved for the model | Check all four key phases and catch a changed shuffle lane in compiled output. |
 | [1303. Read guarded argument bytes through MLIR](adr/1303-argument-bytes.md) | Partial lowering | Read the first option byte and detect a changed branch before timing. |
 | [1304. Lower a checked byte scan through MLIR](adr/1304-indexed-scan.md) | Paired comparison | Check each read against the loop guard and compare the selected offset in three engines. |
+| [1305. Pass a borrowed byte range through MLIR calls](adr/1305-borrowed-slices.md) | Experimental | Can the next environment entry change a scan result? |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

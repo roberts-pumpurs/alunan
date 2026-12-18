@@ -251,7 +251,9 @@ needs one observable result across the service, database and live clients.
       indices. Check the first byte against the interpreter and optimized C.
 - [x] [Scan one argument](adr/1304-indexed-scan.md) with a loop index.
       Check the bound before loading each byte and test the first `=`.
-- [ ] Pass a borrowed byte slice with an explicit length through MLIR.
+- [x] [Pass a borrowed byte slice](adr/1305-borrowed-slices.md) through MLIR
+      calls with its own length. Test empty and short ranges.
+- [ ] Check variable slice endpoints before forming the borrowed range.
 
 ## Language comparison
 

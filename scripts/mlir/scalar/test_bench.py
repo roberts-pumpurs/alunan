@@ -101,6 +101,21 @@ class References(unittest.TestCase):
                         bench.verify([out / "mlir"], {argv: expected[argv]})
                     self.assertIn(f"returned {actual!r}", str(failure.exception))
 
+    def test_borrowed_slice_rejects_wider_length_before_timing(self):
+        program, expected = next(
+            (source, inputs) for name, source, inputs in bench.cases()
+            if name == "borrowed-slices"
+        )
+        argv = (b":NAMExx=value",)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "borrowed-slices"
+            bench.prepare(out, program, expected)
+            path = out / "scalar.mlir"
+            path.write_text(path.read_text().replace("arith.subi", "arith.addi", 1))
+            bench.link_mlir(out)
+            with self.assertRaisesRegex(SystemExit, r"returned \(6, b'', b''\), expected \(4,"):
+                bench.verify([out / "mlir"], {argv: expected[argv]})
+
     def test_report_preserves_raw_arguments(self):
         rows = bench.report_inputs({
             (): {"expected": 11},

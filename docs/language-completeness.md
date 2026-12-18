@@ -276,6 +276,7 @@ subset leaves the rest of a proposal open.
 | 1302 | [The masking proof](adr/1302-mask-correspondence.md) compares bytewise stores with the vector prefix and scalar tail. | The instruction mapping is trusted. The proof excludes machine arithmetic, memory and LLVM. |
 | 1303 | [Guarded argument reads](adr/1303-argument-bytes.md) lower through MLIR after both count and byte bounds hold. | Only constant indices on forward paths in the arm64 macOS comparison. |
 | 1304 | [Indexed scans](adr/1304-indexed-scan.md) carry a checked byte bound around a loop and stop at the first delimiter. | Standalone arm64 macOS comparison for a complete process argument. Substrings need an explicit length. |
+| 1305 | [Borrowed byte ranges](adr/1305-borrowed-slices.md) pass a pointer and a length through MLIR calls and branches. | Read-only constant endpoints on arm64 macOS. |
 
 ### What changed after writing the WebSocket pair
 

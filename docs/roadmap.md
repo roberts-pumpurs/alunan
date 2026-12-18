@@ -315,9 +315,11 @@ wrong result that the process exit code alone concealed.
 The [argument reader](adr/1303-argument-bytes.md) also checks for a
 missing argument, an empty argument and a leading `!`. The [indexed
 scan](adr/1304-indexed-scan.md) checks the loop bound before each load
-and returns the offset of the first `=`. The full comparison now covers
-48 inputs. The scan takes a complete process argument. A shorter view
-needs its own length so it cannot read past the end of the slice.
+and returns the offset of the first `=`. A [borrowed byte range](adr/1305-borrowed-slices.md)
+carries its own length through calls, so a delimiter in the next entry
+cannot change the result. The comparison covers 61 inputs across the
+interpreter, optimized C and MLIR on arm64 macOS. Slice endpoints still
+have to be constants.
 
 The [mask correspondence proof](adr/1302-mask-correspondence.md) checks
 the order and value of byte stores for any length, including a split

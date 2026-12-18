@@ -17,6 +17,7 @@ TASKS = Path("examples/tasks/src/lib.alu")
 CHOOSE = HERE / "fixtures/choose.alu"
 ARGUMENT_BYTES = HERE / "fixtures/argument-bytes.alu"
 INDEXED_SCAN = HERE / "fixtures/indexed-scan.alu"
+BORROWED_SLICES = HERE / "fixtures/borrowed-slices.alu"
 ALUNAN = Path(os.environ["ALUNAN"]).resolve()
 TARGET = ("--target", "aarch64-apple-darwin")
 CLANG = ("clang", "-target", "arm64-apple-macosx11.0.0", "-O2")
@@ -86,6 +87,27 @@ def cases():
         (b"a" * 256 + b"=",): 41,
         (b"a" * 1024,): 41,
         (b"a" * 4096,): 41,
+    }
+
+    # task-command's checkName searches for '=' inside one environment entry.
+    slices = BORROWED_SLICES.read_text()
+    yield "borrowed-slices", slices, {
+        (): 11,
+        (b"",): 12,
+        (b":A=B",): 12,
+        (b":=abc",): 0,
+        (b":A=B=",): 1,
+        (b":\x80\xff=x",): 2,
+        (b":KEY=value",): 3,
+        (b":NAME",): 4,
+        (b"=NAME",): 4,
+        (b":NAMExx=value",): 4,
+    }
+    empty = slices.replace("data.len() < 5", "data.len() < 1").replace("[1..5]", "[1..1]")
+    yield "borrowed-slices-empty", empty, {
+        (b"",): 12,
+        (b":",): 0,
+        (b":KEY=value",): 0,
     }
 
 
@@ -239,7 +261,8 @@ def main():
     out.mkdir(parents=True)
     tools = ("clang", "mlir-opt", "mlir-translate", "opt", "llc", "llvm-objdump", "llvm-dwarfdump")
     inputs = (
-        TASKS, CHOOSE, ARGUMENT_BYTES, INDEXED_SCAN, HERE / "bench.py", HERE / "lower.py",
+        TASKS, CHOOSE, ARGUMENT_BYTES, INDEXED_SCAN, BORROWED_SLICES,
+        HERE / "bench.py", HERE / "lower.py",
         HERE.parent / "checked_ir.py", HERE.parent / "object.py",
     )
     report = {
