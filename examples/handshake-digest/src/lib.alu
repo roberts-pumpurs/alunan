@@ -1,0 +1,110 @@
+use core::bytes::copyBytes;
+
+// SHA-1 for protocols that specify it, including the WebSocket upgrade.
+struct Digest { a: u32, b: u32, c: u32, d: u32, e: u32 }
+
+fn word(bytesIn: { b: Bytes | b.len() == 4 }) -> u32 {
+    let high = bitOr(shiftLeft(widenU32(bytesIn[0]), 24), shiftLeft(widenU32(bytesIn[1]), 16));
+    let low = bitOr(shiftLeft(widenU32(bytesIn[2]), 8), widenU32(bytesIn[3]));
+    bitOr(high, low)
+}
+
+fn storeWord(dest: { b: &mut [u8] | b.len() == 4 }, n: u32) -> Unit {
+    dest[0] = lowByte(shiftRight(n, 24));
+    dest[1] = lowByte(shiftRight(n, 16));
+    dest[2] = lowByte(shiftRight(n, 8));
+    dest[3] = lowByte(n);
+}
+
+// Each of the 80 words occupies four consecutive bytes.
+fn expand(block: { b: Bytes | b.len() == 64 }, schedule: { s: &mut [u8] | s.len() == 320 }) -> Unit {
+    copyBytes(block, &mut schedule);
+    let mut i = 64;
+    while i <= 316 {
+        let x = bitXor(word(&schedule[i - 12..i - 8]), word(&schedule[i - 32..i - 28]));
+        let y = bitXor(word(&schedule[i - 56..i - 52]), word(&schedule[i - 64..i - 60]));
+        storeWord(&mut schedule[i..i + 4], rotateLeft(bitXor(x, y), 1));
+        i += 4;
+    }
+}
+
+fn roundSum(offset: usize, b: u32, c: u32, d: u32) -> u32 {
+    if offset < 80 {
+        let choose = bitXor(d, bitAnd(b, bitXor(c, d)));
+        return wrappingAdd(choose, 0x5a827999u32);
+    }
+    let parity = bitXor(bitXor(b, c), d);
+    if offset < 160 { return wrappingAdd(parity, 0x6ed9eba1u32); }
+    if offset < 240 {
+        let majority = bitOr(bitAnd(b, c), bitAnd(d, bitOr(b, c)));
+        return wrappingAdd(majority, 0x8f1bbcdcu32);
+    }
+    wrappingAdd(parity, 0xca62c1d6u32)
+}
+
+impl Digest {
+    fn store(&self, dest: { b: &mut [u8] | b.len() == 20 }) -> Unit {
+        storeWord(&mut dest[0..4], self.a);
+        storeWord(&mut dest[4..8], self.b);
+        storeWord(&mut dest[8..12], self.c);
+        storeWord(&mut dest[12..16], self.d);
+        storeWord(&mut dest[16..20], self.e);
+    }
+
+    fn compress(&mut self, block: { b: Bytes | b.len() == 64 }) -> Unit {
+        let mut schedule = [0u8; 320];
+        expand(block, &mut schedule);
+        let mut a = self.a;
+        let mut b = self.b;
+        let mut c = self.c;
+        let mut d = self.d;
+        let mut e = self.e;
+        let mut i = 0;
+        while i <= 316 {
+            let w = word(&schedule[i..i + 4]);
+            let sum = wrappingAdd(roundSum(i, b, c, d), wrappingAdd(e, w));
+            let next = wrappingAdd(rotateLeft(a, 5), sum);
+            e = d;
+            d = c;
+            c = rotateLeft(b, 30);
+            b = a;
+            a = next;
+            i += 4;
+        }
+        self.a = wrappingAdd(self.a, a);
+        self.b = wrappingAdd(self.b, b);
+        self.c = wrappingAdd(self.c, c);
+        self.d = wrappingAdd(self.d, d);
+        self.e = wrappingAdd(self.e, e);
+    }
+}
+
+pub fn sha1(data: Bytes, dest: { b: &mut [u8] | b.len() == 20 }) -> Bool {
+    let length = widenU64(data.len());
+    if length > 0x1fffffffffffffffu64 { return false; }
+    let mut h = Digest {
+        a: 0x67452301u32, b: 0xefcdab89u32, c: 0x98badcfeu32,
+        d: 0x10325476u32, e: 0xc3d2e1f0u32
+    };
+    let mut start = 0;
+    while start <= data.len() && data.len() - start >= 64 {
+        h.compress(&data[start..start + 64]);
+        start += 64;
+    }
+    let mut tail = [0u8; 128];
+    let remaining = data.len() - start;
+    copyBytes(&data[start..data.len()], &mut tail);
+    tail[remaining] = 0x80u8;
+    let mut bits = shiftLeft(length, 3);
+    let end = if remaining < 56 { 64 } else { 128 };
+    let mut i = end;
+    while i > end - 8 {
+        i -= 1;
+        tail[i] = lowByte(bits);
+        bits = shiftRight(bits, 8);
+    }
+    h.compress(&tail[0..64]);
+    if end == 128 { h.compress(&tail[64..128]); }
+    h.store(&mut dest);
+    true
+}

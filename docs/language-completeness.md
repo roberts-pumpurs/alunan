@@ -263,6 +263,7 @@ subset leaves the rest of a proposal open.
 | 1104 | [A local package index](adr/1104-local-package-index.md) restores reviewed versions and transitive sources for a locked offline build. | The initial tree and receipt must be trusted. The index cannot authenticate a publisher. |
 | 1105 | The [byte field package](adr/1105-byte-fields.md) returns bounded offsets and borrowed views. It uses the core byte search. | The caller needs a locked dependency and must retain the input. |
 | 1106 | [Measure a minimal client](adr/1106-package-footprint.md) with Base64 absent, locked but unused, and called. | The direct imports and linked sizes describe arm64 macOS. Installation used a private archive on one machine. |
+| 1107 | [WebSocket handshake digest](adr/1107-handshake-digest.md) writes exactly 20 bytes in a locked package. | The caller validates the key and assembles the challenge. |
 | 1200 | The [language reference](adr/1200-language-reference.md) pairs integer and short-circuit rules with observable cases. | WASI checks types and widths. The execution comparison covers two native-host engines. |
 | 1201 | [Ownership cases](adr/1201-ownership-conformance.md) check moves, loan lifetimes and deferred cleanup. | The native probe observes releases. The interpreter exposes program output and status. |
 | 1202 | [Effect declarations and grants](adr/1202-effect-conformance.md) separate static requirements from runtime authority. | The store runs natively. Missing and unusable grants can both exit 2. |

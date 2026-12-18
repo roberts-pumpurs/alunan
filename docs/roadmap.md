@@ -372,6 +372,10 @@ Eight packages now depend on it directly. The migration removed five
 built-in names, leaving [243 public paths](research/library-inventory.md#byte-fields).
 Search filters use the same delimiter scan as the line reader.
 
+The [handshake digest package](adr/1107-handshake-digest.md) checks
+the 20-byte result against raw test vectors, including lengths on both
+sides of the padding boundary.
+
 In [five arm64 macOS comparisons](adr/1106-package-footprint.md),
 adding an unused Base64 dependency left the 33,432-byte executable
 byte-for-byte identical. Calling the encoder added 260 bytes of code,

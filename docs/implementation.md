@@ -292,6 +292,8 @@ needs one observable result across the service, database and live clients.
 - [x] [Measure linked code and install offline](adr/1106-package-footprint.md).
       Compare core with an unused locked dependency and run both client
       versions after removing the compiler, sources and package index.
+- [x] [Package the handshake digest](adr/1107-handshake-digest.md) and
+      test the output length and raw bytes in a relocated caller.
 
 ## Language reference and conformance
 
