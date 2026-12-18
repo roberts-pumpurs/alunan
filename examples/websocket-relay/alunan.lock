@@ -16,9 +16,17 @@ source = "../base64"
 [package.dependencies]
 
 [[package]]
+name = "handshake_digest"
+version = "0.1.0"
+source = "../handshake-digest"
+
+[package.dependencies]
+
+[[package]]
 name = "websocket"
 version = "0.1.0"
 source = "../websocket"
 
 [package.dependencies]
 base64_codec = "../base64"
+handshake_digest = "../handshake-digest"

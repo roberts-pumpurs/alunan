@@ -1,7 +1,7 @@
 use crate::frames::{Role, writeDeadline};
 use std::net::TcpStream;
 use core::bytes::{find, equal, equalAscii, copyBytes};
-use core::encoding::sha1;
+use handshake_digest::sha1;
 use base64_codec::base64;
 use core::uri::{validHttpHost, validHttpTarget, validOriginForm};
 use std::net::{NetReceive, NetSend, ReadDeadline, readLineBefore, LineError, sendAllBefore};

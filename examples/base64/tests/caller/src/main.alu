@@ -1,6 +1,6 @@
 use base64::{base64 as encode, EncodeError};
 use core::bytes::equal;
-use core::encoding::sha1;
+use handshake_digest::sha1;
 
 fn encoded(data: Bytes, expected: Bytes) -> Bool {
     let mut buf = [0u8; 28];

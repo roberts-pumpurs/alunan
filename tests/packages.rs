@@ -3856,7 +3856,7 @@ fn core_codecs_use_no_host_services_and_agree_in_both_engines() {
     write(path, "codec.alu", include_str!("library/codecs.alu"));
     let report = ok(path, &["explain", "--host", "codec.alu"]);
     let text = String::from_utf8(report.stdout).unwrap();
-    assert!(text.contains("sha1 at src/library/sha1.alu"), "{text}");
+    assert!(text.contains("xorCycle at src/library/bytes.alu"), "{text}");
     assert!(!text.contains("provider "), "{text}");
     ok(path, &["run", "codec.alu"]);
     ok(path, &["build", "codec.alu", "-o", "codec"]);

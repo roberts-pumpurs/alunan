@@ -4,3 +4,4 @@ version = "0.1.0"
 
 [dependencies]
 base64 = { path = "../.." }
+handshake_digest = { path = "../../../handshake-digest" }

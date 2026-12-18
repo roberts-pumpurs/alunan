@@ -269,8 +269,12 @@ fn websocket_library_still_checks_after_formatting_its_frames_module() {
     let temp = tempfile::tempdir().unwrap();
     let dir = &temp.path().join("websocket");
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
-    for file in ["base64/alunan.toml", "base64/src/lib.alu"] {
-        write(temp.path(), file, &read(examples.as_path(), file));
+    for package in ["base64", "handshake-digest"] {
+        let source = examples.join(package);
+        let dest = temp.path().join(package);
+        for file in ["alunan.toml", "src/lib.alu"] {
+            write(&dest, file, &read(&source, file));
+        }
     }
     let example = examples.join("websocket");
     for file in ["alunan.toml", "src/lib.alu", "src/handshake.alu"] {

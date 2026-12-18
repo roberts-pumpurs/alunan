@@ -7,10 +7,18 @@ source = "."
 
 [package.dependencies]
 base64 = "../.."
+handshake_digest = "../../../handshake-digest"
 
 [[package]]
 name = "base64"
 version = "0.1.0"
 source = "../.."
+
+[package.dependencies]
+
+[[package]]
+name = "handshake_digest"
+version = "0.1.0"
+source = "../../../handshake-digest"
 
 [package.dependencies]

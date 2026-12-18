@@ -407,6 +407,13 @@ def verify(tmp, profile, version):
         else:
             assert run(*cmd) == b""
     assert memory_pages["core"] and memory_pages["core"] == memory_pages["unused"] == memory_pages["unused-file"], memory_pages
+    caller = Path("examples/handshake-digest/tests/caller")
+    digest = tmp / "digest"
+    args = ["--target", target, "--locked"]
+    subprocess.run([alu, "build", *args, "-o", digest], cwd=caller, check=True, timeout=60)
+    wit = run("wasm-tools", "component", "wit", digest).decode()
+    assert not re.search(r"^\s*import ", wit, re.MULTILINE), wit
+    subprocess.run([alu, "run", *args], cwd=caller, check=True, timeout=60)
     check_unexpected_import(tmp, target)
     print(target, "imports, link rejection, core codecs, early exit, binary streams, transfer failures, clocks and entropy passed")
 

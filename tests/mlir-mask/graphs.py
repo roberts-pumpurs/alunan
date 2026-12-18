@@ -5,24 +5,24 @@ from pathlib import Path
 
 HEADER = "alunan-ir 1 target aarch64-apple-darwin word-bits 64"
 NAME = "zzAluLib_core_bytes_xorCycle"
-MAIN = """fn main#2() -> Int
+MAIN = """fn main#1() -> Int
 b0:
   v0: [u8] = [97u8; 128]
 """
 CALL = r"""
-b37:
-  v111: Bytes = b"Hello"
-  v112: usize = 0
-  v113: usize = 5
-  v114: [u8] = slice v0[v112..v113]
-  v115: Unit = call zzAluLib_core_bytes_copyBytes#8(v111, v114)
-  v116: usize = 0
-  v117: usize = 5
-  v118: [u8] = slice v0[v116..v117]
-  v119: Bytes = b"7\xfa!="
-  v120: Unit = call zzAluLib_core_bytes_xorCycle#9(v118, v119)
+b13:
+  v41: Bytes = b"Hello"
+  v42: usize = 0
+  v43: usize = 5
+  v44: [u8] = slice v0[v42..v43]
+  v45: Unit = call zzAluLib_core_bytes_copyBytes#7(v41, v44)
+  v46: usize = 0
+  v47: usize = 5
+  v48: [u8] = slice v0[v46..v47]
+  v49: Bytes = b"7\xfa!="
+  v50: Unit = call zzAluLib_core_bytes_xorCycle#8(v48, v49)
 """
-HELPER = """fn zzAluLib_core_bytes_xorCycle#9(v0 dest: [u8], v1 key: Bytes) -> Unit
+HELPER = """fn zzAluLib_core_bytes_xorCycle#8(v0 dest: [u8], v1 key: Bytes) -> Unit
 b0:
   v2: usize = 0
   v3: usize = copy v2
@@ -177,11 +177,11 @@ def check_mutations(dump: str, mlir: str) -> None:
         ("alunan-ir 1", "alunan-ir 2"),
         ("word-bits 64", "word-bits 32"),
         ("aarch64-apple-darwin", "aarch64-unknown-linux-gnu"),
-        ("fn main#2", "fn unrelated#2"),
-        ("slice v0[v116..v117]", "slice v0[v117..v116]"),
+        ("fn main#1", "fn unrelated#1"),
+        ("slice v0[v46..v47]", "slice v0[v47..v46]"),
         (r'b"7\xfa!="', 'b"abc"'),
-        ("xorCycle#9(v118, v119)", "xorCycle#9(v118, v118)"),
-        ("call " + NAME + "#9", "call " + NAME + "#8"),
+        ("xorCycle#8(v48, v49)", "xorCycle#8(v48, v48)"),
+        ("call " + NAME + "#8", "call " + NAME + "#7"),
         (call, call + "\n" + call),
         (helper, helper + "\n" + helper),
         (helper, helper.rsplit("  jump b1", 1)[0]),

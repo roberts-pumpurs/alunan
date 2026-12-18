@@ -1,4 +1,4 @@
-"""Verify the locked Base64 caller with only the two packages present."""
+"""Verify the locked Base64 caller with only the three packages present."""
 
 import shutil
 import subprocess
@@ -13,7 +13,11 @@ def main(compiler):
     with TemporaryDirectory() as work:
         library = Path(work) / "base64"
         caller = library / "tests/caller"
-        for source, target in ((PACKAGE, library), (PACKAGE / "tests/caller", caller)):
+        for source, target in (
+            (PACKAGE, library),
+            (PACKAGE / "tests/caller", caller),
+            (PACKAGE.parent / "handshake-digest", Path(work) / "handshake-digest"),
+        ):
             shutil.copytree(source / "src", target / "src")
             for name in ("alunan.toml", "alunan.lock"):
                 shutil.copyfile(source / name, target / name)
