@@ -13,6 +13,7 @@ python3 -B tests/conformance/effects/run.py
 python3 -B tests/conformance/modules/run.py
 python3 -B tests/conformance/concurrency/run.py
 python3 -B tests/conformance/errors/run.py
+python3 -B tests/conformance/grammar/run.py
 python3 -B tests/conformance/types/run.py
 ```
 
@@ -31,6 +32,8 @@ checks borrow errors and records native launches, joins, parent reads
 and releases.
 The [error runner](errors/run.py) checks which rows reached stdout and
 which row failed when the preview buffer grew by one byte.
+The [grammar runner](grammar/run.py) checks syntax errors against the
+formatter and compares printed values before and after grouping operators.
 The [type checks](types/run.py) cover inference in the issue writer,
 callbacks in the planner and byte comparisons in search.
 

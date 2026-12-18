@@ -1,0 +1,19 @@
+use core::fmt::formatInto;
+use std::io::*;
+
+fn trace(value: usize) -> { n: usize | n == value } needs Stdout {
+    let mut digits = [0u8; 20];
+    let Ok(n) = formatInto(value, &mut digits) else { return value; };
+    discard Stdout.line(&digits[0..n]);
+    value
+}
+
+fn even(value: usize) -> Bool { value % 2 == 0 }
+
+fn main() -> Int needs Stdout {
+    let value = trace(20) - 6 - 2 + trace(9) / 2 * trace(4) % 7;
+    if trace(value) == 14 || !even(value) && trace(10) > trace(12) {
+        discard Stdout.line(b"selected");
+    }
+    0
+}

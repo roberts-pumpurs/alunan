@@ -416,6 +416,7 @@ driver and interrupt APIs to the rules they depend on.
 | [1203. Check imports from a separate package](adr/1203-module-conformance.md) | Executable reference | Move a package, change Base64 padding and verify the bytes in both engines. |
 | [1204. Check the bytes the caller sees after join](adr/1204-worker-conformance.md) | Executable reference | Watch the parent after a refused start or failed join. |
 | [1205. Check the cause and the work a failed call skips](adr/1205-error-conformance.md) | Checked | Compare the emitted CSV rows and rejected row across both engines. |
+| [1206. Check grammar edits and the values operators produce](adr/1206-grammar-conformance.md) | Checked examples | Which calls run after regrouping a condition? |
 | [1207. Check inference at the caller](adr/1207-type-conformance.md) | Checked | Test the issue writer and compare ordered bytes on both engines. |
 | [1300. Lower checked scalar branches and calls through MLIR](adr/1300-checked-scalar-mlir.md) | Verified for scalar control flow | Compare signed choices and unsigned exit status guards with the interpreter and optimized C. |
 | [1301. Lower the process argument count through MLIR](adr/1301-runtime-arguments.md) | Verified on arm64 macOS | Compare a live count with the full guard result to detect an error hidden by exit status 2. |

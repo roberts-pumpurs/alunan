@@ -1,6 +1,7 @@
 # Alunan language reference v1
 
-This edition covers [types and inference](types.md),
+This edition covers [grammar and precedence](grammar.md),
+[types and inference](types.md),
 [integer types](#integer-types), [arithmetic](#arithmetic),
 [checked conversion](#checked-conversion), [evaluation order](#evaluation-order),
 [ownership and cleanup](ownership.md), [recoverable errors](errors.md),

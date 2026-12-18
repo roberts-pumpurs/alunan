@@ -397,6 +397,11 @@ With six bytes of storage, the preview rejects row 2. With seven, it
 prints row 2 and rejects row 3. The [checks](adr/1205-error-conformance.md)
 compare both streams because each failure returns 1.
 
+The [grammar chapter](reference/grammar.md) explains when grouping
+changes which calls run. The [checks](adr/1206-grammar-conformance.md)
+compare the printed values and check that the formatter rejects all
+23 malformed edits without changing their bytes.
+
 The [type chapter](reference/types.md) follows the issue writer’s
 event ID. Passing `0` directly supplies a `u64`. An unannotated
 local initialized with `0` has type `usize`. The [caller tests](adr/1207-type-conformance.md)

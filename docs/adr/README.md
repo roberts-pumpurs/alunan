@@ -354,6 +354,7 @@ a hardware-independent example before adopting it as a general rule.
 * [1203. Check imports from a separate package](1203-module-conformance.md)
 * [1204. Check the bytes the caller sees after join](1204-worker-conformance.md)
 * [1205. Check the cause and the work a failed call skips](1205-error-conformance.md)
+* [1206. Check grammar edits and the values operators produce](1206-grammar-conformance.md)
 * [1207. Check inference at the caller](1207-type-conformance.md)
 * [1300. Lower checked scalar branches and calls through MLIR](1300-checked-scalar-mlir.md)
 * [1301. Lower the process argument count through MLIR](1301-runtime-arguments.md)

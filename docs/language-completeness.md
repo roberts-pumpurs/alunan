@@ -269,6 +269,7 @@ subset leaves the rest of a proposal open.
 | 1203 | [Module conformance](adr/1203-module-conformance.md) covers visibility, aliases, re-exports and locked package names. | Editing a path dependency can change the output without changing its version or lock. |
 | 1204 | [Scoped worker cases](adr/1204-worker-conformance.md) check exclusive access, joining and the bytes visible to the parent. | The native host probe controls the worker count. It covers selected schedules. |
 | 1205 | [Recoverable errors](adr/1205-error-conformance.md) preserve row identity through conversion and propagation. | The preview stops on the first failure. The caller chooses the exit code. |
+| 1206 | [Grammar and precedence](adr/1206-grammar-conformance.md) pin syntax errors and the values printed by two groupings. | The cases cover selected edits to the line reader and two small programs. |
 | 1207 | [Type inference](adr/1207-type-conformance.md) uses the expected type at a call and the initializer at an unannotated local. | A later call cannot change the inferred type. Cases cover named callbacks and record constructors. |
 | 1300 | [Checked scalar graphs](adr/1300-checked-scalar-mlir.md) lower ordinary calls and branches to MLIR. | Only standalone arm64 Mac cases. Fixed inputs allow constant folding. |
 | 1301 | [Runtime argument counts](adr/1301-runtime-arguments.md) exercise the task status guard in the interpreter, C and MLIR. | Only length is available. The program cannot yet read an argument through MLIR. |
