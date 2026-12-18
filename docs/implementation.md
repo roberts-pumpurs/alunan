@@ -231,6 +231,8 @@ needs one observable result across the service, database and live clients.
       scalar tails, misaligned starts and key rotation across split reads.
 - [x] [Compare one checked call through MLIR and C](adr/0900-checked-mask-mlir.md).
       Verify all four objects before collecting the 96 paired samples.
+- [x] [Run both comparisons together](../scripts/mlir/README.md). Check
+      the selected loop, compiler digest and revision across the reports.
 - [ ] [Evaluate the masking loop](roadmap.md#evaluate-mlir-on-the-websocket-masking-loop)
       against optimized C. Report application performance and build cost
       alongside MLIR as each [target migrates](post-wave-6.md#wave-11-switch-supported-targets-to-mlir).

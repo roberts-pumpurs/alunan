@@ -303,6 +303,10 @@ runner’s status guard. Both MLIR readers require a single checked
 The optimizer folded every case to a constant. These process timings
 cannot establish how fast a live task runner would run.
 
+The [paired driver](../scripts/mlir/README.md) rebuilds the mask and
+scalar cases together. It checks that both mask programs selected the
+same loop and that the reports used the same compiler and revision.
+
 The [argument count comparison](adr/1301-runtime-arguments.md) keeps the
 branch in both optimized objects. All three engines agree at 255 and
 256 arguments, counting the program name. Changing the guard exposed a

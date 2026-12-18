@@ -3,7 +3,8 @@
 import sys
 from pathlib import Path
 
-from lower import lower
+from compare import verify_helper
+from lower import NAME, lower
 
 
 def reject(dump):
@@ -69,6 +70,17 @@ def test_call(dump):
     assert lower(dump.replace(literal, 'b"abcd"')) == mlir
 
 
+def test_paired_helper(dump):
+    other = dump.replace(f"{NAME}#", f"{NAME}#1")
+    verify_helper(dump, other)
+    changed = other.replace("bitXor(v15, v17)", "bitOr(v15, v17)")
+    try:
+        verify_helper(dump, changed)
+    except ValueError:
+        return
+    raise AssertionError("different checked loop accepted for paired timing")
+
+
 def test_locations(dump):
     mlir = lower(dump)
     for op, new in [
@@ -78,7 +90,8 @@ def test_locations(dump):
         ("v17: u8 = v1[v16]", "src/library/bytes.alu:302:35"),
         ("v19: Unit = v0[v13] = v18", "src/library/bytes.alu:303:9"),
     ]:
-        line, = [line for line in dump.splitlines() if op in line]
+        file = new.split(":")[0]
+        line, = [line for line in dump.splitlines() if op in line and f"  @{file}:" in line]
         instruction, _ = line.rsplit("  @", 1)
         reject(dump.replace(line, instruction))
         shifted = lower(dump.replace(line, f"{instruction}  @{new}"))
@@ -92,5 +105,6 @@ if __name__ == "__main__":
     test_target(graph)
     test_graph(graph)
     test_call(graph)
+    test_paired_helper(graph)
     test_locations(graph)
     print("PASS checked xorCycle, unsupported loops and calls, source locations")
