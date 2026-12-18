@@ -13,6 +13,7 @@ python3 -B tests/conformance/effects/run.py
 python3 -B tests/conformance/modules/run.py
 python3 -B tests/conformance/concurrency/run.py
 python3 -B tests/conformance/errors/run.py
+python3 -B tests/conformance/types/run.py
 ```
 
 [The runner](run.py) uses a temporary directory here for the package copy,
@@ -30,6 +31,8 @@ checks borrow errors and records native launches, joins, parent reads
 and releases.
 The [error runner](errors/run.py) checks which rows reached stdout and
 which row failed when the preview buffer grew by one byte.
+The [type checks](types/run.py) cover inference in the issue writer,
+callbacks in the planner and byte comparisons in search.
 
 ## Find a case
 

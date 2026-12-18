@@ -306,6 +306,8 @@ needs one observable result across the service, database and live clients.
       Compare the parent bytes and cleanup after cancellation or start failure.
 - [x] [Check recoverable errors](adr/1205-error-conformance.md).
       Compare the rejected row and emitted prefix on two failures with exit 1.
+- [x] [Check inference at the caller](adr/1207-type-conformance.md).
+      Test literals, local bindings, record constructors and named callbacks.
 
 ## Check and run grep
 

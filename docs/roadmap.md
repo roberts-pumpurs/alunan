@@ -397,6 +397,11 @@ With six bytes of storage, the preview rejects row 2. With seven, it
 prints row 2 and rejects row 3. The [checks](adr/1205-error-conformance.md)
 compare both streams because each failure returns 1.
 
+The [type chapter](reference/types.md) follows the issue writer’s
+event ID. Passing `0` directly supplies a `u64`. An unannotated
+local initialized with `0` has type `usize`. The [caller tests](adr/1207-type-conformance.md)
+check both spellings and the diagnostic on the second call.
+
 The [effect cases](adr/1202-effect-conformance.md) distinguish a missing
 append grant from a granted directory with no log by checking how much
 input the command reads. The [module cases](adr/1203-module-conformance.md)
