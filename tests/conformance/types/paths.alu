@@ -1,0 +1,12 @@
+use std::io::*;
+
+fn printFirst(left: Bytes, right: Bytes) -> Unit needs Stdout {
+    let first = if before(left, right) { left } else { right };
+    discard Stdout.line(first);
+}
+
+fn main() -> Int needs Stdout {
+    printFirst(b"src/\x80", b"src/\x7f");
+    printFirst(b"src/a-", b"src/a/f");
+    0
+}
