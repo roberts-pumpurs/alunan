@@ -1,0 +1,14 @@
+use handshake_digest::sha1;
+use core::bytes::equal;
+
+fn testWebSocketHandshake() -> Bool {
+    let mut hash = [0u8; 20];
+    sha1(b"dGhlIHNhbXBsZSBub25jZQ==258EAFA5-E914-47DA-95CA-C5AB0DC85B11", &mut hash) &&
+        equal(&hash[0..20], b"\xb3\x7a\x4f\x2c\xc0\x62\x4f\x16\x90\xf6\x46\x06\xcf\x38\x59\x45\xb2\xbe\xc4\xea")
+}
+
+fn testBinaryInput() -> Bool {
+    let mut hash = [0u8; 20];
+    sha1(b"\x00\xff\x80\x01", &mut hash) &&
+        equal(&hash[0..20], b"\xf8\x3f\xa0\xe7\x51\xb2\x7c\x7e\x5c\x0c\x8e\x68\x75\x7c\xca\x55\x60\x6d\xc0\xe4")
+}

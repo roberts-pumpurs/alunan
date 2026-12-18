@@ -1,0 +1,6 @@
+[package]
+name = "caller"
+version = "0.1.0"
+
+[dependencies]
+handshake_digest = { path = "../.." }
