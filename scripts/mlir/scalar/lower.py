@@ -94,6 +94,8 @@ def instruction(line, types, path):
         return Instruction(dest, "len", m.groups(), loc)
     if m := re.fullmatch(r"(v[0-9]+)\[(v[0-9]+)\]", rhs):
         return Instruction(dest, "index", m.groups(), loc)
+    if m := re.fullmatch(r"slice (v[0-9]+)\[(v[0-9]+)\.\.(v[0-9]+)\]", rhs):
+        return Instruction(dest, "slice", m.groups(), loc)
     if ty == "usize" and (m := re.fullmatch(rf"({dest}) \+ (v[0-9]+)", rhs)):
         return Instruction(dest, "increment", m.groups(), loc)
     if m := re.fullmatch(r"(v[0-9]+) (<=?|>=?|==|!=) (v[0-9]+)", rhs):
@@ -250,7 +252,7 @@ def invariant_bounds(fn, ops):
 
 def verify_indices(fn):
     ops = [inst for block in fn.blocks.values() for inst in block.instructions]
-    if not any(inst.op in ("index", "increment") for inst in ops):
+    if not any(inst.op in ("index", "slice", "increment") for inst in ops):
         return
     constants, lengths, false_bounds = invariant_bounds(fn, ops)
 
@@ -288,6 +290,13 @@ def verify_indices(fn):
                 constant = index in constants and constants[index] < facts.minimum.get(base, 0)
                 if not constant and (base, index, None) not in facts.bounds:
                     raise ValueError(f"unproved index for {ty} = {base}[{index}] at {inst.loc}")
+            elif op == "slice":
+                base, start, end = inst.args
+                if fn.types[base] != "Bytes" or ty != "Bytes":
+                    raise ValueError(f"invalid slice types at {inst.loc}")
+                lo, hi = constants.get(start), constants.get(end)
+                if lo is None or hi is None or not lo <= hi <= facts.minimum.get(base, 0):
+                    raise ValueError(f"unproved slice {base}[{start}..{end}] at {inst.loc}")
 
         for arm, target in enumerate(block.targets):
             if loads_argv and int(target[1:]) <= int(label[1:]):
@@ -308,6 +317,23 @@ def verify_indices(fn):
             pending.append(target)
 
 
+def components(bindings, types):
+    for local, value in bindings:
+        yield value, MLIR[types[local]]
+        if types[local] == "Bytes":
+            yield f"{value}_len", "i64"
+
+
+def parameters(values, types):
+    return ", ".join(f"{v}: {t}" for v, t in components(values.items(), types))
+
+
+def arguments(names, values, types):
+    bindings = ((name, values[name]) for name in names)
+    parts = list(components(bindings, types))
+    return ", ".join(v for v, _ in parts), ", ".join(t for _, t in parts)
+
+
 def expression(inst, values, types, functions):
     op = inst.op
     ty = types[inst.dest]
@@ -319,7 +345,7 @@ def expression(inst, values, types, functions):
         if operands == [ARGV] and ty == "usize":
             return f"arith.extui {args} : i32 to i64"
         if operands == ["Bytes"] and ty == "usize":
-            return f"func.call @strlen({args}) : (!llvm.ptr) -> i64"
+            return f"arith.bitcast {args}_len : i64 to i64"
     elif op == "increment":
         return f"arith.addi {args} : i64"
     elif ARGV in operands or ("Bytes" in operands and op not in functions):
@@ -343,7 +369,7 @@ def expression(inst, values, types, functions):
             raise ValueError(f"unknown callee {op} at {inst.loc}")
         callee = functions[op]
         if operands == [callee.types[p] for p in callee.params] and ty == callee.result:
-            signature = ", ".join(MLIR[t] for t in operands)
+            args, signature = arguments(inst.args, values, types)
             return f"func.call {callee.symbol}({args}) : ({signature}) -> {MLIR[ty]}"
     raise ValueError(f"invalid types for {op} at {inst.loc}")
 
@@ -351,7 +377,8 @@ def expression(inst, values, types, functions):
 def emit_function(fn, functions):
     types = fn.types
     inputs = block_arguments(fn)
-    params = ", ".join(f"%{p}: {MLIR[types[p]]}" for p in fn.params)
+    entry = {p: f"%{p}" for p in fn.params}
+    params = parameters(entry, types)
     verify_indices(fn)
     if fn.loads_argv:
         params += ", %argv: !llvm.ptr"
@@ -362,14 +389,22 @@ def emit_function(fn, functions):
         if label not in inputs:
             continue
         if label == "b0":
-            values = {p: f"%{p}" for p in fn.params}
+            values = entry
         else:
             values = {p: f"%{label}_{p}" for p in inputs[label]}
-            args = ", ".join(f"{v}: {MLIR[types[p]]}" for p, v in values.items())
+            args = parameters(values, types)
             lines.append(f"  ^{label}" + (f"({args})" if args else "") + ":")
         for i, inst in enumerate(block.instructions):
             dest = f"%{label}_{inst.dest}_{i}"
-            if inst.op == "index":
+            if inst.op == "slice":
+                base, start, end = inst.args
+                lines.append(
+                    f"    {dest} = llvm.getelementptr {values[base]}[{values[start]}] "
+                    f": (!llvm.ptr, i64) -> !llvm.ptr, i8 {inst.loc}"
+                )
+                rhs = f"arith.subi {values[end]}, {values[start]} : i64"
+                lines.append(f"    {dest}_len = {rhs} {inst.loc}")
+            elif inst.op == "index":
                 base, index = inst.args
                 pointer = "%argv" if types[base] == ARGV else values[base]
                 element = MLIR[types[inst.dest]]
@@ -377,18 +412,21 @@ def emit_function(fn, functions):
                     f"    {dest}_ptr = llvm.getelementptr {pointer}[{values[index]}] "
                     f": (!llvm.ptr, i64) -> !llvm.ptr, {element} {inst.loc}"
                 )
-                rhs = f"llvm.load {dest}_ptr : !llvm.ptr -> {element}"
+                lines.append(f"    {dest} = llvm.load {dest}_ptr : !llvm.ptr -> {element} {inst.loc}")
+                if types[base] == ARGV:
+                    lines.append(
+                        f"    {dest}_len = func.call @strlen({dest}) : (!llvm.ptr) -> i64 {inst.loc}"
+                    )
             else:
                 rhs = expression(inst, values, types, functions)
-            lines.append(f"    {dest} = {rhs} {inst.loc}")
+                lines.append(f"    {dest} = {rhs} {inst.loc}")
             values[inst.dest] = dest
 
         edges = []
         for target in block.targets:
             edge = f"^{target}"
             if inputs[target]:
-                args = ", ".join(values[p] for p in inputs[target])
-                signature = ", ".join(MLIR[types[p]] for p in inputs[target])
+                args, signature = arguments(inputs[target], values, types)
                 edge += f"({args} : {signature})"
             edges.append(edge)
         if not edges:
@@ -419,9 +457,8 @@ def lower(dump, source):
     main = entries[0]
     body = "\n".join(emit_function(fn, functions) for fn in functions.values())
     params, args, signature = ("%argc: i32", "%argc", "i32") if main.params else ("", "", "")
-    if any("Bytes" in fn.types.values() for fn in functions.values()):
-        body = "  func.func private @strlen(!llvm.ptr) -> i64\n" + body
     if main.loads_argv:
+        body = "  func.func private @strlen(!llvm.ptr) -> i64\n" + body
         params += ", %argv: !llvm.ptr"
         args += ", %argv"
         signature += ", !llvm.ptr"
