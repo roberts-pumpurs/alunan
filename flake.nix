@@ -13,20 +13,22 @@
       ];
 
       version = "23.1.8";
+      llvmArchive = pkgs: pkgs.fetchurl {
+        url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-${version}/llvm-project-${version}.src.tar.xz";
+        hash = "sha256-PCnj4/MbAd+Rb6u781kLsZAeboj5baoYkflyKjORZDM=";
+      };
+      llvmSource = pkgs: pkgs.srcOnly {
+        pname = "llvm-project";
+        inherit version;
+        stdenv = pkgs.stdenvNoCC;
+        src = llvmArchive pkgs;
+      };
       llvmOverlay = _: pkgs: {
         llvmPackages_alunan = (pkgs.mkLLVMPackages {
           name = "alunan";
           inherit version;
           officialRelease = { };
-          monorepoSrc = pkgs.srcOnly {
-            pname = "llvm-project";
-            inherit version;
-            stdenv = pkgs.stdenvNoCC;
-            src = pkgs.fetchurl {
-              url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-${version}/llvm-project-${version}.src.tar.xz";
-              hash = "sha256-PCnj4/MbAd+Rb6u781kLsZAeboj5baoYkflyKjORZDM=";
-            };
-          };
+          monorepoSrc = llvmSource pkgs;
         }).value;
       };
     in
@@ -46,6 +48,12 @@
           mkShell = pkgs.mkShell.override { inherit (llvmPackages) stdenv; };
         in
         {
+          # Use Xcode for the distributable tools to avoid linking Nix store libraries.
+          release = pkgs.mkShellNoCC {
+            packages = [ pkgs.cmake pkgs.ninja pkgs.python3 pkgs.rustup pkgs.git ];
+            RUSTUP_TOOLCHAIN = "1.99.1";
+            LLVM_SOURCE_DIR = llvmSource pkgs;
+          };
           default = mkShell {
             packages = [
               alunanOpt
