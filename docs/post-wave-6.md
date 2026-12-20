@@ -245,8 +245,9 @@ the tests that establish them.
 
 ## Wave 11. Switch supported targets to MLIR
 
-MLIR is the destination. Wave 7 starts the implementation. This wave
-finishes coverage and makes MLIR the default per supported target.
+[MLIR](adr/1308-alunan-mlir.md) is the default on arm64 macOS and Thumb.
+The macOS preview ships only this build path. Linux and WASI still use
+C in source builds. The broader 1.0 promotion criteria below remain open.
 Keep the interpreter and C backend as comparison tools during migration.
 The [original experiment](adr/0254-mlir-backend.md) supplies a first
 workload. A single loop cannot decide the backend strategy.

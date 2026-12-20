@@ -12,11 +12,9 @@ On Apple silicon, it lowers checked code through MLIR and LLVM.
 
 The first binary release targets Apple silicon on macOS 27 or later.
 Install Apple's Command Line Tools with `xcode-select --install`.
-Until the first [release](https://github.com/roberts-pumpurs/alunan/releases)
-and [website](https://roberts-pumpurs.github.io/alunan/) are live,
-[build from source](CONTRIBUTING.md#build-and-test).
-
-After publication, install the compiler and its MLIR tools with:
+The [installer](https://roberts-pumpurs.github.io/alunan/) downloads
+the latest [release](https://github.com/roberts-pumpurs/alunan/releases).
+If there is no macOS archive yet, [build from source](CONTRIBUTING.md#build-and-test).
 
 ```sh
 curl -fsSL https://roberts-pumpurs.github.io/alunan/install.sh | sh
@@ -160,7 +158,8 @@ The [packager](scripts/package-macos.py) tests the extracted archive before
 publishing it under `target/`. The compiler includes Z3 and the current
 built-in library. The [installed commands](scripts/installed.md) need
 Apple's tools only for native builds. This local archive has no Developer
-ID signature or notarization.
+ID signature or notarization. See the [release checklist](scripts/release.md)
+for staging and verifying a draft.
 
 ## Run the grep matcher
 
@@ -265,8 +264,8 @@ without translating applications to C. Cargo builds the macOS runtime
 from Rust and C when it builds Alunan. Native links use the macOS SDK
 and linker. Rust imports require the package's pinned toolchain.
 
-The C backend supports targets without MLIR and provides an independent
-comparison for compiler development. Without an explicit backend, `run` still
+The macOS archive builds programs only through MLIR. Source builds also
+provide C for Linux and WASI and allow explicit C and direct LLVM comparisons. Without an explicit backend, `run` still
 uses the interpreter where available. Put program arguments after
 `--` to pass a literal `--backend` argument.
 

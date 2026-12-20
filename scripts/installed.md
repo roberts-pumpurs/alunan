@@ -2,7 +2,9 @@
 
 Use this archive on an Apple silicon Mac running macOS 27 or later.
 You can move the extracted directory. Keep `bin/` and `libexec/` together.
-The compiler finds its LLVM and MLIR tools in `libexec/alunan/`.
+Native builds use MLIR. The compiler finds its LLVM and MLIR tools in
+`libexec/alunan/`. Run `bin/alunan targets` to see which targets support
+only source checks.
 You don't need Nix, Rust or a separate LLVM installation.
 
 Run these commands in the extracted directory. Checking source and

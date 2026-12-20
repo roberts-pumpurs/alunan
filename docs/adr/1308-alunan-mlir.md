@@ -2,7 +2,7 @@
 
 ## Decision
 
-`--backend mlir` generates native objects on arm64 macOS and the
+`alunan build` generates native objects through MLIR by default on arm64 macOS and the
 Thumb weather board. The compiler emits application functions in MLIR.
 The [Alunan optimizer](../../src/adr_0039_native_backend/mlir/opt.cpp)
 lowers them to the LLVM dialect. `mlir-translate` writes LLVM IR.
@@ -14,8 +14,9 @@ storage layout, host plan, result tags and calling convention. The
 before it emits functions. Both link the same launcher, callback
 adapters and runtime. Cargo compiles the macOS platform adapters when
 building Alunan. No Alunan application passes through a C compiler
-on either path. C remains the default and an independent comparison
-for the parts the two LLVM paths share.
+on either path. The [macOS release](../../scripts/build-macos.sh) selects
+`mlir-only`. Source builds retain C and direct LLVM for comparison.
+Linux and WASI still require the C backend to build programs.
 
 ## Which reads can fail?
 
