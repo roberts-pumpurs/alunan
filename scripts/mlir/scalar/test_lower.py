@@ -179,6 +179,51 @@ fn main(inputs: &[Bytes]) -> Int {
         self.assertIn("v8: Bytes = v0[v7]", graph)
         self.assert_rejected(graph.replace("slice v6[", "slice v8["), "slice")
 
+    def test_dynamic_slice_edges(self):
+        source = (MLIR / "scalar/fixtures/dynamic-slices.alu").read_text()
+        graph = checked(source)
+        lower(graph, Path("program.alu"))
+        positive = graph.replace("v9 > v10", "v9 <= v10").replace(
+            "then b3 else b4", "then b4 else b3"
+        )
+        lower(positive, Path("program.alu"))
+        for before, after in [
+            ("return v12  @14:28", "jump b4  @14:28"),
+            ("v9 > v10", "v9 <= v10"),
+            ("v6[v13..v9]", "v6[v7..v9]"),
+        ]:
+            with self.subTest(after=after):
+                self.assertIn(before, graph)
+                self.assert_rejected(graph.replace(before, after), "slice")
+        other = checked(source.replace("let end =", "let other = argv[0]; let end ="))
+        lower(other, Path("program.alu"))
+        self.assertIn("v8: Bytes = v0[v7]", other)
+        self.assert_rejected(other.replace("v6.len()", "v8.len()"), "slice")
+
+    def test_variable_endpoints(self):
+        graph = checked("""fn size(data: Bytes, start: usize, end: usize) -> usize {
+    if start > end { return 100; }
+    if end > data.len() { return 101; }
+    let part = &data[start..end];
+    part.len()
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if argv.len() < 4 { return 11; }
+    let n = size(argv[1], argv[2].len(), argv[3].len());
+    if n <= 255 { toInt(n) } else { 41 }
+}
+""")
+        lower(graph, Path("program.alu"))
+        for before, after in [
+            ("v0[v1..v2]", "v0[v2..v1]"),
+            ("return v4  @2:22", "jump b2  @2:22"),
+            ("return v7  @3:27", "jump b4  @3:27"),
+        ]:
+            with self.subTest(after=after):
+                self.assertIn(before, graph)
+                self.assert_rejected(graph.replace(before, after, 1), "slice")
+
     def test_scan_bounds(self):
         advance = "v13: usize = 1  @4:17\n  v2: usize = v2 + v13  @4:17\n  "
         for before, after in [

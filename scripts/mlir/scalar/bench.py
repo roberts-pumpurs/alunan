@@ -18,6 +18,7 @@ CHOOSE = HERE / "fixtures/choose.alu"
 ARGUMENT_BYTES = HERE / "fixtures/argument-bytes.alu"
 INDEXED_SCAN = HERE / "fixtures/indexed-scan.alu"
 BORROWED_SLICES = HERE / "fixtures/borrowed-slices.alu"
+DYNAMIC_SLICES = HERE / "fixtures/dynamic-slices.alu"
 ALUNAN = Path(os.environ["ALUNAN"]).resolve()
 TARGET = ("--target", "aarch64-apple-darwin")
 CLANG = ("clang", "-target", "arm64-apple-macosx11.0.0", "-O2")
@@ -108,6 +109,22 @@ def cases():
         (b"",): 12,
         (b":",): 0,
         (b":KEY=value",): 0,
+    }
+
+    yield "dynamic-slices", DYNAMIC_SLICES.read_text(), {
+        (): 11,
+        (b"",): 0,
+        (b"=value:",): 0,
+        (b"KEY=value:later",): 3,
+        (b"KE:Y=value",): 2,
+        (b":KEY=",): 0,
+        (b"KEY",): 3,
+        (b"KEY:tail",): 3,
+        (b"A=B=C:D",): 1,
+        (b"\x80\xff=:\xfe",): 2,
+        (b"\xff:\x80=",): 1,
+        (b"x" * 255 + b"=:",): 255,
+        (b"x" * 256 + b"=:",): 41,
     }
 
 
@@ -261,7 +278,7 @@ def main():
     out.mkdir(parents=True)
     tools = ("clang", "mlir-opt", "mlir-translate", "opt", "llc", "llvm-objdump", "llvm-dwarfdump")
     inputs = (
-        TASKS, CHOOSE, ARGUMENT_BYTES, INDEXED_SCAN, BORROWED_SLICES,
+        TASKS, CHOOSE, ARGUMENT_BYTES, INDEXED_SCAN, BORROWED_SLICES, DYNAMIC_SLICES,
         HERE / "bench.py", HERE / "lower.py",
         HERE.parent / "checked_ir.py", HERE.parent / "object.py",
     )

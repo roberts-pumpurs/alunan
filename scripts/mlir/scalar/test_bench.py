@@ -116,6 +116,23 @@ class References(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, r"returned \(6, b'', b''\), expected \(4,"):
                 bench.verify([out / "mlir"], {argv: expected[argv]})
 
+    def test_dynamic_slice_rejects_full_argument_before_timing(self):
+        program, expected = next(
+            (source, inputs) for name, source, inputs in bench.cases()
+            if name == "dynamic-slices"
+        )
+        argv = (b"KEY=value:later",)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "dynamic-slices"
+            bench.prepare(out, program, expected)
+            path = out / "scalar.mlir"
+            mlir = path.read_text()
+            base, = re.findall(r"llvm.getelementptr (%\w+)\[.*\] .* -> !llvm.ptr, i8 .*:15:16\)", mlir)
+            path.write_text(re.sub(r"arith.subi %\w+,", f"arith.subi {base}_len,", mlir))
+            bench.link_mlir(out)
+            with self.assertRaisesRegex(SystemExit, r"returned \(9, b'', b''\), expected \(3,"):
+                bench.verify([out / "mlir"], {argv: expected[argv]})
+
     def test_report_preserves_raw_arguments(self):
         rows = bench.report_inputs({
             (): {"expected": 11},

@@ -129,7 +129,7 @@ def parse_function(text, index, path):
         types["v0"] = ARGV
     elif args:
         for i, param in enumerate(args.split(", ")):
-            local, ty = expect(rf"(v{i}) {NAME}: (Int|usize|Bool|Bytes)", param)
+            local, ty = expect(rf"(v{i}) {NAME}: (Int|usize|Bool|Bytes|u8)", param)
             types[local] = ty
     params = tuple(types)
     blocks = {}
@@ -192,8 +192,13 @@ class IndexFacts:
     # (bytes, index, condition). None means the true edge has been taken.
     bounds: set[tuple[str, str, str | None]] = field(default_factory=set)
 
+    # (lower, upper, edge). None means lower <= upper already holds.
+    order: set[tuple[str, str, tuple[str, int] | None]] = field(default_factory=set)
+
     def copy(self):
-        return IndexFacts(self.minimum.copy(), self.copies.copy(), self.bounds.copy())
+        return IndexFacts(
+            self.minimum.copy(), self.copies.copy(), self.bounds.copy(), self.order.copy()
+        )
 
     def join(self, other):
         return IndexFacts(
@@ -201,11 +206,23 @@ class IndexFacts:
              for k in self.minimum.keys() & other.minimum.keys()},
             self.copies & other.copies,
             self.bounds & other.bounds,
+            self.order & other.order,
         )
 
     def overwrite(self, dest):
+        self.minimum.pop(dest, None)
+        self.order = {
+            (lo, hi, edge) for lo, hi, edge in self.order
+            if dest not in (lo, hi) and (edge is None or edge[0] != dest)
+        }
         self.copies = {pair for pair in self.copies if dest not in pair}
         self.bounds = {bound for bound in self.bounds if dest not in bound}
+
+    def ordered(self, left, right, constants):
+        lo, hi = constants.get(left), constants.get(right)
+        if lo is not None and hi is not None:
+            return lo <= hi
+        return lo == 0 or left == right or (left, right, None) in self.order
 
     def aliases(self, local):
         return {local} | {b for a, b in self.copies if a == local}
@@ -282,6 +299,12 @@ def verify_indices(fn):
                 base = lengths.get(right)
                 if base and fn.types[base] == "Bytes":
                     facts.bounds.update((base, i, dest) for i in facts.aliases(left))
+            elif op in (">", "<=") and fn.types[inst.args[0]] == "usize":
+                left, right = inst.args
+                edge = (dest, 1 if op == ">" else 0)
+                facts.order.update(
+                    (a, b, edge) for a in facts.aliases(left) for b in facts.aliases(right)
+                )
             elif op == "index":
                 base, index = inst.args
                 access = fn.types[base], fn.types[index], ty
@@ -292,16 +315,26 @@ def verify_indices(fn):
                     raise ValueError(f"unproved index for {ty} = {base}[{index}] at {inst.loc}")
             elif op == "slice":
                 base, start, end = inst.args
-                if fn.types[base] != "Bytes" or ty != "Bytes":
+                access = fn.types[base], fn.types[start], fn.types[end], ty
+                if access != ("Bytes", "usize", "usize", "Bytes"):
                     raise ValueError(f"invalid slice types at {inst.loc}")
-                lo, hi = constants.get(start), constants.get(end)
-                if lo is None or hi is None or not lo <= hi <= facts.minimum.get(base, 0):
+                bounded = end in constants and constants[end] <= facts.minimum.get(base, 0)
+                if not bounded:
+                    bounded = any(
+                        view == base and facts.ordered(end, length, constants)
+                        for length, view in lengths.items()
+                    )
+                if not bounded or not facts.ordered(start, end, constants):
                     raise ValueError(f"unproved slice {base}[{start}..{end}] at {inst.loc}")
 
         for arm, target in enumerate(block.targets):
             if loads_argv and int(target[1:]) <= int(label[1:]):
                 raise ValueError(f"back edge in argument reader at {block.loc}")
             edge = facts.copy()
+            if block.value:
+                edge.order.update(
+                    (a, b, None) for a, b, guard in facts.order if guard == (block.value, arm)
+                )
             if arm == 0 and block.value:
                 edge.bounds.update(
                     (base, i, None) for base, i, test in facts.bounds if test == block.value
