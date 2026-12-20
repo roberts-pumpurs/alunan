@@ -1,4 +1,8 @@
-# Compile the stream examples with MLIR
+# Direct LLVM lowering for the stream examples
+
+For the integrated compiler and complete example inventory, see the
+[EmitC backend](../README.md#compiler-backend). The measurements below
+cover the separate Python driver.
 
 Run from the repository root on arm64 macOS. Set `ALUNAN` to an absolute
 path to the release compiler. Put LLVM and MLIR 21.1.8 on PATH with Apple
@@ -102,7 +106,7 @@ services. The audit skipped 13 Rust bridge candidates and could not
 select or check six probes and firmware entries for this target.
 These are source counts, not a count of runnable macOS applications.
 
-Production support needs the typed program and host bindings. Search
+The integrated backend reads the typed program and host bindings. Search
 `rg -n 'before_erasure|::erase' src/adr_0036_compiler_architecture/mod.rs`
 for the point where checked bodies still carry proof instructions.
 Follow `Operation::Release` in the adjacent `dump.rs` to see which binding

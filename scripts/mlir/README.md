@@ -1,4 +1,106 @@
-# Run the paired C and MLIR benchmarks
+# MLIR in Alunan
+
+## Compiler backend
+
+Which code decides whether `grep` releases the buffer after a failed write?
+Run these commands from the repository root in `nix develop`.
+
+```sh
+cargo build --release --locked
+export ALUNAN="$PWD/target/release/alunan"
+"$ALUNAN" dump-ir examples/grep.alu > target/grep.ir
+"$ALUNAN" dump-mlir examples/grep.alu > target/grep.mlir
+rg -n 'fn search|try |Buffer.free' target/grep.ir
+rg -n 'emitc.func|cf.cond_br|release\(' target/grep.mlir
+mlir-translate --mlir-to-cpp --declare-variables-at-top target/grep.mlir > target/functions.c
+```
+
+Find the function number for `search` in the checked graph. Follow its
+error edge to the cleanup block. In the corresponding MLIR function,
+`cf.cond_br` sends success through a block that extracts the payload.
+Failure skips that block. Follow the failure edge to the call to `release`.
+The module contains application functions. Their prototypes, runtime types,
+host providers and launcher come from the compiler during linking.
+
+The [driver](../../src/adr_0058_tooling_defaults.rs) passes the checked
+program to [native generation](../../src/adr_0039_native_backend/mod.rs).
+Search for `fn generate` and `host_adapter`. The two backends share
+target layouts and the code that binds services, Rust imports and grants.
+The [MLIR emitter](../../src/adr_0039_native_backend/emitc.rs) consumes
+the typed bodies after proof erasure. It never reparses the printed graph.
+Alunan has already proved index bounds and slice ordering for those bodies.
+
+The emitter uses [EmitC](https://mlir.llvm.org/docs/Dialects/EmitC/)
+and [control flow](https://mlir.llvm.org/docs/Dialects/ControlFlowDialect/).
+Direct calls carry parameter and return types. Scalar operations distinguish
+unsigned widths, signed values and target-sized indices. Handlers can write
+through captures, so loads read the current value of a slot. The indexed
+address at zero represents a single slot. LLVM 23.1.8's C translator
+cannot emit a standalone dereference with declarations at the top of
+a multi-block function.
+
+Many instructions still use `emitc.verbatim` for the shared C operations,
+including aggregate construction, byte views and indirect handler calls.
+MLIR cannot inspect the reads and writes inside those strings. Clang or
+Zig performs the final optimization. The older [direct LLVM
+experiment](scalar/README.md) supports a smaller subset. A missing or
+failing translator stops an MLIR build before the compiler replaces
+the destination.
+
+## Compare the compiler backends
+
+```sh
+python3 -B scripts/mlir/examples.py --list
+python3 -B scripts/mlir/examples.py
+python3 -B scripts/mlir/scalar/test_stdio.py Compiler
+python3 -B scripts/mlir/scalar/bench_stdio.py --compiler target/compiler-pairs
+```
+
+The build comparison copies tracked examples to temporary directories,
+selects each package binary under `--locked` and uses Thumb for the four
+firmware roots. It expects both compilers to reject the HTTP supervision
+probe. Rust packages require their pinned rustup toolchains and cached
+crates under `~/.cache/alunan/cargo-v1`. The script copies the registry
+into a private home and runs offline. It does not launch servers.
+
+The behavior tests compare streams and exit codes, including failed I/O,
+high bytes, long lines and scheduler events. The arm64 macOS benchmark
+builds each backend once with a fresh home, then verifies each timed run.
+Use a new output directory. Environment load and filesystem caches can
+affect both timings.
+
+### Results on arm64 macOS
+
+At revision `f8650697`, both backends built 75 macOS programs,
+including 13 Rust bridge callers, and four Thumb firmware images.
+Both rejected `issue-http/probes/serve-tool.alu` because a worker
+cannot supervise a child. This covers all 80 entries in the inventory.
+The comparison checks compilation and the expected diagnostic. It
+does not establish the behavior of every program on every host.
+
+The example sweep used the LLVM 23.1.8 translation driver with only
+the EmitC translation registered. The [paired measurements](compiler-arm64-macos.json)
+used the full upstream `mlir-translate` built from the same
+[release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8).
+Both paths used Apple Clang 21.0.0 for the final macOS executable.
+
+On an M5 Max, median elapsed milliseconds for ten launches per backend
+on 8 MiB of input were as follows.
+
+| Program | C | MLIR EmitC |
+| --- | ---: | ---: |
+| grep | 11.00 | 11.17 |
+| line | 10.81 | 11.06 |
+| stream | 10.83 | 10.87 |
+| capture | 14.84 | 14.76 |
+
+The ranges overlapped in all four cases. The other five workloads
+produced byte-identical executable pairs. The median of nine build
+times was 384 ms for C and 382 ms for MLIR. Each program was built
+only once per backend, C first. This cannot establish a build speed
+advantage.
+
+## Earlier mask and scalar experiments
 
 Which loop did the C and MLIR mask benchmarks time? The C adapter calls
 `xorCycle` from [the masking fixture](../masking/mask.alu). MLIR specializes

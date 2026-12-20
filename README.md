@@ -201,6 +201,29 @@ checks the pattern and chooses the exit status.
 See [the forwarding handler](tests/programs/native-handler.alu) for a
 local handler that counts calls and forwards them to an outer handler.
 
+## Compile through MLIR
+
+The optional MLIR backend uses the same checks, package resolution,
+Rust bindings and target linkers as the default C backend. The
+[development shell](flake.nix) pins LLVM, MLIR and Clang 23.1.8.
+The first `nix develop` can build them from source.
+
+```sh
+nix develop
+cargo build --locked --release
+export ALUNAN="$PWD/target/release/alunan"
+"$ALUNAN" dump-mlir examples/grep.alu > target/grep.mlir
+"$ALUNAN" build --backend mlir examples/grep.alu -o target/grep-mlir
+printf 'bark\noak\n' | "$ALUNAN" run --backend mlir examples/grep.alu -- ark
+```
+
+The [EmitC backend](scripts/mlir/README.md#compiler-backend) translates
+MLIR functions into C and links them with Alunan's native runtime. On
+macOS the linker path uses Xcode's Clang and SDK. Use `--backend c` to
+compare native builds. Without an explicit backend, `run` still uses the
+interpreter where available. Put program arguments after `--` to pass
+a literal `--backend` argument.
+
 ## Import a function
 
 The [command](tests/programs/source-import.alu) imports
