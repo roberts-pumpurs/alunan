@@ -1,0 +1,106 @@
+---
+import { excerpt, highlight } from './alunan.mjs';
+const file = 'examples/line.alu';
+const handlers = [
+  { id: 'terminal', name: 'Terminal', lines: [8,12], result: 'Ok(true)' },
+  { id: 'broken', name: 'BrokenPipe', lines: [14,18], result: 'Err(WriteError.BrokenPipe)' }
+];
+---
+<section class="lesson" aria-labelledby="chain">
+  <div class="wrap block">
+    <div class="intro-flow">
+      <p class="label">Effect handlers</p>
+      <h2 id="chain">Same call, different outcome.</h2>
+      <p>Search for <code>ark</code> in <code>bark</code>. The match triggers one write. Switch handlers to see where it goes.</p>
+    </div>
+    <div class="flow">
+      <fieldset>
+        <legend>Choose the handler in <code>visit</code></legend>
+        <div class="request"><code>report</code><span>needs Output</span></div>
+        <div class="stem" aria-hidden="true"></div>
+        <code class="call">Output.line(b"bark")?</code>
+        <div class="branches">
+          {handlers.map(({id,name}) => (
+            <label class={id}>
+              <span class="wire" aria-hidden="true"></span>
+              <span class="choice">
+                <span class="name"><input type="radio" name="handler" value={name} checked={id === 'terminal'} />{name}</span>
+                {id === 'terminal' ?
+                  <svg viewBox="0 0 64 44" aria-hidden="true">
+                    <path fill="#0c2644" d="M4 0h56v4h4v36h-4v4H4v-4H0V4h4z"/>
+                    <path fill="#235582" d="M4 4h56v8H4z"/>
+                    <path fill="#90e9c2" d="M8 6h4v4H8zm0 12h3v3h3v3h3v3h-3v3h-3v3H8v-3h3v-3h3v-3h-3v-3H8z"/>
+                    <path fill="#fff" d="M21 30h12v3H21z"/>
+                  </svg> :
+                  <svg viewBox="0 0 64 44" aria-hidden="true">
+                    <path fill="#0c2644" d="M0 14h16v-4h8v24h-8v-4H0zm64 0H48v-4h-8v24h8v-4h16z"/>
+                    <path fill="#659cca" d="M0 18h16v8H0zm64 0H48v8h16z"/>
+                    <path fill="#b0ddfc" d="M0 18h16v3H0zm64 0H48v3h16zM19 14h2v16h-2zm24 0h2v16h-2z"/>
+                    <path fill="#cb4b25" d="M26 2h4v5h4v5h-4V9h-4zm10 40h-4v-5h-4v-5h4v3h4zM27 21h10v4H27z"/>
+                  </svg>}
+                <code>{id === 'terminal' ? 'needs Stdout' : 'no host I/O'}</code>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div class="panels" aria-live="polite">
+        {handlers.map(({id,name,lines,result}) => (
+          <div class={'case '+id}>
+            <figure>
+              <figcaption><a href={'./source/'+file+'/#L'+lines[0]}>examples/line.alu · {name} ↗</a></figcaption>
+              <pre><code set:html={highlight('handle report(line, pattern) with '+name+'\n\n'+excerpt(file,[lines]))} /></pre>
+              <div class="reply"><span>report returns</span><code>{result}</code></div>
+            </figure>
+            <p>{id === 'terminal' ? 'On a successful write, the terminal prints “bark”. Because Terminal uses Stdout, visit must declare it too.' : 'BrokenPipe returns an error without writing. The ? passes it back to the caller. You can now remove Stdout from visit.'}</p>
+          </div>
+        ))}
+        <a href="./docs/effect-chain/">Try the handler swap in Alunan →</a>
+      </div>
+    </div>
+  </div>
+</section>
+<style>
+  .flow { display:grid; grid-template-columns: 43% 51%; justify-content:space-between; align-items:center; gap:2rem 0; margin-top:2rem }
+  .intro-flow h2 { margin-bottom:.4em }
+  fieldset { margin:0; border:0; padding:0; min-width:0; text-align:center; font: 1rem var(--mono) }
+  legend { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .request { display:inline-grid; gap:.3rem; padding:.9rem 2rem; background:var(--ink); color:white; border-radius:.6rem }
+  .request code { font-size:1.15rem; font-weight:bold }
+  .request span { color:#ffd080; font-size:.9rem }
+  .stem { height:1.6rem; width:2px; margin:auto; background:var(--blue) }
+  .call { display:inline-block; padding:.6rem 1rem; color:#07568f; background:#deefff; border-radius:2rem }
+  .branches { display:grid; grid-template-columns:1fr 1fr; position:relative; padding-top:1.6rem }
+  .branches::before { content:""; position:absolute; top:0; left:calc(50% - 1px); height:1.6rem; border-left:2px solid var(--blue) }
+  label { cursor:pointer; color:#7e99af; min-width:0 }
+  .wire { display:block; height:2.1rem; margin-left:50%; border:solid currentColor; border-width:2px 0 0 2px; border-radius:12px 0 0; position:relative }
+  .broken .wire { transform:scaleX(-1); margin:0 50% 0 0 }
+  .wire::after { content:""; position:absolute; bottom:4px; left:-6px; width:8px; height:8px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg) }
+  .choice { background:white; display:grid; justify-items:center; gap:1rem; border:2px solid var(--line); margin:.35rem; padding:1rem 0; color:var(--ink); border-radius:.8rem }
+  .choice svg { width:4rem; height:2.75rem; stroke:none; shape-rendering:crispEdges }
+  .choice code { font-size:.86em }
+  .name { display:flex; align-items:center; gap:.45rem; font-weight:700 }
+  input { margin:0; accent-color:var(--blue); cursor:pointer }
+  label:hover .choice { border-color:#84bfe9 }
+  label:has(:checked) { color:var(--blue) }
+  label:has(:checked) .choice { border-color:currentColor; color:var(--blue); box-shadow:0 4px 0 #c6e5fc }
+  .case.broken, .flow:has(.broken input:checked) .case.terminal { display:none }
+  .flow:has(.broken input:checked) .case.broken { display:block }
+  .panels { min-width:0 }
+  figure { margin:0 }
+  pre { font-size:.91rem; padding:1.25rem }
+  .reply { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.5rem; border-top:1px solid #33516b; padding:1rem 1.25rem; font: .9rem var(--mono) }
+  .reply code { color:#90e9c2 }
+  .broken .reply code { color:#ffab97 }
+  .case p { margin:1.2rem 0 .85rem }
+  @media(max-width:60rem) {
+    .flow { grid-template-columns:minmax(0,1fr) }
+    fieldset { width:min(32rem,100%); margin:auto }
+  }
+  @media(max-width:32rem) {
+    fieldset,pre,.reply { font-size:.8rem }
+    .choice { margin:.25rem; gap:.8rem }
+    .name { gap:.25rem }
+    pre { padding:.9rem }
+  }
+</style>

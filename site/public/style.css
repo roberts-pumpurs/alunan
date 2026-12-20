@@ -168,21 +168,11 @@ footer p { font-size: .93rem; color: var(--body); }
 }
 
 .lesson { background:var(--sky); border-block:1px solid var(--line) }
-.lesson ol,.proof { display:grid; gap:2.5rem }
-.lesson ol { list-style:none; padding:0; margin:2rem 0; grid-template-columns:repeat(3,1fr) }
-.lesson li { border-top:3px solid var(--blue); padding-top:1.2rem }
-.lesson strong,.lesson li>code { display:block; font-family:var(--mono) }
-.lesson strong { font-size:1.4rem }
-.lesson li>code { margin:.4rem 0 1rem; color:var(--blue) }
 .lesson a,.proof a { display:inline-block; color:var(--blue); font-weight:650; line-height:1.5 }
-.proof { grid-template-columns:1.2fr 1fr; align-items:center }
+.proof { display:grid; gap:2.5rem; grid-template-columns:1fr 1.15fr; align-items:center }
 .proof a { margin-top:1.5rem }
-.proof dl { display:grid; grid-template-columns:auto auto; margin:0; line-height:1.5 }
-.proof dt,.proof dd { padding:1.25rem 0; border-bottom:1px solid var(--line) }
-.proof dd { margin:0; text-align:right; color:var(--blue); font-family:var(--mono) }
 @media(max-width:54rem) {
-  .lesson ol,.proof { grid-template-columns:1fr; gap:1.5rem }
-  .proof dl { font-size:.9rem }
+  .proof { grid-template-columns:1fr }
 }
 .rust { display:grid; grid-template-columns:1fr 1.15fr; align-items:center; gap:4rem; border-bottom:1px solid var(--line) }
 .rust figure { margin:0; min-width:0 }

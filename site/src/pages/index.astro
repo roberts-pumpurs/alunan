@@ -1,4 +1,6 @@
 ---
+import EffectFlow from '../EffectFlow.astro';
+import ReportTree from '../ReportTree.astro';
 import Snippet from '../Snippet.astro';
 const examples = [
   {
@@ -114,24 +116,13 @@ const examples = [
       </div>
     </section>
 
-    <section class="lesson" aria-labelledby="chain">
-      <div class="wrap block">
-        <p class="label">Follow one line of output</p>
-        <h2 id="chain">Who writes the line?</h2>
-        <ol>
-          <li><strong>matches</strong><code>no effects</code><p>Compares bytes. A call to <code>Stdout.line</code> here would fail the check.</p></li>
-          <li><strong>report</strong><code>needs Output</code><p>Calls the matcher. Only a match makes it request a write through <code>Output.line</code>.</p></li>
-          <li><strong>visit</strong><code>needs Stdout</code><p>Chooses the <code>Terminal</code> handler for Output. That handler writes to standard output.</p></li>
-        </ol>
-        <a href="./docs/effect-chain/">Trace the chain to main and try a failing check →</a>
-      </div>
-    </section>
+    <EffectFlow />
     <section class="wrap block proof" aria-labelledby="lean">
       <div><p class="label">Lean proofs</p>
-      <h2 id="lean">What if the pipe breaks?</h2>
-      <p>The effect declaration tells you which service a function can call. A Lean proof checks what <code>report</code> returns for each reply. A failed write must reach the caller as the same error.</p>
-      <a href="./docs/lean/">Read the proof and its assumptions →</a></div>
-      <dl><dt>No match</dt><dd>Ok(false)</dd><dt>Write succeeds</dt><dd>Ok(true)</dd><dt>Pipe breaks</dt><dd>Err(BrokenPipe)</dd></dl>
+      <h2 id="lean">Can a failed write return success?</h2>
+      <p>Follow the error branch. The Lean proof checks that <code>report</code> returns the exact error it received. Only a successful write can reach <code>Ok(true)</code>.</p>
+      <a href="./docs/lean/">Check the proof yourself →</a></div>
+      <ReportTree />
     </section>
 
     <section class="study"><div class="wrap">
