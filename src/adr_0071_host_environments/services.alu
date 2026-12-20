@@ -6,6 +6,7 @@ enum zzAluHostClockError {
 }
 effect zzAluHostNetAccept {
     fn poll(limit: usize) -> Result<usize, ReadError> needs Suspend;
+    fn pollFor(limit: usize, milliseconds: u32) -> Result<usize, ReadError> needs Suspend;
     fn ready() -> u32;
     fn resume(slot: usize, budget: usize) -> Unit needs Suspend;
     fn next() -> Result<usize, ReadError>;
@@ -41,7 +42,7 @@ effect zzAluHostNetClose {
 }
 effect zzAluHostThreads {
     fn post(worker: usize, word: usize) -> Bool;
-    fn receiveWord() -> usize needs Suspend;
+    fn receiveWord(milliseconds: u32) -> usize needs Suspend;
     fn count() -> usize;
     fn stopping() -> Bool;
 }

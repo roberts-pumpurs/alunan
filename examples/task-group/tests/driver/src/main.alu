@@ -1,0 +1,101 @@
+use alloc::*;
+use worker_notify::{token, notify, slotFor};
+use std::io::ReadError;
+use std::thread::{Threads, parallel};
+use std::time::MonoNow;
+use std::net::{TcpStream, NetAccept, NetClose, NetReceive, NetSend, sendAll, withConnections};
+use task_group::{Source, Children, Turn, Exit, group};
+
+fn echo(stream: &TcpStream) -> Unit needs Threads, NetReceive, NetSend, Stall, Suspend {
+    if !Threads.post(1, 4) { return (); }
+    discard sendAll(stream, b"ready");
+    let mut buffer = [0u8; 1];
+    let Ok(n) = NetReceive.read(stream, &mut buffer) else { return (); };
+    if n == 1 {
+        discard sendAll(stream, &buffer[0..1]);
+        let Ok(ticket) = token(0, 0, 1) else { return (); };
+        discard notify(move ticket);
+    }
+}
+
+struct Timer { start: u64, fired: Bool }
+handler Reactor(timer: &mut Timer) implements Source {
+    fn wait(block: Bool) -> Result<usize, ReadError> needs NetAccept, MonoNow, Threads, Suspend {
+        if Threads.stopping() { return Err(ReadError.Cancelled); }
+        if !block { return Ok(0); }
+        let Ok(active) = NetAccept.pollFor(1, 20u32) else {
+            if Threads.stopping() { return Err(ReadError.Cancelled); }
+            return Err(ReadError.BindingError);
+        };
+        if active > 0 && NetAccept.ready() != 0u32 { NetAccept.resume(0, 64); }
+        let Ok(now) = MonoNow.now() else { return Err(ReadError.BindingError); };
+        let end = now.ticks();
+        if end < timer.start { return Err(ReadError.BindingError); }
+        if !timer.fired && end - timer.start >= 40000000u64 { timer.fired = true; return Ok(3); }
+        if end - timer.start >= 5000000000u64 { return Err(ReadError.TimedOut); }
+        let Ok(slot) = slotFor(Threads.receiveWord(0u32), 1) else { return Ok(0); };
+        if slot >= 2 { return Err(ReadError.BindingError); }
+        Ok(slot + 1)
+    }
+}
+
+handler Actions(started: &mut usize, joined: &mut usize) implements Children {
+    fn resume(slot: usize) -> Turn needs Threads {
+        if started < 3 { started += 1; return Turn.Park; }
+        if slot == 1 && !Threads.post(1, 5) { return Turn.Failed; }
+        Turn.Done
+    }
+
+    fn drain(slot: usize) -> Bool { false }
+
+    fn cleanup(slot: usize, reason: Exit) -> Bool {
+        if joined < 3 { joined += 1; }
+        true
+    }
+}
+
+fn run<A>(alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Threads, MonoNow, NetAccept, Stall, Suspend {
+    let Ok(start) = MonoNow.now() else { return 3; };
+    let ticks = start.ticks();
+    let mut timer = Timer { start: ticks, fired: false };
+    let mut started = 0;
+    let mut joined = 0;
+    let result = handle (handle group(3, alloc) with Reactor(&mut timer)) with Actions(&mut started, &mut joined);
+    let Ok(report) = move result else { return 4; };
+    if joined != 3 || report.failed || report.drainFailed || report.cleanupFailed { return 5; }
+    if report.cancelled { return 9; }
+    if !timer.fired { return 6; }
+    0
+}
+
+fn driver() -> Int needs Alloc, Free, Reset, Threads, MonoNow, NetAccept, Stall, Suspend {
+    let mut pool = Arena.fixed(256);
+    let status: Int = with allocator(pool) as scratch<S> { run(scratch) };
+    pool.reset();
+    status
+}
+
+fn worker(index: usize, total: usize) -> Int
+    needs Alloc, Free, Reset, Threads, NetAccept, NetClose, NetReceive, NetSend, MonoNow, Stall, Suspend {
+    if index == 0 { return withConnections(driver, echo); }
+    if index == 1 {
+        let mut i = 0;
+        while i < 100 {
+            if Threads.stopping() { return 0; }
+            let word = Threads.receiveWord(100u32);
+            if word == 4 {
+                discard Threads.receiveWord(10u32);
+                let Ok(ticket) = token(0, 1, 1) else { return 7; };
+                if !notify(move ticket) { return 7; }
+            }
+            if word == 5 { return 0; }
+            i += 1;
+        }
+        return 8;
+    }
+    0
+}
+
+fn main() -> Int needs Alloc, Free, Reset, Threads, NetAccept, NetClose, NetReceive, NetSend, MonoNow, Stall, Suspend {
+    parallel(worker)
+}

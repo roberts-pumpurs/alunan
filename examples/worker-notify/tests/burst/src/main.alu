@@ -1,0 +1,52 @@
+use std::thread::{Threads, parallel};
+use worker_notify::{token, notify, slotFor};
+
+fn send(index: { i: usize | i < 16 }) -> Int needs Threads, Suspend {
+    let mut at = 0;
+    while at < 512 {
+        let Ok(ticket) = token(0, index * 512 + at, 7) else { return 1; };
+        let mut retries = 0;
+        while retries < 500 {
+            if notify(copy ticket) { break; }
+            if Threads.stopping() { return 2; }
+            // This worker only sends. Keep the same ticket until accepted.
+            discard Threads.receiveWord(1u32);
+            retries += 1;
+        }
+        if retries == 500 { return 3; }
+        at += 1;
+    }
+    0
+}
+
+fn worker(index: usize, total: usize) -> Int needs Threads, Suspend {
+    if index >= 16 { return 0; }
+    if index > 0 { return send(index); }
+    let limit = if total > 16 { 16 } else { total };
+    if limit < 2 || limit > 16 { return 4; }
+    return collect(limit * 512);
+}
+
+fn collect(end: usize) -> Int needs Threads, Suspend {
+    let mut seen = [0u8; 8192];
+    let mut attempts = 0;
+    let mut received = 512;
+    while attempts < 9000 {
+        if Threads.stopping() { return 5; }
+        let word = Threads.receiveWord(10u32);
+        if word != 0 {
+            let Ok(slot) = slotFor(word, 7) else { return 6; };
+            if slot < 512 || slot >= end || slot >= seen.len() { return 7; }
+            if seen[slot] != 0u8 { return 8; }
+            seen[slot] = 1u8;
+            if received < 8192 { received += 1; }
+            if received == end { return 0; }
+        }
+        attempts += 1;
+    }
+    9
+}
+
+fn main() -> Int needs Threads, Stall, Suspend {
+    parallel(worker)
+}

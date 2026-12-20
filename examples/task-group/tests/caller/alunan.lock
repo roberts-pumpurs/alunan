@@ -1,0 +1,16 @@
+version = 1
+
+[[package]]
+name = "join_tasks"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+task_group = "../.."
+
+[[package]]
+name = "task_group"
+version = "0.1.0"
+source = "../.."
+
+[package.dependencies]

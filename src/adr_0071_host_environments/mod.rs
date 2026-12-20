@@ -456,7 +456,7 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                     && visibility.toolchain(&svc.operations[0].span)
                     && matches!(
                         svc.operations[*slot].name.as_str(),
-                        "poll" | "ready" | "resume"
+                        "poll" | "pollFor" | "ready" | "resume"
                     )
                 {
                     driver_ops.entry(index).or_insert(inst.site);
@@ -623,17 +623,23 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 let signature = &program.signatures[driver.methods[0].function];
                 if !driver.captures.is_empty()
                     || signature.needs.iter().any(|e| match e {
-                        Effect::Stall | Effect::Suspend => false,
+                        Effect::Stall
+                        | Effect::Suspend
+                        | Effect::Alloc(None)
+                        | Effect::Free(None)
+                        | Effect::Reset => false,
                         Effect::User(id) => {
                             let service = &program.interfaces[*id];
-                            service.name != "zzAluHostNetAccept"
-                                || !visibility.toolchain(&service.operations[0].span)
+                            !matches!(
+                                service.name.as_str(),
+                                "zzAluHostNetAccept" | "zzAluHostThreads" | "zzAluHostMonoNow"
+                            ) || !visibility.toolchain(&service.operations[0].span)
                         }
                         _ => true,
                     })
                 {
                     return Err(fail(
-                        "connection drivers require an unbound callback using only NetAccept, Stall and Suspend",
+                        "connection drivers require an unbound callback using only NetAccept, Threads, MonoNow, local arena effects, Stall and Suspend",
                     ));
                 }
             }
@@ -701,6 +707,11 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
             let worker = &program.signatures[entry];
             for effect in &worker.needs {
                 let allowed = match *effect {
+                    // A parallel entry has no captures or allocator parameter.
+                    // It may open a private fixed arena in its own frame.
+                    Effect::Alloc(None) | Effect::Free(None) | Effect::Reset => {
+                        target.name == PARALLEL
+                    }
                     Effect::Stall | Effect::Suspend | Effect::Stdout | Effect::Stderr => true,
                     Effect::User(i) => {
                         let service = &program.interfaces[i];
@@ -737,7 +748,7 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
         (
             driver_ops,
             drivers,
-            "NetAccept.poll, ready and resume require a withConnections driver",
+            "NetAccept.poll, pollFor, ready and resume require a withConnections driver",
         ),
         (
             inbox_ops,

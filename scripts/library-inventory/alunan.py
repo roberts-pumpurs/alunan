@@ -100,7 +100,7 @@ def declarations(file):
         if kind == "enum":
             body = " ".join(re.findall(r"\(([^)]*)\)", body))
         needs = set()
-        for clause in re.findall(r"\bneeds\s+(\w+(?:<\w+>)?(?:,\s*\w+(?:<\w+>)?)*)", body):
+        for clause in re.findall(r"\bneeds\s+(\w+(?:<\w+>)?(?:,\s*\w+\b(?!\s*:)(?:<\w+>)?)*)", body):
             needs.update(part.strip().removeprefix("zzAluHost") for part in clause.split(","))
         if kind == "effect":
             needs.add(name.removeprefix("zzAluHost"))

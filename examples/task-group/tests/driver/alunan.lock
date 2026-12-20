@@ -1,0 +1,32 @@
+version = 1
+
+[[package]]
+name = "signal_server"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+task_group = "../.."
+worker_notify = "../../../worker-notify"
+
+[[package]]
+name = "task_group"
+version = "0.1.0"
+source = "../.."
+
+[package.dependencies]
+
+[[package]]
+name = "runtime"
+version = "0.2.0"
+source = "../../../runtime"
+
+[package.dependencies]
+
+[[package]]
+name = "worker_notify"
+version = "0.1.0"
+source = "../../../worker-notify"
+
+[package.dependencies]
+runtime = "../../../runtime"

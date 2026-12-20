@@ -123,8 +123,10 @@ connection can run on the same thread.
 [withConnections](../src/adr_0071_host_environments/serve.alu) is generic
 over two sets of effects. It carries the driver's requirements `D` and
 the connection handler's requirements `E` up to the caller. The compiler
-limits the driver to `NetAccept`, `Stall` and `Suspend`. The HTTP handler
-adds `NetReceive` and `NetSend`.
+allows `NetAccept`, `Threads`, `MonoNow`, local arena effects, `Stall` and
+`Suspend` in the driver. The HTTP handler adds `NetReceive` and `NetSend`.
+A [driver that also waits for worker signals](reference/concurrency.md#wait-for-a-socket-a-timer-or-another-thread)
+uses `NetAccept.pollFor` and a private arena for its task group.
 
 The TCP handler uses `NetAccept`. The [same scheduler with a stream handler](reference/concurrency.md#schedule-work-without-sockets)
 uses only stdin and stdout. The handler supplies the waiting and resumption operations.

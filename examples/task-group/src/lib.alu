@@ -1,0 +1,89 @@
+use alloc::{Allocator, OutOfMemory, Sequence, appendGrowing};
+use std::io::ReadError;
+
+pub enum Turn { Done, Failed, Yield, Park, Drain }
+pub enum Exit { Completed, Failed, Cancelled }
+
+pub effect Source {
+    fn wait(block: Bool) -> Result<usize, ReadError>;
+}
+
+pub effect Children {
+    fn resume(slot: usize) -> Turn;
+    fn drain(slot: usize) -> Bool;
+    fn cleanup(slot: usize, reason: Exit) -> Bool;
+}
+
+struct Child implements Copy { live: Bool, ready: Bool, draining: Bool }
+
+pub struct Report {
+    pub cancelled: Bool,
+    pub failed: Bool,
+    pub drainFailed: Bool,
+    pub cleanupFailed: Bool,
+}
+
+pub fn group<A>(count: usize, alloc: &mut Allocator<A>) -> Result<Report, OutOfMemory>
+    needs Alloc<A>, Free<A>, Source, Children, Stall {
+    let mut children: Sequence<Child, A> = Sequence.empty();
+    defer Sequence.free(move children, alloc);
+    let mut added = 0;
+    while added < count {
+        appendGrowing(&mut children, Child { live: true, ready: true, draining: false }, alloc)?;
+        added += 1;
+    }
+    let mut left = count;
+    let mut failed = false;
+    let mut drainFailed = false;
+    let mut cleanupFailed = false;
+    let mut runnable = true;
+    loop {
+        if left == 0 || failed || cleanupFailed { break; }
+        let n = match Source.wait(!runnable) {
+            Ok(size) => size,
+            Err(ReadError.Cancelled) => { break; },
+            Err(_) => { failed = true; break; },
+        };
+        if n > count { failed = true; break; }
+        runnable = false;
+        let mut i = 0;
+        while i < children.len() {
+            let items = children.items();
+            if i < items.len() {
+                let child = items[i];
+                if child.live && (child.ready || (n > 0 && n - 1 == i)) {
+                    let next = match Children.resume(i) {
+                        Turn.Done => {
+                            if !Children.cleanup(i, Exit.Completed) { cleanupFailed = true; }
+                            Child { live: false, ready: false, draining: false }
+                        },
+                        Turn.Failed => {
+                            failed = true;
+                            if !Children.cleanup(i, Exit.Failed) { cleanupFailed = true; }
+                            Child { live: false, ready: false, draining: false }
+                        },
+                        Turn.Yield => Child { live: true, ready: true, draining: false },
+                        Turn.Park => Child { live: true, ready: false, draining: false },
+                        Turn.Drain => Child { live: true, ready: false, draining: true },
+                    };
+                    if !next.live && left > 0 { left = left - 1; }
+                    if next.ready { runnable = true; }
+                    children[i] = move next;
+                    if failed || cleanupFailed { break; }
+                }
+            }
+            i += 1;
+        }
+    }
+    let mut i = 0;
+    let items = children.items();
+    while i < items.len() {
+        let child = items[i];
+        if child.live {
+            if child.draining && !Children.drain(i) { drainFailed = true; }
+            if !Children.cleanup(i, Exit.Cancelled) { cleanupFailed = true; }
+        }
+        i += 1;
+    }
+    Ok(Report { cancelled: left != 0, failed, drainFailed, cleanupFailed })
+}

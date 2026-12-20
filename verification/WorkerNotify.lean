@@ -21,7 +21,7 @@ namespace Inbox
 -- One receiver, with operations ordered by acquisition of the group mutex.
 structure History where
   live : Bool := true
-  cell : Option Nat := none
+  pending : List Nat := []
   accepted : List Nat := []
   taken : List Nat := []
   dropped : List Nat := []
@@ -33,15 +33,18 @@ inductive Event where
 
 def step (h : History) : Event → History
   | .post w =>
-    if h.live && h.cell.isNone && w != 0 then
-      {h with cell := some w, accepted := h.accepted ++ [w]}
+    if h.live && w != 0 && !h.pending.contains w && h.pending.length < 256 then
+      {h with pending := h.pending ++ [w], accepted := h.accepted ++ [w]}
     else h
-  | .take => {h with cell := none, taken := h.taken ++ h.cell.toList}
-  | .close => {h with live := false, cell := none, dropped := h.dropped ++ h.cell.toList}
+  | .take =>
+    match h.pending with
+    | [] => h
+    | w :: rest => {h with pending := rest, taken := h.taken ++ [w]}
+  | .close => {h with live := false, pending := [], dropped := h.dropped ++ h.pending}
 
 def accounted (h : History) : Prop :=
-  h.accepted = h.taken ++ h.dropped ++ h.cell.toList ∧
-  (h.live = true → h.dropped = []) ∧ (h.live = false → h.cell = none)
+  h.accepted = h.taken ++ h.dropped ++ h.pending ∧
+  (h.live = true → h.dropped = []) ∧ (h.live = false → h.pending = [])
 
 theorem preserves (h : History) (ok : accounted h) (event : Event) :
     accounted (step h event) := by
@@ -51,13 +54,20 @@ theorem preserves (h : History) (ok : accounted h) (event : Event) :
     simp only [step]
     split
     · rename_i test
-      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at test
-      simp [accounted, eq, test.1.1, test.1.2, yes test.1.1]
+      have live : h.live = true := by
+        cases status : h.live <;> simp_all
+      simp [accounted, eq, live, yes live]
     · exact ⟨eq, yes, no⟩
   | take =>
-    cases status : h.live
-    · simp [accounted, step, eq, no status, status]
-    · simp [accounted, step, eq, yes status, status]
+    cases pending : h.pending with
+    | nil => simpa [step, pending] using (show accounted h from ⟨eq, yes, no⟩)
+    | cons w rest =>
+      have live : h.live = true := by
+        cases status : h.live
+        · have := no status
+          simp [pending] at this
+        · rfl
+      simp [accounted, step, eq, live, yes live, pending]
   | close => simp [accounted, step, eq]
 
 theorem balance (events : List Event) : accounted (events.foldl step {}) := by
@@ -67,10 +77,13 @@ theorem balance (events : List Event) : accounted (events.foldl step {}) := by
   | nil => exact fun _ ok => ok
   | cons ev _ ih => exact fun h ok => ih _ (preserves h ok ev)
 
-theorem full (h : History) (w v : Nat) (busy : h.cell = some v) :
-    step h (.post w) = h := by simp [step, busy]
+theorem full (h : History) (w : Nat) (busy : h.pending.length ≥ 256) :
+    step h (.post w) = h := by simp [step, Nat.not_lt_of_ge busy]
 
-theorem queued (h : History) (w : Nat) (live : h.live) (empty : h.cell = none)
+theorem duplicate (h : History) (w : Nat) (present : w ∈ h.pending) :
+    step h (.post w) = h := by simp [step, present]
+
+theorem queued (h : History) (w : Nat) (live : h.live) (empty : h.pending = [])
     (valid : w ≠ 0) :
     (step (step h (.post w)) .take).taken = h.taken ++ [w] := by
   simp [step, live, empty, valid]
@@ -79,9 +92,9 @@ end Inbox
 
 namespace Slot
 
-def encode (generation slot : Nat) := generation * 32 + slot
+def encode (generation slot : Nat) := generation * 65536 + slot
 
-theorem distinct (g g' s s' : Nat) (a : s < 32) (b : s' < 32)
+theorem distinct (g g' s s' : Nat) (a : s < 65536) (b : s' < 65536)
     (different : g ≠ g' ∨ s ≠ s') :
     matchesWord (encode g s) (encode g' s') = false := by
   have ne : encode g' s' ≠ encode g s := by unfold encode; omega
@@ -129,6 +142,7 @@ end Slot
 
 #print axioms Inbox.balance
 #print axioms Inbox.full
+#print axioms Inbox.duplicate
 #print axioms Inbox.queued
 #print axioms Slot.distinct
 #print axioms Slot.cancelled

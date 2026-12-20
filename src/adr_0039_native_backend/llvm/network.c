@@ -206,6 +206,10 @@ void alu_NetAccept_poll(uint64_t *out, void *ctx, uint64_t *limit) {
   result(out, NetAccept_poll(ctx, *limit));
 }
 
+void alu_NetAccept_pollFor(uint64_t *out, void *ctx, uint64_t *limit, uint64_t *ms) {
+  result(out, NetAccept_pollFor(ctx, *limit, *ms));
+}
+
 void alu_NetAccept_ready(uint64_t *out, void *ctx) {
   *out = NetAccept_ready(ctx);
 }
@@ -235,8 +239,8 @@ void alu_net_Threads_post(uint64_t *out, void *ctx, uint64_t *worker, uint64_t *
   *out = Threads_post(ctx, *worker, *word);
 }
 
-void alu_net_Threads_receiveWord(uint64_t *out, void *ctx) {
-  *out = Threads_receiveWord(ctx);
+void alu_net_Threads_receiveWord(uint64_t *out, void *ctx, uint64_t *ms) {
+  *out = Threads_receiveWord(ctx, *ms);
 }
 
 void alu_net_Threads_count(uint64_t *out, void *ctx) {

@@ -1,0 +1,8 @@
+version = 1
+
+[[package]]
+name = "task_group"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]

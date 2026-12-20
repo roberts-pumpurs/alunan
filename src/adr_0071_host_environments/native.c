@@ -254,8 +254,9 @@ typedef struct {
   size_t index, count;
   Gate *gate;
   intptr_t status;
-  size_t word;
-  pthread_cond_t *waiting;
+  // Equal thread signals share one entry until the receiver takes it.
+  size_t signals[256], head, length;
+  int *waiting;
   _Bool finished;
 } Job;
 static _Thread_local Job *local_job;
@@ -269,44 +270,85 @@ static _Bool Threads_post(void *ctx, size_t worker, size_t word) {
   Job *dest = self - self->index + worker;
   if (pthread_mutex_lock(&self->gate->lock))
     abort();
-  _Bool accepted = !atomic_load(&stopping) && !dest->finished && !dest->word;
+  size_t capacity = sizeof dest->signals / sizeof *dest->signals;
+  _Bool accepted = !atomic_load(&stopping) && !dest->finished;
   if (accepted) {
-    dest->word = word;
-    if (dest->waiting && pthread_cond_signal(dest->waiting))
-      abort();
+    size_t i = 0;
+    while (i < dest->length && dest->signals[(dest->head + i) % capacity] != word)
+      i++;
+    if (i == dest->length) {
+      accepted = i < capacity;
+      if (accepted) {
+        dest->signals[(dest->head + i) % capacity] = word;
+        dest->length++;
+        // Exactly one byte per armed wait. The receiver cannot close
+        // either end while we hold the gate, and the pipe starts empty.
+        if (dest->waiting) {
+          ssize_t n;
+          do {
+            n = write(*dest->waiting, "!", 1);
+          } while (n < 0 && errno == EINTR);
+          if (n != 1)
+            abort();
+          dest->waiting = NULL;
+        }
+      }
+    }
   }
   if (pthread_mutex_unlock(&self->gate->lock))
     abort();
   return accepted;
 }
 
-static size_t Threads_receiveWord(void *ctx) {
+// The caller reserves one extra poll slot. Checking the queue and arming
+// the pipe under the same lock closes the check-to-sleep race.
+static int poll_worker(struct pollfd *fds, nfds_t count, int timeout) {
+  Job *self = local_job;
+  if (!self || !timeout)
+    return poll(fds, count, timeout);
+  int channel[2];
+  if (pipe(channel))
+    return -1;
+  if (pthread_mutex_lock(&self->gate->lock))
+    abort();
+  if (self->length || atomic_load(&stopping))
+    timeout = 0;
+  else
+    self->waiting = &channel[1];
+  if (pthread_mutex_unlock(&self->gate->lock))
+    abort();
+  fds[count] = (struct pollfd){channel[0], POLLIN, 0};
+  int result = poll(fds, count + 1, timeout);
+  int error = errno;
+  if (pthread_mutex_lock(&self->gate->lock))
+    abort();
+  self->waiting = NULL;
+  if (pthread_mutex_unlock(&self->gate->lock))
+    abort();
+  int failed = close(channel[0]);
+  if (close(channel[1]) || failed)
+    return -1;
+  errno = error;
+  return result;
+}
+
+static size_t Threads_receiveWord(void *ctx, uint32_t milliseconds) {
   Job *self = local_job;
   if (!self)
     return 0;
-  struct timespec until;
-  if (clock_gettime(CLOCK_REALTIME, &until))
-    return 0;
-  until.tv_nsec += 50000000;
-  if (until.tv_nsec >= 1000000000) {
-    until.tv_nsec -= 1000000000;
-    until.tv_sec++;
-  }
-  pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+  struct pollfd fd;
+  if (milliseconds && poll_worker(&fd, 0, milliseconds > 100 ? 100 : (int)milliseconds) < 0 &&
+      errno != EINTR)
+    atomic_store(&stopping, 1);
   if (pthread_mutex_lock(&self->gate->lock))
     abort();
-  self->waiting = &changed;
-  while (!self->word && !atomic_load(&stopping)) {
-    int err = pthread_cond_timedwait(&changed, &self->gate->lock, &until);
-    if (err == ETIMEDOUT)
-      break;
-    if (err)
-      abort();
+  size_t word = 0;
+  if (self->length) {
+    word = self->signals[self->head];
+    self->head = (self->head + 1) % (sizeof self->signals / sizeof *self->signals);
+    self->length--;
   }
-  self->waiting = NULL;
-  size_t word = self->word;
-  self->word = 0;
-  if (pthread_mutex_unlock(&self->gate->lock) || pthread_cond_destroy(&changed))
+  if (pthread_mutex_unlock(&self->gate->lock))
     abort();
   return word;
 }

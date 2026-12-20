@@ -347,14 +347,10 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                 "Threads" => {
                     match request.method {
                         Some("post") => {
-                            names.insert("pthread_cond_signal");
+                            names.insert("write");
                         }
                         Some("receiveWord") => {
-                            names.extend([
-                                "pthread_cond_timedwait",
-                                "pthread_cond_destroy",
-                                "clock_gettime",
-                            ]);
+                            names.extend(["pipe", "close", "poll"]);
                         }
                         _ => {}
                     }
@@ -421,6 +417,9 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                         "clock_gettime",
                     ]);
                     if request.service == "NetAccept" {
+                        if request.method == Some("pollFor") {
+                            names.extend(["pipe", "pthread_mutex_lock", "pthread_mutex_unlock"]);
+                        }
                         names.extend([
                             "bind",
                             "listen",

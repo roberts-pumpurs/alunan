@@ -1,0 +1,116 @@
+use alloc::*;
+use std::io::ReadError;
+use task_group::{Source, Children, Turn, Exit, group};
+
+handler Events(turn: &mut usize) implements Source {
+    fn wait(block: Bool) -> Result<usize, ReadError> {
+        if turn == 0 && !block { turn += 1; return Ok(0); }
+        if turn == 1 && !block { turn += 1; return Ok(0); }
+        if turn == 2 && block { turn += 1; return Ok(1000); }
+        Err(ReadError.Cancelled)
+    }
+}
+
+handler Work(calls: &mut usize, releases: &mut usize) implements Children {
+    fn resume(slot: usize) -> Turn {
+        if calls < 1002 { calls += 1; }
+        if slot == 998 && calls == 999 { return Turn.Yield; }
+        if slot == 999 && calls == 1000 { return Turn.Park; }
+        Turn.Done
+    }
+
+    fn drain(slot: usize) -> Bool { false }
+
+    fn cleanup(slot: usize, reason: Exit) -> Bool {
+        if slot != releases { return false; }
+        if releases < 1000 { releases += 1; }
+        match reason {
+            Exit.Completed => true,
+            Exit.Cancelled => false,
+            Exit.Failed => false,
+        }
+    }
+}
+
+fn main<A>(alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Alloc, Free, Reset, Stall {
+    let mut pool = Arena.fixed(64);
+    let status: Int = with allocator(pool) as scratch<S> { boundaries(scratch) };
+    pool.reset();
+    if status != 0 { return status; }
+    let mut turn = 0;
+    let mut calls = 0;
+    let mut releases = 0;
+    let result = handle (handle group(1000, alloc) with Events(&mut turn)) with Work(&mut calls, &mut releases);
+    let Ok(report) = move result else { return 1; };
+    if report.cancelled || report.failed || report.drainFailed || report.cleanupFailed { return 2; }
+    if turn != 3 || calls != 1002 || releases != 1000 { return 3; }
+    let cancelled = cancellation(alloc, false);
+    if cancelled != 0 { return cancelled; }
+    let failed = cancellation(alloc, true);
+    if failed != 0 { return failed; }
+    0
+}
+
+handler Stop(events: &mut usize) implements Source {
+    fn wait(block: Bool) -> Result<usize, ReadError> {
+        if events == 0 && !block { events += 1; return Ok(0); }
+        if events == 1 && block { events += 1; return Err(ReadError.Cancelled); }
+        Err(ReadError.BindingError)
+    }
+}
+
+struct Trace { calls: usize, order: usize, fail: Bool }
+
+handler Jobs(trace: &mut Trace) implements Children {
+    fn resume(slot: usize) -> Turn {
+        if trace.calls < 10 { trace.calls += 1; }
+        if slot == 0 { return Turn.Drain; }
+        if slot == 1 && trace.fail { return Turn.Failed; }
+        Turn.Park
+    }
+
+    fn drain(slot: usize) -> Bool {
+        if slot == 0 && trace.order < 100 { trace.order = trace.order * 10 + 1; }
+        false
+    }
+
+    fn cleanup(slot: usize, reason: Exit) -> Bool {
+        let digit = match reason {
+            Exit.Completed => 9,
+            Exit.Cancelled => {
+                if slot > 2 { return false; }
+                slot + 2
+            },
+            Exit.Failed => 5,
+        };
+        if trace.order < 10000 && digit < 10 { trace.order = trace.order * 10 + digit; }
+        slot != 0
+    }
+}
+
+fn cancellation<A>(alloc: &mut Allocator<A>, fail: Bool) -> Int needs Alloc<A>, Free<A>, Stall {
+    let mut trace = Trace { calls: 0, order: 0, fail };
+    let mut events = 0;
+    let result = handle (handle group(3, alloc) with Stop(&mut events)) with Jobs(&mut trace);
+    let Ok(report) = move result else { return 11; };
+    if !report.cancelled || !report.drainFailed || !report.cleanupFailed || report.failed != fail { return 12; }
+    if fail {
+        if trace.calls != 2 || trace.order != 5124 || events != 1 { return 13; }
+    } else {
+        if trace.calls != 3 || trace.order != 1234 || events != 2 { return 14; }
+    }
+    0
+}
+
+fn boundaries<A>(alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stall {
+    let mut turn = 0;
+    let mut calls = 0;
+    let mut releases = 0;
+    let empty = handle (handle group(0, alloc) with Events(&mut turn)) with Work(&mut calls, &mut releases);
+    let Ok(report) = move empty else { return 20; };
+    if report.cancelled || report.failed || report.drainFailed || report.cleanupFailed { return 21; }
+    let full = handle (handle group(1000, alloc) with Events(&mut turn)) with Work(&mut calls, &mut releases);
+    match move full { Ok(_) => { return 22; }, Err(_) => {}, };
+    if turn != 0 || calls != 0 || releases != 0 { return 23; }
+    0
+}

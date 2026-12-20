@@ -628,14 +628,14 @@ static void park(int fd, short events, int64_t until) {
 }
 // A readiness snapshot belongs to the calling thread. Only the scope's
 // driver can enter the dispatcher, never a suspended connection or its peers.
-static Result NetAccept_poll(void *ctx, size_t limit) {
+static Result poll_connections(size_t limit, uint32_t ms, _Bool signals) {
   if (!reactor.visit || current_task || !limit || limit > MAX_STREAMS ||
       atomic_load(&stopping))
     return (Result){.error = READ_ERROR, .value = ECANCELED};
   intptr_t status = 0;
   int64_t retry_at = reactor.retry_at;
   // Even ignored poll entries count against the descriptor limit.
-  struct pollfd fds[MAX_STREAMS + 1];
+  struct pollfd fds[MAX_STREAMS + 2];
   nfds_t waiting[MAX_STREAMS], n = 0;
   Task *free_slot = NULL;
   _Bool runnable = 0;
@@ -659,7 +659,17 @@ static Result NetAccept_poll(void *ctx, size_t limit) {
   // EINTR gives no readiness information. Still run tasks that yielded
   // their budget and check expired deadlines before polling again.
   int timeout = runnable ? 0 : poll_delay(nearest);
-  int ready = timeout < 0 || atomic_load(&stopping) ? 0 : poll(fds, n, timeout);
+  if (timeout > 0 && ms < (uint32_t)timeout)
+    timeout = (int)ms;
+  int ready = 0;
+  if (timeout >= 0 && !atomic_load(&stopping)) {
+#ifdef ALU_PARALLEL
+    if (signals)
+      ready = poll_worker(fds, n, timeout);
+    else
+#endif
+      ready = poll(fds, n, timeout);
+  }
   if (timeout < 0 || (ready < 0 && errno != EINTR)) {
     status = 2;
     atomic_store(&stopping, 1);
@@ -711,6 +721,14 @@ static Result NetAccept_poll(void *ctx, size_t limit) {
   if (atomic_load(&stopping))
     return (Result){.error = READ_ERROR, .value = ECANCELED};
   return (Result){.value = reactor.count};
+}
+
+static Result NetAccept_poll(void *ctx, size_t limit) {
+  return poll_connections(limit, POLL_INTERVAL_MS, 0);
+}
+
+static Result NetAccept_pollFor(void *ctx, size_t limit, uint32_t ms) {
+  return poll_connections(limit, ms, 1);
 }
 
 // Only this worker can change its slots. No notification outlives a poll round.

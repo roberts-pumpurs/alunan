@@ -43,8 +43,9 @@ can yield earlier. CPU work between I/O calls runs uninterrupted.
 
 To serve one peer at a time, call `roundRobin(1, 64)` in `serve`. To replace the scheduler,
 pass your own named function in place of `serve`. The driver and connection
-handler must both be free of captures. The driver may use only `NetAccept`,
-`Stall` and `Suspend`. The handler declares its own effects.
+handler must both be free of captures. The driver may use `NetAccept`,
+`Threads`, `MonoNow`, a private arena, `Stall` and `Suspend`. See the
+[task group](../task-group/README.md) for a driver that combines those effects. The handler declares its own effects.
 
 * `NetAccept.poll(limit)` waits for work, admits at most one peer into
   slots below the limit (1 to 32) and returns the total active count.

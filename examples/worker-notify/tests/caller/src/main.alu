@@ -14,7 +14,7 @@ handler Check(step: &mut usize) implements Tasks {
         while ticks < 100 {
             let word = receive();
             if word != 0 {
-                if word != 63 || !deliver(&old, word, tasks) { return Err(ReadError.BindingError); }
+                if word != 65567 || !deliver(&old, word, tasks) { return Err(ReadError.BindingError); }
                 retire(&mut old, tasks);
                 if hasWork(tasks) || deliver(&old, word, tasks) || deliver(&fresh, word, tasks) {
                     return Err(ReadError.BindingError);
@@ -24,7 +24,7 @@ handler Check(step: &mut usize) implements Tasks {
                 while retries < 100 {
                     let next = receive();
                     if next != 0 {
-                        if next != 2097151 || !deliver(&fresh, next, tasks) { return Err(ReadError.BindingError); }
+                        if next != 4294901791 || !deliver(&fresh, next, tasks) { return Err(ReadError.BindingError); }
                         return Ok(1);
                     }
                     retries += 1;
@@ -45,7 +45,20 @@ handler Check(step: &mut usize) implements Tasks {
 
 fn sender(total: usize) -> Int needs Threads, Suspend {
     if Threads.post(total, 1) || Threads.post(0, 0) { return 3; }
-    if !Threads.post(0, 12) || Threads.post(0, 13) || receive() != 12 { return 4; }
+    if !Threads.post(0, 12) || !Threads.post(0, 12) || !Threads.post(0, 13) || receive() != 12 || receive() != 13 { return 4; }
+    let mut i = 0;
+    while i < 256 {
+        i += 1;
+        if !Threads.post(0, i) { return 11; }
+    }
+    if !Threads.post(0, 256) || Threads.post(0, 257) { return 12; }
+    if Threads.receiveWord(0u32) != 1 || !Threads.post(0, 257) { return 13; }
+    let mut n = 1;
+    while n < 257 {
+        n += 1;
+        if Threads.receiveWord(0u32) != n { return 14; }
+    }
+    if Threads.receiveWord(0u32) != 0 { return 15; }
     let Ok(first) = token(1, 31, 1) else { return 5; };
     let Ok(second) = token(1, 31, 65535) else { return 6; };
     if !notify(move first) { return 7; }

@@ -15,7 +15,7 @@ LEAN = os.environ.get("LEAN", "lean")
 
 def check_scopes(work):
     common = """use std::thread::{Threads, parallel};
-fn read() -> usize needs Threads, Suspend { Threads.receiveWord() }
+fn read() -> usize needs Threads, Suspend { Threads.receiveWord(50u32) }
 """
     outside = (
         common
@@ -66,7 +66,7 @@ def proof(work, package, mutant=False):
         assert "rfl" in output and "error" in output, output
         return
     audits = re.findall(r"depends on axioms: \[(.*)\]", output)
-    assert len(audits) + output.count("does not depend on any axioms") == 8, output
+    assert len(audits) + output.count("does not depend on any axioms") == 9, output
     for audit in audits:
         assert set(audit.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(output)
@@ -92,6 +92,10 @@ def main(work):
     env = {"ALUNAN_THREADS": "all"}
     for _ in range(32):
         subprocess.run([binary], env=env, check=True, timeout=10)
+    execute(ALUNAN, "build", "--locked", "-o", binary, cwd=package / "tests/burst")
+    for _ in range(5):
+        subprocess.run([binary], env=env, check=True, timeout=15)
+    print("Five concurrent bursts passed with no missing or repeated slots.")
     source = package / "src/lib.alu"
     original = source.read_text()
     for before, after in [

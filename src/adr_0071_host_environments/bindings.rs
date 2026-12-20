@@ -53,6 +53,7 @@ const NATIVE: &[Binding] = bindings! {
     Threads.count => Threads_count in "adr_0071_host_environments/native.c", "available CPUs";
     Threads.stopping => Threads_stopping in "adr_0071_host_environments/native.c", "shutdown flag";
     NetAccept.poll => NetAccept_poll in "adr_0071_host_environments/network.c", "active connection scope";
+    NetAccept.pollFor => NetAccept_pollFor in "adr_0071_host_environments/network.c", "active connection scope";
     NetAccept.ready => NetAccept_ready in "adr_0071_host_environments/network.c", "active connection scope";
     NetAccept.resume => NetAccept_resume in "adr_0071_host_environments/network.c", "active connection scope";
     NetAccept.next => serve_connections in "adr_0071_host_environments/network.c", "ALUNAN_LISTEN=IPv4:port or [IPv6]:port";

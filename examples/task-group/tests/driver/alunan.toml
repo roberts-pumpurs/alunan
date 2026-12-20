@@ -1,0 +1,6 @@
+[package]
+name = "signal_server"
+version = "0.1.0"
+[dependencies]
+task_group = { path = "../.." }
+worker_notify = { path = "../../../worker-notify" }

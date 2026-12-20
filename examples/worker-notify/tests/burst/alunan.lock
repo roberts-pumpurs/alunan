@@ -1,0 +1,24 @@
+version = 1
+
+[[package]]
+name = "burst"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+worker_notify = "../.."
+
+[[package]]
+name = "worker_notify"
+version = "0.1.0"
+source = "../.."
+
+[package.dependencies]
+runtime = "../../../runtime"
+
+[[package]]
+name = "runtime"
+version = "0.2.0"
+source = "../../../runtime"
+
+[package.dependencies]

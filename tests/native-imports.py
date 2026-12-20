@@ -1,4 +1,4 @@
-"""Run from the repo root with Clang on Darwin and Zig for Linux."""
+"""Run from the repo root with the Apple linker on Darwin and Zig for Linux."""
 
 import os
 import shutil
@@ -25,19 +25,18 @@ def verify(tmp, target):
         os.environ, PATH=f"{tools}:{os.environ['PATH']}", REPLACEMENT=str(replacement)
     )
     if target.endswith("darwin"):
-        compiler = tools / "clang"
+        compiler = tools / "ld"
         env["XCRUN"] = shutil.which("xcrun")
         xcrun = tools / "xcrun"
         xcrun.write_text("""#!/bin/sh
-if [ "$1" = "--find" ] && [ "$2" = clang ]; then
-    echo "$(dirname "$0")/clang"
+if [ "$1" = "--find" ] && [ "$2" = ld ]; then
+    echo "$(dirname "$0")/ld"
 else
     exec "$XCRUN" "$@"
 fi
 """)
         xcrun.chmod(0o755)
     compiler.write_text("""#!/bin/sh
-if [ "$1" != cc ]; then cat >/dev/null; fi
 while [ "$1" != "-o" ]; do shift; done
 cp "$REPLACEMENT" "$2"
 """)
@@ -65,6 +64,13 @@ cp "$REPLACEMENT" "$2"
     )
     direct = stdout + ', Suspend { discard Stdout.write(b"hi"); }'
     reject(direct, direct.replace(".write(", ".writeWhenReady("), b"unexpected native import poll")
+    workers = """use std::thread::{Threads, parallel};
+fn worker(index: usize, total: usize) -> Int needs Threads, Suspend { 0 }
+fn main() -> Int needs Threads, Stall, Suspend { parallel(worker) }
+"""
+    for operation in ("post(index, 1)", "receiveWord(10u32)"):
+        extra = workers.replace("{ 0 }", "{ discard Threads." + operation + "; 0 }")
+        reject(workers, extra, b"unexpected native import")
     child = Path("tests/library/child.alu").read_text()
     for fixture in ["tool", "tool-pair"]:
         reject(child, Path(f"tests/library/{fixture}.alu").read_text(), b"unexpected native import")

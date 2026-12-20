@@ -134,13 +134,55 @@ filtering and retirement in Alunan. Retiring a registration cancels queued
 turns. Use a fresh generation before reusing its slot. A running task must
 still cooperate with cancellation.
 
-The host supplies two operations under the existing threads grant.
-`Threads.post` refuses zero, a full inbox, an unknown or finished worker,
-or a stopping group. `Threads.receiveWord` can suspend the whole worker.
-It normally waits up to 50 ms and returns zero if no word arrives.
-Check `Threads.stopping()` between waits. A post signals the inbox wait
-only. It cannot interrupt a socket poll. The compiler rejects inbox calls
-outside a parallel worker and rejects inbox waits in connection callbacks.
+Under the threads grant, `Threads.post` queues a nonzero word. Posting
+the same word again succeeds and shares the pending wake. A worker can
+hold 256 distinct words. Keep the ticket if a post fails. The
+[burst sender](../../examples/worker-notify/tests/burst/src/main.alu)
+retries with a limit and checks for shutdown.
+
+## Wait for a socket, a timer or another thread
+
+```alu
+let active = NetAccept.pollFor(1, 20u32)?;
+if active > 0 && NetAccept.ready() != 0u32 {
+    NetAccept.resume(0, 64);
+}
+let word = Threads.receiveWord(0u32);
+```
+
+The [driver](../../examples/task-group/tests/driver/src/main.alu)
+waits up to 20 ms. A pending signal returns control immediately. A signal
+that arrives during poll wakes the worker through a pipe. The poll leaves
+the word queued. Pass zero to take it without waiting. The driver checks
+`MonoNow.now()` to decide when the timer has expired.
+
+Both waits cap each sleep at 100 ms so workers can observe shutdown.
+Check `Threads.stopping()` between waits. The compiler rejects inbox
+calls outside a parallel worker and inbox waits in connection callbacks.
+Ordinary `NetAccept.poll` continues to wait for socket events alone.
+
+## Join more than 32 tasks
+
+```alu
+let result = handle (handle group(1000, alloc) with Events(&mut turn))
+    with Work(&mut calls, &mut releases);
+```
+
+The [task group](../../examples/task-group/README.md) allocates its
+slots before calling either handler. The caller supplies the source of
+wakes and the code that runs each child. Both are ordinary Alunan effects.
+The TCP adapter still admits up to 32 simultaneous streams per worker.
+
+```alu
+if child.draining && !Children.drain(i) { drainFailed = true; }
+if !Children.cleanup(i, Exit.Cancelled) { cleanupFailed = true; }
+```
+
+Return `Turn.Park` if cancellation can release a waiting task immediately.
+Return `Turn.Drain` if the handler must finish or reconcile an operation
+first. The [group loop](../../examples/task-group/src/lib.alu) calls both
+methods in order even if draining fails. A failed child cancels its siblings.
+The group returns only after each registered child has had a cleanup call.
 
 ## Choose a TCP scheduler
 
