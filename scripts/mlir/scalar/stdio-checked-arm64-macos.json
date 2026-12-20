@@ -1,0 +1,1312 @@
+{
+ "version": 1,
+ "revision": "e27664a623bfb5c8118194a417fca5ab3b59353e",
+ "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+ "cpu": "Apple M5 Max",
+ "cpu_count": 18,
+ "load": [
+  4.720703125,
+  6.00634765625,
+  8.064453125
+ ],
+ "alunan_sha256": "80f2885f9ce3d6393731f6c5eac53dbbfeb52126cbc74c0b6e20c02d8708a0ed",
+ "versions": {
+  "clang": [
+   "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+   "Target: arm64-apple-darwin27.0.0"
+  ],
+  "mlir-opt": [
+   "LLVM (http://llvm.org/):",
+   "  LLVM version 21.1.8"
+  ],
+  "mlir-translate": [
+   "LLVM (http://llvm.org/):",
+   "  LLVM version 21.1.8"
+  ],
+  "opt": [
+   "LLVM (http://llvm.org/):",
+   "  LLVM version 21.1.8"
+  ],
+  "llc": [
+   "LLVM (http://llvm.org/):",
+   "  LLVM version 21.1.8"
+  ],
+  "llvm-dwarfdump": [
+   "LLVM (http://llvm.org/):",
+   "  LLVM version 21.1.8"
+  ]
+ },
+ "method": "One build per backend, C first. Verify both processes before timing. Ten alternating pairs, each a fresh process with file stdin. Require exit 0, exact stdout and empty stderr on every run. Build includes checking, linking and MLIR inspection. Uncontrolled filesystem caches.",
+ "cases": {
+  "grep": {
+   "source": "examples/grep.alu",
+   "args": [
+    "ark"
+   ],
+   "stdin_bytes": 8388608,
+   "stdin_sha256": "54fbb12b8055d66f04f2b443d334cd010452580c518f474be3483164563f629f",
+   "stdout_sha256": "928ae20198dd2b851c6fa20a13880016e33413d61f3a3e40a5352d464cd9945e",
+   "graph_sha256": "89547e793f4d3415d3fa5456d705d81d174c02a4bfe4e291c433b549659d9191",
+   "c_sha256": "6877fe4796cc5a399dfe181177d788331e08f03d0b521281bd46f809243be756",
+   "build_ns": {
+    "c": 78386500,
+    "mlir": 308742250
+   },
+   "bytes": {
+    "c": 50728,
+    "mlir": 51368
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 10690625,
+      "cpu_ns": 9327000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 11675125,
+      "cpu_ns": 10384000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 11502000,
+      "cpu_ns": 10356000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 10644959,
+      "cpu_ns": 9386000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 10830667,
+      "cpu_ns": 9340000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 11578417,
+      "cpu_ns": 10327000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 10720834,
+      "cpu_ns": 9411000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 10458625,
+      "cpu_ns": 9285000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 10638542,
+      "cpu_ns": 9361000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 12445208,
+      "cpu_ns": 11042000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 11785458,
+      "cpu_ns": 10369000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 10699833,
+      "cpu_ns": 9345000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 10242083,
+      "cpu_ns": 9126000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 11790042,
+      "cpu_ns": 10354000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 12138000,
+      "cpu_ns": 10447000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11514625,
+      "cpu_ns": 9864000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11905292,
+      "cpu_ns": 10122000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 12689708,
+      "cpu_ns": 11150000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 11836292,
+      "cpu_ns": 10390000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 10966708,
+      "cpu_ns": 9343000
+     }
+    ]
+   ]
+  },
+  "line": {
+   "source": "examples/line.alu",
+   "args": [
+    "ark"
+   ],
+   "stdin_bytes": 8388608,
+   "stdin_sha256": "54fbb12b8055d66f04f2b443d334cd010452580c518f474be3483164563f629f",
+   "stdout_sha256": "928ae20198dd2b851c6fa20a13880016e33413d61f3a3e40a5352d464cd9945e",
+   "graph_sha256": "16d33109ba5a078e0bbb9b81a0a60cd8378b6db1d8cdcc0bc4c530808fdcb640",
+   "c_sha256": "ace0926765db2267b55415df5e47a7a415fe19405621adb5d40c0021a1ba1f5e",
+   "build_ns": {
+    "c": 92313583,
+    "mlir": 303166458
+   },
+   "bytes": {
+    "c": 50872,
+    "mlir": 51368
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11442000,
+      "cpu_ns": 10102000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 12605583,
+      "cpu_ns": 10988000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 12993375,
+      "cpu_ns": 11083000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11849542,
+      "cpu_ns": 10620000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11232583,
+      "cpu_ns": 9678000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 11641042,
+      "cpu_ns": 10370000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 11262459,
+      "cpu_ns": 9737000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11193250,
+      "cpu_ns": 9715000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11332625,
+      "cpu_ns": 9525000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 11533917,
+      "cpu_ns": 9946000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 10957458,
+      "cpu_ns": 9668000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 10537500,
+      "cpu_ns": 9169000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 10562417,
+      "cpu_ns": 9286000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 11584250,
+      "cpu_ns": 10335000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 11856292,
+      "cpu_ns": 10349000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 10960541,
+      "cpu_ns": 9631000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11367292,
+      "cpu_ns": 9766000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 10809500,
+      "cpu_ns": 9628000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 11185834,
+      "cpu_ns": 9854000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11175417,
+      "cpu_ns": 9702000
+     }
+    ]
+   ]
+  },
+  "stream": {
+   "source": "examples/stream.alu",
+   "args": [
+    "ark"
+   ],
+   "stdin_bytes": 8388608,
+   "stdin_sha256": "54fbb12b8055d66f04f2b443d334cd010452580c518f474be3483164563f629f",
+   "stdout_sha256": "928ae20198dd2b851c6fa20a13880016e33413d61f3a3e40a5352d464cd9945e",
+   "graph_sha256": "b07eb7c7dd812cc54d8cd6791528ce74850c5b4d2b5e96a7cb4ad1d9caa4a076",
+   "c_sha256": "25bac0a448e9e0c3a51d93e84c7e4683377330f71256076b2d2ea7a16ba5b30d",
+   "build_ns": {
+    "c": 75441334,
+    "mlir": 313742375
+   },
+   "bytes": {
+    "c": 50728,
+    "mlir": 51368
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 10765417,
+      "cpu_ns": 9294000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 11432792,
+      "cpu_ns": 10316000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 11345292,
+      "cpu_ns": 10301000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 10413500,
+      "cpu_ns": 9174000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 10949708,
+      "cpu_ns": 9368000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 11593083,
+      "cpu_ns": 9909000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 11732208,
+      "cpu_ns": 10435000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11021083,
+      "cpu_ns": 9387000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 10662334,
+      "cpu_ns": 9163000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 11634333,
+      "cpu_ns": 10126000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 12878500,
+      "cpu_ns": 11215000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 12668084,
+      "cpu_ns": 9221000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 14205083,
+      "cpu_ns": 9426000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 12184292,
+      "cpu_ns": 10728000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 12396333,
+      "cpu_ns": 10848000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 10972625,
+      "cpu_ns": 9498000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 10721583,
+      "cpu_ns": 9464000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 11767291,
+      "cpu_ns": 10356000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 11461500,
+      "cpu_ns": 10344000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 10589917,
+      "cpu_ns": 9327000
+     }
+    ]
+   ]
+  },
+  "capture": {
+   "source": "examples/capture.alu",
+   "args": [
+    "ark"
+   ],
+   "stdin_bytes": 8388608,
+   "stdin_sha256": "54fbb12b8055d66f04f2b443d334cd010452580c518f474be3483164563f629f",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "7a8dd5b01a966e622209aa3a1966eba6b0f03059b5294797a7f596c23644e592",
+   "c_sha256": "d5d1e694cf7701a4d9f86970ed42ccbd4f523916fc9a38faa5538421e00af300",
+   "build_ns": {
+    "c": 85807417,
+    "mlir": 300157959
+   },
+   "bytes": {
+    "c": 50776,
+    "mlir": 51368
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 15261750,
+      "cpu_ns": 13929000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 15880500,
+      "cpu_ns": 14463000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 16224291,
+      "cpu_ns": 14820000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 14866917,
+      "cpu_ns": 13501000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 16161833,
+      "cpu_ns": 13993000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 18972375,
+      "cpu_ns": 14843000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 17828250,
+      "cpu_ns": 14105000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 14825708,
+      "cpu_ns": 13434000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 14856125,
+      "cpu_ns": 13643000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 15143500,
+      "cpu_ns": 13770000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 15016333,
+      "cpu_ns": 13641000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 15982125,
+      "cpu_ns": 14388000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 15544542,
+      "cpu_ns": 14150000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 15897667,
+      "cpu_ns": 14365000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 15731584,
+      "cpu_ns": 14274000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 15321167,
+      "cpu_ns": 13888000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 16219291,
+      "cpu_ns": 14742000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 15605917,
+      "cpu_ns": 14073000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 15402958,
+      "cpu_ns": 14031000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 14808208,
+      "cpu_ns": 13523000
+     }
+    ]
+   ]
+  },
+  "base64": {
+   "source": "examples/base64/tests/caller",
+   "args": [],
+   "stdin_bytes": 0,
+   "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "38d64564045614e8043ad8f411c2323f4ddd293749fc836de98e4a35597d098e",
+   "c_sha256": "eb8e8384df4e0431777ddb968be03423537b208a88c070a72f5c6d135c774b5e",
+   "build_ns": {
+    "c": 75196083,
+    "mlir": 332673000
+   },
+   "bytes": {
+    "c": 50136,
+    "mlir": 51592
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 3822334,
+      "cpu_ns": 1956000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 3231916,
+      "cpu_ns": 1537000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 3397042,
+      "cpu_ns": 1631000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 3503917,
+      "cpu_ns": 1760000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2802708,
+      "cpu_ns": 1395000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2986417,
+      "cpu_ns": 1274000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2208917,
+      "cpu_ns": 1205000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2674750,
+      "cpu_ns": 1277000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2422833,
+      "cpu_ns": 1154000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2424583,
+      "cpu_ns": 1275000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2373291,
+      "cpu_ns": 1313000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2438875,
+      "cpu_ns": 1159000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2274750,
+      "cpu_ns": 1115000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2389500,
+      "cpu_ns": 1132000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2465291,
+      "cpu_ns": 1167000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2408875,
+      "cpu_ns": 1145000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2464958,
+      "cpu_ns": 1213000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2438958,
+      "cpu_ns": 1263000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2336417,
+      "cpu_ns": 1129000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2270041,
+      "cpu_ns": 1201000
+     }
+    ]
+   ]
+  },
+  "handshake-digest": {
+   "source": "examples/handshake-digest/tests/caller",
+   "args": [],
+   "stdin_bytes": 0,
+   "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "21d037a0e57e83421e9cdab8367c5b95b0496a9041c7e73061569abe9c0024c4",
+   "c_sha256": "e6e9de72a241372b7eab190b4ebb9d0dacd13440a0b0c4f9f0a12190b839f64a",
+   "build_ns": {
+    "c": 64811917,
+    "mlir": 305166333
+   },
+   "bytes": {
+    "c": 50136,
+    "mlir": 51432
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2247875,
+      "cpu_ns": 1144000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2375375,
+      "cpu_ns": 1191000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2283500,
+      "cpu_ns": 1225000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2339584,
+      "cpu_ns": 1217000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2235416,
+      "cpu_ns": 1196000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2531958,
+      "cpu_ns": 1257000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2175083,
+      "cpu_ns": 1184000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2374625,
+      "cpu_ns": 1238000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2226250,
+      "cpu_ns": 1183000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2571959,
+      "cpu_ns": 1317000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2398791,
+      "cpu_ns": 1167000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2164583,
+      "cpu_ns": 1145000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2343041,
+      "cpu_ns": 1196000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2592583,
+      "cpu_ns": 1268000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2476833,
+      "cpu_ns": 1241000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2254959,
+      "cpu_ns": 1270000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2520875,
+      "cpu_ns": 1205000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2669500,
+      "cpu_ns": 1405000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 3009458,
+      "cpu_ns": 1328000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 5015125,
+      "cpu_ns": 1315000
+     }
+    ]
+   ]
+  },
+  "byte-fields": {
+   "source": "examples/byte-fields/tests/caller",
+   "args": [],
+   "stdin_bytes": 0,
+   "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "e0228c11f754c6d3477e36f19491a95ccb192c6143ef8b248a3daacf73619e96",
+   "c_sha256": "1c6eb31dcabc19d46dfa13a2976fb186612a3538f6c7db9ad79e1eebad978b20",
+   "build_ns": {
+    "c": 63405084,
+    "mlir": 292510958
+   },
+   "bytes": {
+    "c": 16808,
+    "mlir": 51416
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2566500,
+      "cpu_ns": 1281000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2582292,
+      "cpu_ns": 1203000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2752750,
+      "cpu_ns": 1382000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2510042,
+      "cpu_ns": 1145000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2408750,
+      "cpu_ns": 1162000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2440333,
+      "cpu_ns": 1316000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2332459,
+      "cpu_ns": 1181000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2134125,
+      "cpu_ns": 1102000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2513917,
+      "cpu_ns": 1191000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2424500,
+      "cpu_ns": 1242000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2131250,
+      "cpu_ns": 1140000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2310000,
+      "cpu_ns": 1212000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2873084,
+      "cpu_ns": 1486000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2414416,
+      "cpu_ns": 1161000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2459000,
+      "cpu_ns": 1201000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2377875,
+      "cpu_ns": 1105000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2592083,
+      "cpu_ns": 1153000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2491375,
+      "cpu_ns": 1179000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2401500,
+      "cpu_ns": 1137000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2355458,
+      "cpu_ns": 1182000
+     }
+    ]
+   ]
+  },
+  "search-filters": {
+   "source": "examples/search-filters/tests/caller",
+   "args": [
+    "src/sub/test1.alu",
+    "file",
+    "src/**/test?.alu"
+   ],
+   "stdin_bytes": 0,
+   "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "cfc3da8e5dd70687ad61ca25f15ba9a0071ce37bad9d13ec9a3a9f5e361637de",
+   "c_sha256": "60b57c53ba77f2b9add8043b7ed29fef7e926d10b4e09b08bdafbcc617af5883",
+   "build_ns": {
+    "c": 74673750,
+    "mlir": 310472666
+   },
+   "bytes": {
+    "c": 49976,
+    "mlir": 51352
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2173750,
+      "cpu_ns": 1196000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2394084,
+      "cpu_ns": 1122000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2457667,
+      "cpu_ns": 1255000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2567417,
+      "cpu_ns": 1196000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2479916,
+      "cpu_ns": 1157000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2463917,
+      "cpu_ns": 1220000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2329166,
+      "cpu_ns": 1153000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2405333,
+      "cpu_ns": 1262000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2431959,
+      "cpu_ns": 1200000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2595833,
+      "cpu_ns": 1624000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2148500,
+      "cpu_ns": 1131000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2355959,
+      "cpu_ns": 1140000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2092083,
+      "cpu_ns": 1064000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2339416,
+      "cpu_ns": 1222000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2434500,
+      "cpu_ns": 1423000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2461500,
+      "cpu_ns": 1278000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2442291,
+      "cpu_ns": 1135000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2326125,
+      "cpu_ns": 1264000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2230500,
+      "cpu_ns": 1155000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2188083,
+      "cpu_ns": 1112000
+     }
+    ]
+   ]
+  },
+  "task-graph": {
+   "source": "examples/task-graph/tests/caller",
+   "args": [
+    "build check;check",
+    ">check",
+    "+check",
+    ">build",
+    "+build",
+    "done"
+   ],
+   "stdin_bytes": 0,
+   "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "3789930047bc93d78cfbf81d30554f999d72bd017388d95abc68d232b8a658e0",
+   "c_sha256": "3e80d7dbb50c409b9489fc943f4caa7f89fb0e108b02b776b7851c12cafbb6aa",
+   "build_ns": {
+    "c": 113933291,
+    "mlir": 345562208
+   },
+   "bytes": {
+    "c": 50232,
+    "mlir": 51592
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2300542,
+      "cpu_ns": 1146000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2308500,
+      "cpu_ns": 1159000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2175083,
+      "cpu_ns": 1061000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2237708,
+      "cpu_ns": 1211000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 5087208,
+      "cpu_ns": 1212000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2255250,
+      "cpu_ns": 1182000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2433833,
+      "cpu_ns": 1129000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 3987833,
+      "cpu_ns": 1125000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2522833,
+      "cpu_ns": 1128000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2430333,
+      "cpu_ns": 1211000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2172292,
+      "cpu_ns": 1137000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2334167,
+      "cpu_ns": 1155000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2304750,
+      "cpu_ns": 1164000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 4784584,
+      "cpu_ns": 1181000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2505292,
+      "cpu_ns": 1194000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2166875,
+      "cpu_ns": 1195000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 5302000,
+      "cpu_ns": 1374000
+     },
+     {
+      "backend": "mlir",
+      "wall_ns": 2406334,
+      "cpu_ns": 1140000
+     }
+    ],
+    [
+     {
+      "backend": "mlir",
+      "wall_ns": 2496875,
+      "cpu_ns": 1239000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 1974250,
+      "cpu_ns": 1054000
+     }
+    ]
+   ]
+  }
+ }
+}
