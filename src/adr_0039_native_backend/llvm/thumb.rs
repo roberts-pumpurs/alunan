@@ -47,7 +47,7 @@ pub(super) fn startup(program: &Program, entry: usize) -> Result<String, String>
         crate::host::device(&program.aliases, *ty).ok_or("expected a Chip A device")?;
         writeln!(
             command,
-            "  %device{i} = alloca i64, align 8\n  store i64 0, ptr %device{i}"
+            "  %state{i} = alloca i64, align 8\n  store i64 0, ptr %state{i}\n  %device{i} = alloca i64, align 8\n  %address{i} = ptrtoint ptr %state{i} to i64\n  store i64 %address{i}, ptr %device{i}"
         )
         .unwrap();
         write!(args, ", ptr %device{i}").unwrap();

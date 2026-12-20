@@ -211,7 +211,11 @@ define internal void @withLine(ptr %out, ptr %line, ptr %events, ptr %state,
   %binding = alloca [3 x ptr]
   store ptr %events, ptr %binding
   %state.slot = getelementptr ptr, ptr %binding, i32 1
-  store ptr %state, ptr %state.slot
+  ; The ISR borrows the bytes. Its copy of the slice descriptor cannot
+  ; replace the caller's pointer or length across the interrupt barrier.
+  %borrow = alloca [2 x i64], align 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %borrow, ptr %state, i64 16, i1 false)
+  store ptr %borrow, ptr %state.slot
   %callback.slot = getelementptr ptr, ptr %binding, i32 2
   store ptr %onEvent, ptr %callback.slot
   store volatile ptr %binding, ptr @bound

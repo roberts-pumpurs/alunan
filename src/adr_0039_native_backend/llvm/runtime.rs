@@ -9,6 +9,8 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 unsafe extern "C" {
     fn strlen(s: *const core::ffi::c_char) -> usize;
+    // A fixed arena cannot introduce heap imports into the linked command.
+    static alu_system_allocator: u64;
     fn malloc(size: usize) -> *mut u8;
     fn free(data: *mut u8);
     fn read(fd: i32, data: *mut u8, len: usize) -> isize;
@@ -72,7 +74,11 @@ unsafe fn allocate(alloc: *mut u64, size: usize) -> *mut u8 {
     unsafe {
         let arena = *alloc.cast::<*mut Arena>();
         if arena.is_null() {
-            return malloc(size);
+            return if alu_system_allocator != 0 {
+                malloc(size)
+            } else {
+                ptr::null_mut()
+            };
         }
         let pool = &mut *arena;
         if size > pool.size - pool.used {
@@ -100,7 +106,7 @@ impl Buffer {
 
     unsafe fn release(&self, alloc: *mut u64) {
         unsafe {
-            if self.capacity != 0 && *alloc == 0 {
+            if alu_system_allocator != 0 && self.capacity != 0 && *alloc == 0 {
                 free(self.data);
             }
         }

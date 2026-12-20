@@ -70,7 +70,10 @@ pub fn link(
     }
     let mut opt = Command::new("opt");
     if board {
-        opt.arg("-passes=verify,default<O2>,verify");
+        opt.args([
+            "-passes=verify,default<O2>,verify",
+            "-inline-threshold=1000",
+        ]);
     } else {
         opt.args([
             "-passes=verify,internalize,globaldce,default<O2>,verify",

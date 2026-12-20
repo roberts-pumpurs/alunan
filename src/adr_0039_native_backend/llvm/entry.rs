@@ -32,6 +32,12 @@ impl Function<'_> {
         }
         let task = crate::host::task_outputs(self.program, used.iter().copied());
         for (flag, v) in [
+            (
+                "system_allocator",
+                sig.params
+                    .iter()
+                    .any(|(_, ty)| matches!(ty, Ty::Allocator(_))),
+            ),
             ("managed_publish", has("FsOpenWrite")),
             ("managed_list", has("FsList")),
             ("managed_walk", has("FsInspect")),
@@ -119,6 +125,11 @@ impl Function<'_> {
                     ));
                     p
                 }
+                Ty::Capability(..) => {
+                    let p = self.alloca(8);
+                    self.clear(&p, 1);
+                    p
+                }
                 Ty::Allocator(_) => {
                     let p = self.alloca(8);
                     self.clear(&p, 1);
@@ -142,8 +153,17 @@ impl Function<'_> {
             args.push(p);
         }
         for (id, service) in services(sig).zip(&self.program.services) {
-            if !matches!(service, HostService::Native) {
-                return Err("unsupported LLVM request service".into());
+            if let HostService::Request(error) = service {
+                // A standalone launch supplies no external publisher. The operation
+                // returns its declared refusal, as in the interpreter.
+                let table = self.alloca(16);
+                let name = format!("@request{id}");
+                let tag = u64::from(error.tag()) << 16;
+                self.declare(format!("define internal void {name}(ptr %out, ptr %ctx, ptr %cap, ptr %key, ptr %data) {{\n  store i64 {tag}, ptr %out\n  %value = getelementptr i64, ptr %out, i64 1\n  store i64 0, ptr %value\n  ret void\n}}"));
+                self.clear(&table, 1);
+                self.put_ptr(&table, 1, &name);
+                args.push(table);
+                continue;
             }
             let ops = &self.program.interfaces[id].operations;
             let table = self.alloca(16 * ops.len());
