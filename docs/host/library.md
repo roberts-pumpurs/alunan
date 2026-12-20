@@ -182,7 +182,7 @@ family. The HTTP Host field cannot change the destination.
 [withConnection](../../src/adr_0071_host_environments/connect.alu)
 combines the callback status or setup error with the result of close.
 It requires NetConnect, NetClose, Stall, Suspend and the callback's
-effects. [Inside serve](../adr/0147-outbound-task-streams.md), a pending
+effects. Inside [withConnections](../../examples/runtime/README.md), a pending
 connect yields to the worker's other tasks.
 Match [FinishError](../adr/0126-tcp-scope-results.md) to distinguish
 a refused connection, a failure after a reply and two failures in
@@ -195,7 +195,7 @@ Resolve. Set ALUNAN_RESOLVE to a host and port such as `localhost:8080`.
 ALUNAN_CONNECT grants up to eight numeric endpoints separated by commas.
 The host tries only matching endpoints, in resolver order, and calls
 the visitor at most once. A numeric call always selects the first
-endpoint. Lookup can block, so a serve callback must use numeric TCP.
+endpoint. Lookup can block, so a connection handler must use numeric TCP.
 
 When the caller supplies the destination, use
 [withResolvedConnectionTo](../adr/0502-tcp-authority.md). Pass the

@@ -1,7 +1,9 @@
-// The provider calls visit once per accepted connection and closes on return.
-fn zzAluHostServe<E: NoRaise>(visit: fn(&zzAluHostTcpStream) -> Unit needs E) -> Int
-    needs zzAluHostNetAccept, zzAluHostNetClose, Stall, Suspend, E {
+// The scope owns all accepted streams until the driver returns.
+fn zzAluHostWithConnections<D: NoRaise, E: NoRaise>(
+    drive: fn() -> Int needs D,
+    visit: fn(&zzAluHostTcpStream) -> Unit needs E
+) -> Int needs zzAluHostNetAccept, zzAluHostNetClose, Stall, Suspend, D, E {
     let stream = zzAluHostTcpStream { slot: 0 };
     visit(&stream);
-    0
+    drive()
 }

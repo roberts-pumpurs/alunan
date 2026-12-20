@@ -44,7 +44,7 @@ typedef struct {
   int wait_fd;
   short wait;
   int64_t until;
-  unsigned budget;
+  size_t budget;
   _Bool done;
 #if ALU_NESTED_STREAMS
   size_t depth;
@@ -397,7 +397,8 @@ static void fair_turn(void) {
 #endif
 }
 
-static int adopt(int fd, Stream *slot, size_t index) {
+// Keep the descriptor write in the admission graph audited by tests/admission_ir.py.
+static inline __attribute__((always_inline)) int adopt(int fd, Stream *slot, size_t index) {
   int one = 1;
   if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one))
     return 0;
@@ -558,6 +559,9 @@ typedef struct {
   Context dispatcher;
   Visit visit;
   void *context;
+  size_t page, count;
+  int64_t retry_at;
+  intptr_t status;
 } Reactor;
 static _Thread_local Reactor reactor;
 static void arrived(Context *here, Context *previous) {
@@ -621,110 +625,133 @@ static void park(int fd, short events, int64_t until) {
   s->until = until;
   switch_task(&s->task, &reactor.dispatcher, 0);
 }
-static intptr_t serve_connections(void *ctx, Visit visit) {
+// A readiness snapshot belongs to the calling thread. Only the scope's
+// driver can enter the dispatcher, never a suspended connection or its peers.
+static Result NetAccept_poll(void *ctx, size_t limit) {
+  if (!reactor.visit || current_task || !limit || limit > MAX_STREAMS ||
+      atomic_load(&stopping))
+    return (Result){.error = READ_ERROR, .value = ECANCELED};
+  intptr_t status = 0;
+  int64_t retry_at = reactor.retry_at;
+  // Even ignored poll entries count against the descriptor limit.
+  struct pollfd fds[MAX_STREAMS + 1];
+  nfds_t waiting[MAX_STREAMS], n = 0;
+  Task *free_slot = NULL;
+  _Bool runnable = 0;
+  int64_t nearest = retry_at;
+  for (unsigned i = 0; i < MAX_STREAMS; i++) {
+    Task *s = &tasks[i];
+    if (s->incoming.fd < 0) {
+      if (i < limit) free_slot = s;
+    } else if (!s->wait)
+      runnable = 1;
+    else {
+      if (s->until && (!nearest || s->until < nearest))
+        nearest = s->until;
+      waiting[i] = n;
+      fds[n++] = (struct pollfd){s->wait_fd, s->wait, 0};
+    }
+  }
+  nfds_t admission = n;
+  if (free_slot && !retry_at && atomic_load(&admission_slots))
+    fds[n++] = (struct pollfd){listener, POLLIN, 0};
+  // EINTR gives no readiness information. Still run tasks that yielded
+  // their budget and check expired deadlines before polling again.
+  int timeout = runnable ? 0 : poll_delay(nearest);
+  int ready = timeout < 0 || atomic_load(&stopping) ? 0 : poll(fds, n, timeout);
+  if (timeout < 0 || (ready < 0 && errno != EINTR)) {
+    status = 2;
+    atomic_store(&stopping, 1);
+  }
+  // Reserve before accept. A failed accept can discard a queued peer.
+  if (ready > 0 && !atomic_load(&stopping) && admission < n && fds[admission].revents &&
+      reserve_admission()) {
+    int fd = accept(listener, NULL, NULL);
+    if (fd < 0) {
+      if (errno == EMFILE || errno == ENFILE) {
+        // A queued connection keeps the listener readable. Poll only
+        // existing streams until the next admission attempt.
+        retry_at = milliseconds_after(POLL_INTERVAL_MS);
+        if (retry_at < 0)
+          status = 2;
+      } else if (errno != EAGAIN && errno != EINTR && errno != ECONNABORTED)
+        status = 2;
+    } else if (!nonblocking(fd) || !adopt(fd, &free_slot->incoming, 0)) {
+      if (close(fd))
+        status = 2;
+    } else if (prepare_task(free_slot, reactor.page)) {
+      reactor.count++;
+    } else {
+      close_stream(&free_slot->incoming);
+      status = 2;
+    }
+    if (free_slot->incoming.fd < 0)
+      atomic_fetch_add(&admission_slots, 1);
+  }
+  int64_t now = milliseconds_after(0);
+  if (now >= retry_at)
+    retry_at = 0;
+  if (now < 0 || status) {
+    status = 2;
+    atomic_store(&stopping, 1);
+  }
+  reactor.retry_at = retry_at;
+  if (status)
+    reactor.status = status;
+  for (unsigned i = 0; i < MAX_STREAMS; i++) {
+    Task *s = &tasks[i];
+    if (s->incoming.fd >= 0 && s->wait &&
+        ((ready > 0 && fds[waiting[i]].revents) || (s->until && now >= s->until)))
+      s->wait = 0;
+  }
+  if (atomic_load(&stopping))
+    return (Result){.error = READ_ERROR, .value = ECANCELED};
+  return (Result){.value = reactor.count};
+}
+
+static uint8_t NetAccept_resume(void *ctx, size_t index, size_t budget) {
+  if (!reactor.visit || current_task || index >= MAX_STREAMS || !budget)
+    return 0;
+  Task *s = &tasks[index];
+  if (s->incoming.fd < 0 || (s->wait && !atomic_load(&stopping)))
+    return 0;
+  s->budget = budget;
+  current_task = s;
+  switch_task(&reactor.dispatcher, &s->task, 0);
+  current_task = NULL;
+  if (s->done) {
+    int failed = close_stream(&s->incoming);
+    if (munmap(s->mapping, s->length) || failed) {
+      reactor.status = 2;
+      atomic_store(&stopping, 1);
+    }
+    s->mapping = NULL;
+    atomic_fetch_add(&admission_slots, 1);
+    reactor.count--;
+  }
+  return 0;
+}
+
+typedef intptr_t (*Drive)(void *);
+static intptr_t serve_connections(void *driver, Drive drive, void *ctx, Visit visit) {
   long page = sysconf(_SC_PAGESIZE);
-  if (page <= 0)
+  if (page <= 0 || reactor.visit)
     return 2;
-  reactor.visit = visit;
-  reactor.context = ctx;
+  reactor = (Reactor){.visit = visit, .context = ctx, .page = (size_t)page};
   for (unsigned i = 0; i < MAX_STREAMS; i++)
     tasks[i].incoming.fd = -1;
-  intptr_t status = 0;
-  size_t count = 0;
-  unsigned turn = 0;
-  int64_t retry_at = 0;
-  while (!atomic_load(&stopping) || count) {
-    // Even ignored poll entries count against the descriptor limit.
-    struct pollfd fds[MAX_STREAMS + 1];
-    nfds_t waiting[MAX_STREAMS], n = 0;
-    Task *free_slot = NULL;
-    _Bool runnable = 0;
-    int64_t nearest = retry_at;
-    for (unsigned i = 0; i < MAX_STREAMS; i++) {
-      Task *s = &tasks[i];
-      if (s->incoming.fd < 0)
-        free_slot = s;
-      else if (!s->wait)
-        runnable = 1;
-      else {
-        if (s->until && (!nearest || s->until < nearest))
-          nearest = s->until;
-        waiting[i] = n;
-        fds[n++] = (struct pollfd){s->wait_fd, s->wait, 0};
-      }
-    }
-    nfds_t admission = n;
-    if (free_slot && !retry_at && atomic_load(&admission_slots))
-      fds[n++] = (struct pollfd){listener, POLLIN, 0};
-    // EINTR gives no readiness information. Still run tasks that yielded
-    // their budget and check expired deadlines before polling again.
-    int timeout = runnable ? 0 : poll_delay(nearest);
-    int ready = timeout < 0 || atomic_load(&stopping) ? 0 : poll(fds, n, timeout);
-    if (timeout < 0 || (ready < 0 && errno != EINTR)) {
-      status = 2;
-      atomic_store(&stopping, 1);
-    }
-    // Reserve before accept. A failed accept can discard a queued peer.
-    if (ready > 0 && !atomic_load(&stopping) && admission < n && fds[admission].revents &&
-        reserve_admission()) {
-      int fd = accept(listener, NULL, NULL);
-      if (fd < 0) {
-        if (errno == EMFILE || errno == ENFILE) {
-          // A queued connection keeps the listener readable. Poll only
-          // existing streams until the next admission attempt.
-          retry_at = milliseconds_after(POLL_INTERVAL_MS);
-          if (retry_at < 0)
-            status = 2;
-        } else if (errno != EAGAIN && errno != EINTR && errno != ECONNABORTED)
-          status = 2;
-      } else if (!nonblocking(fd) || !adopt(fd, &free_slot->incoming, 0)) {
-        if (close(fd))
-          status = 2;
-      } else if (prepare_task(free_slot, (size_t)page)) {
-        count++;
-      } else {
-        close_stream(&free_slot->incoming);
-        status = 2;
-      }
-      if (free_slot->incoming.fd < 0)
-        atomic_fetch_add(&admission_slots, 1);
-    }
-    int64_t now = milliseconds_after(0);
-    if (now >= retry_at)
-      retry_at = 0;
-    if (now < 0 || status) {
-      status = 2;
-      atomic_store(&stopping, 1);
-    }
-    for (unsigned step = 0; step < MAX_STREAMS; step++) {
-      unsigned i = (turn + step) % MAX_STREAMS;
-      Task *s = &tasks[i];
-      if (s->incoming.fd < 0)
-        continue;
-      if (s->wait && !(ready > 0 && fds[waiting[i]].revents) && (!s->until || now < s->until) &&
-          !atomic_load(&stopping))
-        continue;
-      s->budget = 64;
-      current_task = s;
-      switch_task(&reactor.dispatcher, &s->task, 0);
-      current_task = NULL;
-      if (s->done) {
-        if (close_stream(&s->incoming))
-          status = 2;
-        if (munmap(s->mapping, s->length))
-          status = 2;
-        s->mapping = NULL;
-        atomic_fetch_add(&admission_slots, 1);
-        count--;
-      }
-    }
-    turn = (turn + 1) % MAX_STREAMS;
-    if (status)
-      atomic_store(&stopping, 1);
+  intptr_t status = drive(driver);
+  // Even an early return must unwind every live loan before releasing ctx.
+  if (reactor.count) {
+    atomic_store(&stopping, 1);
+    for (unsigned i = 0; i < MAX_STREAMS; i++)
+      NetAccept_resume(NULL, i, 1);
+    if (reactor.count)
+      abort();
   }
   reactor.visit = NULL;
   reactor.context = NULL;
-  return status;
+  return reactor.status ? reactor.status : status;
 }
 #endif
 

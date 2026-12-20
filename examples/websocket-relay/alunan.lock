@@ -6,6 +6,7 @@ version = "0.1.0"
 source = "."
 
 [package.dependencies]
+runtime = "../runtime"
 websocket = "../websocket"
 
 [[package]]
@@ -23,6 +24,13 @@ source = "../handshake-digest"
 [package.dependencies]
 
 [[package]]
+name = "runtime"
+version = "0.1.0"
+source = "../runtime"
+
+[package.dependencies]
+
+[[package]]
 name = "websocket"
 version = "0.1.0"
 source = "../websocket"
@@ -30,3 +38,4 @@ source = "../websocket"
 [package.dependencies]
 base64_codec = "../base64"
 handshake_digest = "../handshake-digest"
+runtime = "../runtime"

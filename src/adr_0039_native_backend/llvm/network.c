@@ -192,8 +192,22 @@ static uint8_t serve_visit(void *table, const TcpStream *stream) {
   return 0;
 }
 
-void alu_serve(uint64_t *out, uint64_t *table) {
-  *out = serve_connections(table, serve_visit);
+static intptr_t drive_connections(void *ctx) {
+  uint64_t *table = ctx, result;
+  ((void (*)(uint64_t *, void *))table[1])(&result, (void *)table[0]);
+  return (intptr_t)result;
+}
+
+void alu_serve(uint64_t *out, uint64_t *driver, uint64_t *table) {
+  *out = serve_connections(driver, drive_connections, table, serve_visit);
+}
+
+void alu_NetAccept_poll(uint64_t *out, void *ctx, uint64_t *limit) {
+  result(out, NetAccept_poll(ctx, *limit));
+}
+
+void alu_NetAccept_resume(uint64_t *out, void *ctx, uint64_t *slot, uint64_t *budget) {
+  *out = NetAccept_resume(ctx, *slot, *budget);
 }
 
 // Workers and inherited streams share the dispatcher's cancellation state.

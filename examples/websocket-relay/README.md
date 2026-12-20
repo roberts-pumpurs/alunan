@@ -2,6 +2,7 @@
 
 The [relay](src/main.alu) accepts a text or binary message, opens a
 WebSocket connection to the configured upstream and returns one reply.
+The [runtime package](../runtime/README.md) schedules downstream clients.
 The downstream client can send another request after that exchange.
 Each request gets a fresh upstream connection. Both sides use the
 [WebSocket library](../websocket/README.md) with its 1 MiB message limit,

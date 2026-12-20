@@ -12,7 +12,7 @@ pub mod linked;
 pub mod wasi;
 
 pub const PREFIX: &str = "zzAluHost";
-pub const SERVE: &str = "zzAluHostServe";
+pub const SERVE: &str = "zzAluHostWithConnections";
 pub const CONNECTION_RESULTS: &str = "zzAluHostConnectionResults";
 pub const RESOLVED_RESULTS: &str = "zzAluHostResolvedConnectionResults";
 pub const RESOLVED_CONNECT: &str = "zzAluHostWithResolvedConnection";
@@ -425,7 +425,9 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
             }
         }
     }
-    for (sig, body) in program.signatures.iter().zip(&program.bodies) {
+    let mut driver_ops = BTreeMap::new();
+    let mut drivers = BTreeSet::new();
+    for (index, (sig, body)) in program.signatures.iter().zip(&program.bodies).enumerate() {
         for installation in &body.installations {
             let service = &program.interfaces[installation.service];
             if !service.callback
@@ -441,6 +443,13 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
             if let Op::Call(Target::Operation { service, slot, .. }, ..) = &inst.op {
                 let svc = &program.interfaces[*service];
+                if svc.name == "zzAluHostNetAccept"
+                    && visibility.toolchain(&svc.operations[0].span)
+                    && matches!(svc.operations[*slot].name.as_str(), "poll" | "resume")
+                {
+                    driver_ops.entry(index).or_insert(inst.site);
+                    continue;
+                }
                 if matches!(
                     name(&svc.name),
                     "NetAccept" | "NetConnect" | "NetClose" | "Resolve"
@@ -455,7 +464,7 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         if name(&svc.name) == "Resolve" {
                             "name resolution requires withResolvedConnection or withResolvedConnectionTo"
                         } else {
-                            "socket acquisition and close require serve or withConnection or withResolvedConnection or withResolvedConnectionTo"
+                            "socket acquisition and close require withConnections or withConnection or withResolvedConnection or withResolvedConnectionTo"
                         },
                     ));
                 }
@@ -593,9 +602,32 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 continue;
             }
             let fail = |msg| crate::diagnostic::Error::new(body.sites[inst.site].clone(), msg);
+            if serving {
+                let Some(Provider::Local(driver)) = call.providers.iter().rev().nth(1) else {
+                    return Err(fail("withConnections requires a named driver"));
+                };
+                drivers.insert((index, *driver));
+                let driver = &body.installations[*driver];
+                let signature = &program.signatures[driver.methods[0].function];
+                if !driver.captures.is_empty()
+                    || signature.needs.iter().any(|e| match e {
+                        Effect::Stall | Effect::Suspend => false,
+                        Effect::User(id) => {
+                            let service = &program.interfaces[*id];
+                            service.name != "zzAluHostNetAccept"
+                                || !visibility.toolchain(&service.operations[0].span)
+                        }
+                        _ => true,
+                    })
+                {
+                    return Err(fail(
+                        "connection drivers require an unbound callback using only NetAccept, Stall and Suspend",
+                    ));
+                }
+            }
             let Some(Provider::Local(slot)) = call.providers.last() else {
                 return Err(fail(if serving {
-                    "serve requires a named connection callback"
+                    "withConnections requires a named connection callback"
                 } else {
                     "worker scope requires a named worker"
                 }));
@@ -665,6 +697,30 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                     ));
                 }
             }
+        }
+    }
+    // A package can export its driver. At an executable root every path
+    // to poll or resume must go through the first callback of withConnections.
+    if !driver_ops.is_empty()
+        && let Some(main) = program.command
+    {
+        let mut pending = vec![main];
+        let mut visited = BTreeSet::new();
+        while let Some(i) = pending.pop() {
+            if !visited.insert(i) {
+                continue;
+            }
+            let body = &program.bodies[i];
+            if let Some(&site) = driver_ops.get(&i) {
+                return Err(crate::diagnostic::Error::new(
+                    body.sites[site].clone(),
+                    "NetAccept.poll and resume require a withConnections driver",
+                ));
+            }
+            pending.extend(
+                body.callees_with_installations(|slot| !drivers.contains(&(i, slot)))
+                    .map(|(f, _)| f),
+            );
         }
     }
     Ok(())

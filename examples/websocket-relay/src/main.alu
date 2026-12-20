@@ -1,5 +1,6 @@
+use runtime::serve;
 use std::net::{TcpStream, NetAccept, NetConnect, NetReceive, NetSend, NetClose};
-use std::net::{serve, withConnection, ReceiveFailure, ConnectError};
+use std::net::{withConnections, withConnection, ReceiveFailure, ConnectError};
 use std::io::ReadError;
 use std::random::Entropy;
 use websocket::{FrameSendError, DeliveryError, UpgradeRequest};
@@ -89,5 +90,5 @@ fn connection(stream: &TcpStream) -> Unit
 }
 
 fn main() -> Int needs NetAccept, NetConnect, NetClose, NetReceive, NetSend, Entropy, Stall, Suspend {
-    serve(connection)
+    withConnections(serve, connection)
 }

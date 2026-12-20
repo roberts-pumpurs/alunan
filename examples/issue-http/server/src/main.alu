@@ -1,7 +1,8 @@
+use runtime::serve;
 mod fixture;
 use crate::fixture::reply;
 use issue_http::{Status, Step, header, parse, route};
-use std::net::{NetAccept, NetClose, NetReceive, NetSend, TcpStream, sendAllBefore, serve};
+use std::net::{NetAccept, NetClose, NetReceive, NetSend, TcpStream, sendAllBefore, withConnections};
 
 fn send(stream: &TcpStream, status: Status, body: Bytes) -> Unit needs NetSend, Stall, Suspend {
     let mut head = [0u8; 128];
@@ -40,5 +41,5 @@ fn connection(stream: &TcpStream) -> Unit needs NetReceive, NetSend, Stall, Susp
 }
 
 fn main() -> Int needs NetAccept, NetClose, NetReceive, NetSend, Stall, Suspend {
-    serve(connection)
+    withConnections(serve, connection)
 }

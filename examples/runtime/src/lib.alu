@@ -1,0 +1,29 @@
+use std::net::NetAccept;
+
+fn advance(slot: usize, limit: usize) -> usize {
+    if slot < limit {
+        let next = slot + 1;
+        if next < limit { return next; }
+    }
+    0
+}
+
+// Give each ready connection one turn, rotating the first slot on each poll.
+pub fn serve() -> Int needs NetAccept, Stall, Suspend {
+    let limit = 32;
+    let budget = 64;
+    let mut first = 0;
+    loop {
+        let Ok(active) = NetAccept.poll(limit) else { return 0; };
+        if active > 0 {
+            let mut slot = first;
+            let mut remaining = limit;
+            while remaining > 0 {
+                NetAccept.resume(slot, budget);
+                slot = advance(slot, limit);
+                remaining = remaining - 1;
+            }
+            first = advance(first, limit);
+        }
+    }
+}

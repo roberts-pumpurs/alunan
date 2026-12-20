@@ -5,3 +5,4 @@ version = "0.1.0"
 [dependencies]
 base64_codec = { package = "base64", path = "../base64" }
 handshake_digest = { path = "../handshake-digest" }
+runtime = { path = "../runtime" }

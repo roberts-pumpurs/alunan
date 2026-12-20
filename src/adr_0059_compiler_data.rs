@@ -973,6 +973,13 @@ impl Body {
     }
 
     pub fn callees(&self) -> impl Iterator<Item = (usize, &Span)> {
+        self.callees_with_installations(|_| true)
+    }
+
+    pub fn callees_with_installations(
+        &self,
+        include: impl Fn(usize) -> bool,
+    ) -> impl Iterator<Item = (usize, &Span)> {
         let calls = self
             .blocks
             .values()
@@ -989,7 +996,9 @@ impl Body {
         let methods = self
             .installations
             .iter()
-            .flat_map(|h| h.methods.iter().map(|method| (method.function, &h.span)));
+            .enumerate()
+            .filter(move |(slot, _)| include(*slot))
+            .flat_map(|(_, h)| h.methods.iter().map(|method| (method.function, &h.span)));
         calls.chain(methods)
     }
 

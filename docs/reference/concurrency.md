@@ -17,6 +17,26 @@ ALUNAN_THREADS=all alunan run tests/library/cut-sequence.alu
 
 Expect status 0. The caller cuts `x|y` after the separator. Each worker changes byte zero in its own slice.
 The parent checks for `A|B`. Remove the empty-slice guard and checking fails at `data[0]`.
+## Choose a TCP scheduler
+
+```alu
+use runtime::serve;
+use std::net::{withConnections, NetAccept, NetClose, NetReceive, NetSend};
+
+fn main() -> Int needs NetAccept, NetClose, NetReceive, NetSend, Stall, Suspend {
+    withConnections(serve, connection)
+}
+```
+
+The [HTTP server](../../examples/issue-http/server/src/main.alu) imports
+[an optional runtime package](../../examples/runtime/README.md).
+The first argument selects which ready connection runs next. The second
+handles one borrowed stream. When a read blocks, the driver can resume
+another connection on the same thread.
+
+The [WebSocket server](../../examples/websocket/src/bin/server.alu) also
+uses `parallel` to run a driver per worker. You can use scoped workers
+without importing the TCP scheduler.
 
 ## Check parallel search
 

@@ -112,7 +112,7 @@ def instrument(source):
       if (current_task != s) abort();
       if (observed) {
         if (observed != s) abort();
-        fprintf(stderr, "%s %u %zu %u %d\n", s->done ? "done" : "park", observed_id[i], (size_t)pthread_self(), i, s->incoming.fd);
+        fprintf(stderr, "%s %u %zu %u %d\n", s->done ? "done" : "park", observed_id[index], (size_t)pthread_self(), (unsigned)index, s->incoming.fd);
         observed = NULL;
       }
       current_task = NULL;""",
@@ -122,7 +122,7 @@ def instrument(source):
         "s->mapping = NULL;",
         r"""
         s->mapping = NULL;
-        fprintf(stderr, "free %u %zu %u\n", observed_id[i], (size_t)pthread_self(), i);""",
+        fprintf(stderr, "free %u %zu %u\n", observed_id[index], (size_t)pthread_self(), (unsigned)index);""",
     )
 
 
@@ -172,7 +172,7 @@ def observe_admission(source, fail_first):
         # Keep the actual fetch-add on each path. Its return is the old value.
         at = source.index(release, source.index(marker))
         suffix, argument = (
-            (" %u", ", observed_id[i]") if event == "retire" else ("", "")
+            (" %u", ", observed_id[s - tasks]") if event == "retire" else ("", "")
         )
         source = (
             source[:at]
@@ -292,7 +292,7 @@ def trace(
         static _Atomic unsigned contenders;
         atomic_fetch_add(&contenders, 1);
         while (atomic_load(&contenders) < 2) {{}}
-        if ((count != 0) != {int(replacement == "live")})
+        if ((reactor.count != 0) != {int(replacement == "live")})
           while (atomic_load(&serial) == 2) {{}}
       }}
       """
@@ -666,8 +666,8 @@ def compiled_mutations(source, compile_server):
     # preserve every response in a successful run.
     guard = "if (free_slot->incoming.fd < 0)"
     done = "if (s->done)"
-    rollback = f"{guard}\n        {add};"
-    retire = f"s->mapping = NULL;\n        {add};"
+    rollback = f"{guard}\n      {add};"
+    retire = f"s->mapping = NULL;\n    {add};"
     for old, new in [
         SKIP_ROLLBACK,
         (guard, "if (tasks[0].incoming.fd < 0)"),
@@ -681,19 +681,19 @@ def compiled_mutations(source, compile_server):
         ),
         ("close_stream(&free_slot->incoming);", "close(fd);"),
         (
-            "prepare_task(free_slot, (size_t)page)) {",
-            "prepare_task(free_slot, (size_t)page)) { free_slot->incoming.fd = -1;",
+            "prepare_task(free_slot, reactor.page)) {",
+            "prepare_task(free_slot, reactor.page)) { free_slot->incoming.fd = -1;",
         ),
         (rollback, f"{guard} do {{ {add}; }} while (status);"),
         (done, "if (tasks[0].done)"),
-        (done, "if (s->done && !status)"),
-        (retire, f"s->mapping = NULL; do {{ {add}; }} while (status);"),
-        (retire, f"s->mapping = NULL; if (!status) {add};"),
+        (done, "if (s->done && !reactor.status)"),
+        (retire, f"s->mapping = NULL; do {{ {add}; }} while (reactor.status);"),
+        (retire, f"s->mapping = NULL; if (!reactor.status) {add};"),
         (retire, f"{add}; s->mapping = NULL;"),
         ("s->mapping = NULL;", "tasks[0].mapping = NULL;"),
         (
-            "if (munmap(s->mapping, s->length))",
-            "if (munmap(tasks[0].mapping, s->length))",
+            "if (munmap(s->mapping, s->length) || failed)",
+            "if (munmap(tasks[0].mapping, s->length) || failed)",
         ),
         (done, "if (!s->done)"),
     ]:
@@ -709,7 +709,7 @@ def compiled_mutations(source, compile_server):
 
 def check(work):
     raw = subprocess.check_output(
-        [ROOT / "target/debug/alunan", "dump-c", "--locked", "--bin", "server"],
+        [os.environ.get("ALUNAN", ROOT / "target/debug/alunan"), "dump-c", "--locked", "--bin", "server"],
         cwd=APP,
         text=True,
     )

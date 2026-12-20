@@ -1,5 +1,5 @@
 use std::io::{Stdout, WriteError, WriteFailure, writeAllWhenReady};
-use std::net::{TcpStream, NetAccept, NetSend, NetClose, serve, sendAll};
+use std::net::{TcpStream, NetAccept, NetSend, NetClose, withConnections, sendAll};
 
 fn send(data: Bytes) -> Result<Unit, WriteFailure> needs Stdout, Stall, Suspend {
     writeAllWhenReady(data)
@@ -25,5 +25,16 @@ fn connection(s: &TcpStream) -> Unit needs NetSend, Stdout, Stall, Suspend {
 }
 
 fn main() -> Int needs NetAccept, NetSend, NetClose, Stdout, Stall, Suspend {
-    serve(connection)
+    withConnections(driver, connection)
+}
+
+fn driver() -> Int needs NetAccept, Stall, Suspend {
+    loop {
+        let Ok(active) = NetAccept.poll(4) else { return 0; };
+        let mut slot = 0;
+        while slot < 4 && active > 0 {
+            NetAccept.resume(slot, 64);
+            slot = slot + 1;
+        }
+    }
 }

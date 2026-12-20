@@ -1,5 +1,5 @@
 use std::io::{Stdout, Stderr, WriteError, WriteFailure, writeAllWhenReady};
-use std::net::{TcpStream, NetAccept, NetReceive, NetSend, NetClose, serve, readExact, sendAll};
+use std::net::{TcpStream, NetAccept, NetReceive, NetSend, NetClose, withConnections, readExact, sendAll};
 
 struct Pairs { data: Bytes, at: usize }
 
@@ -59,5 +59,16 @@ fn connection(s: &TcpStream) -> Unit needs NetReceive, NetSend, Stdout, Stderr, 
 }
 
 fn main() -> Int needs NetAccept, NetReceive, NetSend, NetClose, Stdout, Stderr, Suspend, Stall {
-    serve(connection)
+    withConnections(driver, connection)
+}
+
+fn driver() -> Int needs NetAccept, Stall, Suspend {
+    loop {
+        let Ok(active) = NetAccept.poll(4) else { return 0; };
+        let mut slot = 0;
+        while slot < 4 && active > 0 {
+            NetAccept.resume(slot, 64);
+            slot = slot + 1;
+        }
+    }
 }

@@ -1,5 +1,6 @@
+use runtime::serve;
 use std::net::TcpStream;
-use std::net::{serve, NetAccept, NetReceive, NetSend, NetClose};
+use std::net::{withConnections, NetAccept, NetReceive, NetSend, NetClose};
 use std::thread::{Threads, parallel};
 use websocket::{FrameSendError, DeliveryError};
 use websocket::{Peer, Message, Role, Frame, acceptUpgrade, receive};
@@ -26,7 +27,7 @@ fn connection(stream: &TcpStream) -> Unit
 
 fn worker(index: usize, total: usize) -> Int
     needs NetAccept, NetReceive, NetSend, NetClose, Stall, Suspend {
-    serve(connection)
+    withConnections(serve, connection)
 }
 
 fn main() -> Int needs Threads, NetAccept, NetReceive, NetSend, NetClose, Stall, Suspend {

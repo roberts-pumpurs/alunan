@@ -142,7 +142,7 @@ pub(crate) const LIBRARIES: &[(&str, &[&str])] = &[
             "TcpStream",
             "ReadDeadline",
             "WriteDeadline",
-            "serve",
+            "withConnections",
             "withConnection",
             "withResolvedConnection",
             "withResolvedConnectionTo",
@@ -350,7 +350,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
             | "runTool"
             | "runToolPair"
             | "appendToolEntry"
-            | "serve"
+            | "withConnections"
             | "withConnection"
             | "withResolvedConnection"
             | "withResolvedConnectionTo"
@@ -362,7 +362,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
             space,
             match (m, name) {
                 ("std::board::chipA", "withLine") => crate::host::LINE.into(),
-                ("std::net", "serve") => crate::host::SERVE.into(),
+                ("std::net", "withConnections") => crate::host::SERVE.into(),
                 ("std::net", "withConnection") => crate::host::CONNECT.into(),
                 ("std::net", "withResolvedConnection") => crate::host::RESOLVED_CONNECT.into(),
                 ("std::net", "withResolvedConnectionTo") => crate::host::RESOLVED_CONNECT_TO.into(),

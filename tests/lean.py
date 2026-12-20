@@ -10,7 +10,7 @@ from pathlib import Path
 from stream_replay import connect
 
 ROOT = Path(__file__).resolve().parents[1]
-ALUNAN = ROOT / "target/debug/alunan"
+ALUNAN = Path(os.environ.get("ALUNAN", ROOT / "target/debug/alunan")).resolve()
 LIB = ROOT / "verification"
 
 
@@ -531,10 +531,10 @@ def ready_binary(work, code, paired=False):
     if paired:
         hooks.extend([
             ("{s->wait_fd, s->wait, 0}", "{poll_output(s), s->wait, 0}"),
-            ("reactor.visit = visit;", """reactor.visit = visit;
-  long capacity = atomic_load(&admission_slots);"""),
-            ("count--;", """count--;
-        if (atomic_load(&admission_slots) != capacity - (long)count) abort();
+            ("static _Thread_local Reactor reactor;", "static _Thread_local Reactor reactor;\nstatic long capacity;"),
+            ("intptr_t status = drive(driver);", "capacity = atomic_load(&admission_slots);\n  intptr_t status = drive(driver);"),
+            ("reactor.count--;", """reactor.count--;
+        if (atomic_load(&admission_slots) != capacity - (long)reactor.count) abort();
         released(s);"""),
         ])
     for anchor, replacement in hooks:

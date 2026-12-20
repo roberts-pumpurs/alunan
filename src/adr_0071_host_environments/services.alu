@@ -5,6 +5,8 @@ enum zzAluHostClockError {
     Reversed, Range, Denied, Unsupported, BindingError, Io(usize)
 }
 effect zzAluHostNetAccept {
+    fn poll(limit: usize) -> Result<usize, ReadError> needs Suspend;
+    fn resume(slot: usize, budget: usize) -> Unit needs Suspend;
     fn next() -> Result<usize, ReadError>;
 }
 enum zzAluHostConnectError { Refused, TimedOut, Cancelled, Io(usize), NameNotFound, ResolutionFailed, AddressDenied }

@@ -8,6 +8,7 @@ source = "."
 [package.dependencies]
 base64_codec = "../base64"
 handshake_digest = "../handshake-digest"
+runtime = "../runtime"
 
 [[package]]
 name = "base64"
@@ -20,5 +21,12 @@ source = "../base64"
 name = "handshake_digest"
 version = "0.1.0"
 source = "../handshake-digest"
+
+[package.dependencies]
+
+[[package]]
+name = "runtime"
+version = "0.1.0"
+source = "../runtime"
 
 [package.dependencies]

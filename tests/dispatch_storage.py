@@ -1,5 +1,6 @@
 """Replay allocation, per-peer replies and release across native slot reuse."""
 
+import os
 import re
 import shutil
 import subprocess
@@ -24,7 +25,7 @@ from dispatch import (
 
 
 def observe_storage(source):
-    prepared = "if (prepare_task(free_slot, (size_t)page)) {"
+    prepared = "if (prepare_task(free_slot, reactor.page)) {"
     source = once(
         source,
         prepared,
@@ -34,11 +35,11 @@ def observe_storage(source):
                 free_slot - tasks, free_slot->incoming.fd, (size_t)free_slot->mapping,
                 (size_t)free_slot->task.base, (size_t)free_slot->mapping + free_slot->length);""",
     )
-    release = "if (munmap(s->mapping, s->length))"
+    release = "if (munmap(s->mapping, s->length) || failed)"
     return once(
         source,
         release,
-        r"""fprintf(stderr, "release %zu %u %zu %zu\n", (size_t)pthread_self(), i,
+        r"""fprintf(stderr, "release %zu %u %zu %zu\n", (size_t)pthread_self(), (unsigned)index,
                 (size_t)s->mapping, (size_t)s->mapping + s->length);
         """
         + release,
@@ -314,7 +315,7 @@ end BadLength
 
 def check(work):
     raw = subprocess.check_output(
-        [ROOT / "target/debug/alunan", "dump-c", "--locked", "--bin", "server"],
+        [os.environ.get("ALUNAN", ROOT / "target/debug/alunan"), "dump-c", "--locked", "--bin", "server"],
         cwd=APP,
         text=True,
     )

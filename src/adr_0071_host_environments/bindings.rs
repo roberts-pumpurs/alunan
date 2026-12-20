@@ -50,6 +50,8 @@ const NATIVE: &[Binding] = bindings! {
     Threads.parallel => run_parallel in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
     Threads.count => Threads_count in "adr_0071_host_environments/native.c", "available CPUs";
     Threads.stopping => Threads_stopping in "adr_0071_host_environments/native.c", "shutdown flag";
+    NetAccept.poll => NetAccept_poll in "adr_0071_host_environments/network.c", "active connection scope";
+    NetAccept.resume => NetAccept_resume in "adr_0071_host_environments/network.c", "active connection scope";
     NetAccept.next => serve_connections in "adr_0071_host_environments/network.c", "ALUNAN_LISTEN=IPv4:port or [IPv6]:port";
     Resolve.lookup => with_resolved_connection in "adr_0071_host_environments/network.c", "ALUNAN_RESOLVE=hostname:port, up to 8 numeric ALUNAN_CONNECT grants";
     Resolve.matches => Resolve_matches in "adr_0071_host_environments/network.c", "ALUNAN_RESOLVE=hostname:port";
@@ -203,7 +205,7 @@ impl Binding {
                 "parallel" | "consumeOnWorker" | "mutateOnWorker" | "splitOnWorkers"
                 | "partitionOnWorkers" | "cutOnWorkers",
             ) => "src/adr_0071_host_environments/parallel.alu",
-            ("NetAccept", _) => "src/adr_0071_host_environments/serve.alu",
+            ("NetAccept", "next") => "src/adr_0071_host_environments/serve.alu",
             ("NetConnect" | "Resolve", _) => "src/adr_0071_host_environments/connect.alu",
             ("ProbeRead" | "ProbeWrite", _) => "src/library/sensor.alu",
             ("LampWrite", _) => "src/library/lamp.alu",

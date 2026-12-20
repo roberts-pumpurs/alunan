@@ -8,6 +8,7 @@ source = "."
 [package.dependencies]
 issue_api = "../../issue-api"
 issue_http = ".."
+runtime = "../../runtime"
 
 [[package]]
 name = "issue_http"
@@ -29,5 +30,12 @@ source = "../../byte-fields"
 name = "issue_api"
 version = "0.1.0"
 source = "../../issue-api"
+
+[package.dependencies]
+
+[[package]]
+name = "runtime"
+version = "0.1.0"
+source = "../../runtime"
 
 [package.dependencies]

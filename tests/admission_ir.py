@@ -152,7 +152,7 @@ def descriptor(block):
 def closed(block, ptr):
     (fd,) = match(block[0], rf"(%\d+) = load i32, ptr {ptr}, align \d+")
     match(block[1], rf"store i32 -1, ptr {ptr}, align \d+")
-    match(block[2], rf"%\d+ = call i32 @close\(i32 {fd}\).*")
+    match(block[2], rf"%\d+ = (?:tail )?call i32 @close\(i32 {fd}\).*")
 
 
 def descriptor_writes(flow, region):
@@ -182,9 +182,13 @@ def setup(flow, cas, admit, exit, rollback):
         phi,
         rf"{slot} = phi ptr \[ (%\d+), %\d+ \], \[ (%\d+), %(\d+) \], \[ \1, %\d+ \]",
     )
-    task, array, _ = descriptor(flow.blocks[scan])
+    # The caller can cap admission below the provider's physical slot count.
+    (occupied,) = flow.predecessors(scan)
+    task, array, _ = descriptor(flow.blocks[occupied])
+    (within,) = match(flow.blocks[scan][0], r"(%\d+) = icmp ugt i64 %1, %\d+")
+    match(flow.blocks[scan][1], rf"{candidate} = select i1 {within}, ptr {task}, ptr {previous}")
     require(
-        candidate == task and flow.edges[scan][0] == select,
+        flow.edges[occupied][0] == scan and flow.edges[scan] == [select],
         "slot selected on occupied edge",
     )
     require("@tasks)" in flow.definition(array), "not the worker task array")
@@ -295,13 +299,13 @@ def task_offsets(lines):
     return context, done, address, length
 
 
-def retirement(flow, lines, array, retire):
+def retirement(flow, lines, retire):
     context, done, address, length = task_offsets(lines)
     # A successful swap returns to the done test for that same task.
     swap = flow.site("@swapcontext(")
     block = flow.blocks[swap]
     result, machine = match(
-        block[-3], r"(%\d+) = call i32 @swapcontext\(ptr %\d+, ptr (%\d+)\).*"
+        block[-3], r"(%\d+) = (?:tail )?call i32 @swapcontext\(ptr %\d+, ptr (%\d+)\).*"
     )
     (test,) = match(block[-1], BRANCH)
     match(block[-2], rf"{test} = icmp eq i32 {result}, 0")
@@ -309,7 +313,7 @@ def retirement(flow, lines, array, retire):
     (task,) = match(dest, rf"{machine} = {GEP}(%\d+), i64 {context}")
     scan = flow.site(f"{task} = getelementptr")
     candidate, base, fd = descriptor(flow.blocks[scan])
-    require((candidate, base) == (task, array), "different dispatch task")
+    require(candidate == task and "@tasks)" in flow.definition(base), "different dispatch task")
     exit = flow.edges[scan][0]
     guard, abort = flow.edges[swap]
     require(
@@ -323,22 +327,23 @@ def retirement(flow, lines, array, retire):
     match(check[-2], rf"{test} = trunc (?:nuw )?i8 {value} to i1")
 
     release = flow.site(retire)
-    cleanup = flow.blocks[release]
+    cleanup_label = flow.edges[guard][0]
+    cleanup = flow.blocks[cleanup_label]
     closed(cleanup, fd)
-    (ptr,) = match(cleanup[4], rf"(%\d+) = {GEP}{task}, i64 {address}")
-    (region,) = match(cleanup[5], rf"(%\d+) = load ptr, ptr {ptr}, align \d+")
-    (field,) = match(cleanup[6], rf"(%\d+) = {GEP}{task}, i64 {length}")
-    (size,) = match(cleanup[7], rf"(%\d+) = load i64, ptr {field}, align \d+")
-    match(cleanup[8], rf"%\d+ = call i32 @munmap\(ptr {region}, i64 {size}\).*")
-    clear = cleanup.index(retire) - 1
-    match(cleanup[clear], rf"store ptr null, ptr {ptr}, align \d+")
-    require(clear > 8, "return before unmap")
-    require(
-        set(descriptor_writes(flow, [guard, release])) == {(release, 1)},
-        "unexpected retirement descriptor writes",
-    )
+    (ptr,) = match(cleanup[3], rf"(%\d+) = {GEP}{task}, i64 {address}")
+    (region,) = match(cleanup[4], rf"(%\d+) = load ptr, ptr {ptr}, align \d+")
+    (field,) = match(cleanup[5], rf"(%\d+) = {GEP}{task}, i64 {length}")
+    (size,) = match(cleanup[6], rf"(%\d+) = load i64, ptr {field}, align \d+")
+    match(cleanup[7], rf"%\d+ = (?:tail )?call i32 @munmap\(ptr {region}, i64 {size}\).*")
+    match(flow.blocks[release][0], rf"store ptr null, ptr {ptr}, align \d+")
+    require(flow.blocks[release][1] == retire, "return before unmap")
     require(flow.predecessors(guard) == {swap}, "unexpected entry to done test")
-    return flow.returns(guard, release, exit, [".free", ".retire"])
+    require(flow.edges[guard][1] == exit, "parked task enters cleanup")
+    for path in flow.paths(guard, cleanup_label, exit):
+        require(path[-1] == release, "retirement skips capacity return")
+        require(set(descriptor_writes(flow, path)) == {(cleanup_label, 1)},
+                "unexpected retirement descriptor writes")
+    return [".free", ".retire"], []
 
 
 def atomics(ir):
@@ -402,8 +407,9 @@ def atomics(ir):
     start = max(i for i in range(load) if lines[i].startswith("define "))
     end = lines.index("}", start)
     flow = Flow(lines[start + 1 : end])
-    array, (failed, started) = setup(flow, body, admit, exit, lines[rollback])
-    completed, parked = retirement(flow, lines, array, lines[retire])
+    _, (failed, started) = setup(flow, body, admit, exit, lines[rollback])
+    resume = function(lines, "NetAccept_resume")
+    completed, parked = retirement(Flow(resume), lines, lines[retire])
     paths = ", ".join(
         "[" + ", ".join(path) + "]" for path in [failed, started, completed, parked]
     )

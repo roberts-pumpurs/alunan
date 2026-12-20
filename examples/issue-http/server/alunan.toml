@@ -5,3 +5,4 @@ version = "0.1.0"
 [dependencies]
 issue_api = { path = "../../issue-api" }
 issue_http = { path = ".." }
+runtime = { path = "../../runtime" }

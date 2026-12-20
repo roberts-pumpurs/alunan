@@ -111,10 +111,13 @@ impl Function<'_> {
                 }
                 _ => return Err(format!("unknown host adapter {}", sig.name)),
             };
-            self.runtime(
-                name,
-                &["%out".into(), format!("%s{}", services(sig).count() - 1)],
-            );
+            let last = services(sig).count() - 1;
+            let mut args = vec!["%out".into()];
+            if sig.name == host::SERVE {
+                args.push(format!("%s{}", last - 1));
+            }
+            args.push(format!("%s{last}"));
+            self.runtime(name, &args);
             self.ret();
             self.finish_function(i, &params);
             return Ok(());

@@ -7,7 +7,9 @@ owns the sockets, switches tasks and handles backpressure.
 
 To follow a connection, read `main`, `worker` and `connection` in
 the server. The [worker loop](../../src/adr_0071_host_environments/native.c)
-starts one thread per available CPU. Each thread calls `serve`.
+starts one thread per available CPU. Each thread calls
+`withConnections(serve, connection)`. The [runtime package](../runtime/src/lib.alu)
+sets the connection limit, turn order and I/O budget.
 Search for `serve_connections` and `close_stream` in the network
 provider to see when the stream loan starts and ends. The
 `explain --host` command below prints those paths for the selected target.

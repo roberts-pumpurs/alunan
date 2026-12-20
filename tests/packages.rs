@@ -1002,9 +1002,10 @@ fn unused_service_is_not_a_launch_grant_and_missing_effect_is_rejected() {
     write(
         dir,
         "app.alu",
-        "use std::net::{NetAccept, TcpStream, NetClose, serve};
+        "use std::net::{NetAccept, TcpStream, NetClose, withConnections};
+         fn driver() -> Int { 0 }
          fn visit(s: &TcpStream) -> Unit {}
-         fn main() -> Int needs NetAccept, NetClose, Stall, Suspend { serve(visit) }",
+         fn main() -> Int needs NetAccept, NetClose, Stall, Suspend { withConnections(driver, visit) }",
     );
     let report = ok(dir, &["explain", "--host", "app.alu"]);
     let text = String::from_utf8(report.stdout).unwrap();
@@ -1473,7 +1474,8 @@ fn resolution_requires_authority_and_cannot_block_a_serving_worker() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
     let source = r#"
-use std::net::{TcpStream, Resolve, NetConnect, NetClose, NetAccept, serve, withResolvedConnection};
+use std::net::{TcpStream, Resolve, NetConnect, NetClose, NetAccept, withConnections, withResolvedConnection};
+fn driver() -> Int { 0 }
 fn visit(stream: &TcpStream) -> Int { 0 }
 fn connectPeer() -> Unit needs Resolve, NetConnect, NetClose, Stall, Suspend {
     discard withResolvedConnection(visit);
@@ -1481,7 +1483,7 @@ fn connectPeer() -> Unit needs Resolve, NetConnect, NetClose, Stall, Suspend {
 fn connection(stream: &TcpStream) -> Unit needs Resolve, NetConnect, NetClose, Stall, Suspend {
     connectPeer();
 }
-fn main() -> Int needs Resolve, NetAccept, NetConnect, NetClose, Stall, Suspend { serve(connection) }
+fn main() -> Int needs Resolve, NetAccept, NetConnect, NetClose, Stall, Suspend { withConnections(driver, connection) }
 "#;
     let checked = source
         .replace("withResolvedConnection", "withResolvedConnectionTo")
@@ -1952,11 +1954,12 @@ fn connect_can_suspend_and_serve_cannot_reenter_the_dispatcher() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
     let listener = r#"
-use std::net::{TcpStream, NetAccept, NetClose, serve};
+use std::net::{TcpStream, NetAccept, NetClose, withConnections};
+fn driver() -> Int { 0 }
 fn visitor(stream: &TcpStream) -> Unit {}
-fn helper() -> Int needs NetAccept, NetClose, Stall, Suspend { serve(visitor) }
+fn helper() -> Int needs NetAccept, NetClose, Stall, Suspend { withConnections(driver, visitor) }
 fn nested(stream: &TcpStream) -> Unit needs NetAccept, NetClose, Stall, Suspend { discard helper(); }
-fn main() -> Int needs NetAccept, NetClose, Stall, Suspend { serve(nested) }
+fn main() -> Int needs NetAccept, NetClose, Stall, Suspend { withConnections(driver, nested) }
 "#;
     let client = "use std::net::{TcpStream, NetConnect, NetClose, withConnection};
         fn visit(stream: &TcpStream) -> Int { 1 }
@@ -3594,6 +3597,56 @@ fn scoped_callbacks_borrow_records_and_their_byte_views() {
 }
 
 #[test]
+fn connection_operations_require_a_driver_on_every_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = "use std::net::{TcpStream, withConnections, NetAccept, NetClose};
+        fn step() -> Int needs NetAccept, Stall, Suspend {
+            NetAccept.resume(0, 1);
+            0
+        }
+        fn driver() -> Int needs NetAccept, Stall, Suspend { step() }
+        fn connection(stream: &TcpStream) -> Unit {}
+        fn main() -> Int needs NetAccept, NetClose, Stall, Suspend {
+            withConnections(driver, connection)
+        }";
+    write(dir.path(), "main.alu", src);
+    ok(dir.path(), &["check", "main.alu"]);
+    for outside in ["step()", "driver()"] {
+        let invalid = src.replace(
+            "withConnections(driver, connection)",
+            &format!("if {outside} == 0 {{ return 1; }} withConnections(driver, connection)"),
+        );
+        write(dir.path(), "main.alu", &invalid);
+        for cmd in ["check", "build", "run"] {
+            err(
+                dir.path(),
+                &[cmd, "main.alu"],
+                "require a withConnections driver",
+            );
+        }
+    }
+}
+
+#[test]
+fn connection_driver_cannot_use_ambient_output() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "main.alu",
+        r#"use std::net::{TcpStream, withConnections, NetAccept, NetClose};
+           use std::io::Stdout;
+           fn driver() -> Int needs Stdout { discard Stdout.line(b"driver"); 0 }
+           fn connection(stream: &TcpStream) -> Unit {}
+           fn main() -> Int needs NetAccept, NetClose, Stall, Suspend, Stdout {
+               withConnections(driver, connection)
+           }"#,
+    );
+    for cmd in ["check", "build", "run"] {
+        err(dir.path(), &[cmd, "main.alu"], "connection drivers require");
+    }
+}
+
+#[test]
 fn callback_record_loans_cannot_cross_workers_or_concurrent_connections() {
     let dir = tempfile::tempdir().unwrap();
     for program in [
@@ -3603,11 +3656,19 @@ fn callback_record_loans_cannot_cross_workers_or_concurrent_connections() {
              let s = Settings { live: true };
              parallel(bind(worker, &s))
          }",
-        "use std::net::{TcpStream, serve, NetAccept, NetClose};
+        "use std::net::{TcpStream, withConnections, NetAccept, NetClose};
+         fn driver(s: &Settings) -> Int { 0 }
+         fn connection(stream: &TcpStream) -> Unit {}
+         fn main() -> Int needs NetAccept, NetClose, Stall, Suspend {
+             let s = Settings { live: true };
+             withConnections(bind(driver, &s), connection)
+         }",
+        "use std::net::{TcpStream, withConnections, NetAccept, NetClose};
+         fn driver() -> Int { 0 }
          fn connection(s: &Settings, stream: &TcpStream) -> Unit {}
          fn main() -> Int needs NetAccept, NetClose, Stall, Suspend {
              let s = Settings { live: true };
-             serve(bind(connection, &s))
+             withConnections(driver, bind(connection, &s))
          }",
     ] {
         write(
@@ -3685,7 +3746,7 @@ fn socket_loans_require_the_provider_and_explicit_suspension() {
         ),
         (
             "fn release(socket: &Loan) -> Unit needs NetClose { discard NetClose.close(socket); }",
-            "require serve or withConnection",
+            "require withConnections or withConnection",
         ),
     ] {
         write(
@@ -5456,9 +5517,10 @@ fn check_child_permissions(dir: &Path, source: &str) {
         fn work(i: usize, total: usize) -> Int needs Spawn, ChildWait, SignalSend, Stall {{ helper() }}
         fn main() -> Int needs Threads, Spawn, ChildWait, SignalSend, Stall {{ parallel(work) }}"));
     err(dir, &["check", "child.alu"], "worker cannot supervise");
-    write(dir, "child.alu", &format!("use std::net::{{TcpStream, NetAccept, NetClose, serve}};\n{worker}
+    write(dir, "child.alu", &format!("use std::net::{{TcpStream, NetAccept, NetClose, withConnections}};
+fn driver() -> Int {{ 0 }}\n{worker}
         fn connection(stream: &TcpStream) -> Unit needs Spawn, ChildWait, SignalSend, Stall {{ discard helper(); }}
-        fn main() -> Int needs NetAccept, NetClose, Spawn, ChildWait, SignalSend, Stall, Suspend {{ serve(connection) }}"));
+        fn main() -> Int needs NetAccept, NetClose, Spawn, ChildWait, SignalSend, Stall, Suspend {{ withConnections(driver, connection) }}"));
     err(dir, &["check", "child.alu"], "worker cannot supervise");
 }
 

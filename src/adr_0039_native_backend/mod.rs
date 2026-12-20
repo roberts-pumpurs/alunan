@@ -1953,7 +1953,12 @@ static {result} alu_rust_{index}({view}) {{
         if sig.name == crate::host::SERVE && program.aliases.visibility.toolchain(&sig.span) {
             let slot = services(sig).count() - 1;
             let action = current().backend.adapter("NetAccept", "next")?;
-            writeln!(c, "    return {action}(s{slot}.ctx0, s{slot}.op0);\n}}").unwrap();
+            let driver = slot - 1;
+            writeln!(
+                c,
+                "    return {action}(s{driver}.ctx0, s{driver}.op0, s{slot}.ctx0, s{slot}.op0);\n}}"
+            )
+            .unwrap();
             continue;
         }
         if crate::host::line(sig, &program.aliases.visibility) {

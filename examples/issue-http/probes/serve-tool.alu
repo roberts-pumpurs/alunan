@@ -1,4 +1,5 @@
-use std::net::{TcpStream, NetAccept, NetClose, serve};
+use std::net::{TcpStream, NetAccept, NetClose, withConnections};
+fn driver() -> Int { 0 }
 use std::process::{Spawn, ChildWait, SignalSend, runTool};
 
 fn connection(stream: &TcpStream) -> Unit needs Spawn, ChildWait, SignalSend, Stall {
@@ -8,5 +9,5 @@ fn connection(stream: &TcpStream) -> Unit needs Spawn, ChildWait, SignalSend, St
 }
 
 fn main() -> Int needs NetAccept, NetClose, Spawn, ChildWait, SignalSend, Stall, Suspend {
-    serve(connection)
+    withConnections(driver, connection)
 }
