@@ -1,4 +1,4 @@
-"""Compare default and MLIR builds without running the examples.
+"""Compare default and selected backend builds without running the examples.
 
 Set ALUNAN to an absolute compiler path. With no patterns, build all
 tracked examples. Both builds must succeed, except for the HTTP probe
@@ -67,7 +67,7 @@ def targets(files):
 
 
 def build(compiler, target, backend, work, env):
-    flags = ("--backend", "mlir") if backend == "mlir" else ()
+    flags = ("--backend", backend) if backend != "default" else ()
     output = work / "out" / backend / target.source.with_suffix(".out")
     output.parent.mkdir(parents=True, exist_ok=True)
     command = [compiler, "build", *flags, *target.args]
@@ -93,8 +93,8 @@ def build(compiler, target, backend, work, env):
     return False
 
 
-def compare(compiler, selected, files, work):
-    for backend in ("default", "mlir"):
+def compare(compiler, selected, files, work, candidate):
+    for backend in ("default", candidate):
         for path in files:
             dest = work / backend / path
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -110,12 +110,12 @@ def compare(compiler, selected, files, work):
     failures = 0
     for target in selected:
         default = build(compiler, target, "default", work, env)
-        mlir = build(compiler, target, "mlir", work, env)
-        if default and mlir:
+        other = build(compiler, target, candidate, work, env)
+        if default and other:
             print("PASS", target.source, flush=True)
         else:
             failures += 1
-            rerun = shlex.join([sys.executable, __file__, str(target.source)])
+            rerun = shlex.join([sys.executable, __file__, "--backend", candidate, str(target.source)])
             print(f"Rerun: ALUNAN={shlex.quote(compiler)} {rerun}", file=sys.stderr)
     print(f"{len(selected)} targets, {failures} failed")
     return int(failures != 0)
@@ -125,6 +125,7 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
+    parser.add_argument("--backend", choices=("mlir", "llvm"), default="mlir")
     parser.add_argument("--list", action="store_true", help="list sources and build arguments")
     parser.add_argument(
         "patterns", nargs="*", help="source paths or quoted globs relative to examples/"
@@ -152,7 +153,7 @@ def main():
     out = ROOT / "target"
     out.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="mlir-examples-", dir=out) as directory:
-        return compare(compiler, selected, files, Path(directory))
+        return compare(compiler, selected, files, Path(directory), args.backend)
 
 
 if __name__ == "__main__":

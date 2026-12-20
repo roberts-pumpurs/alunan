@@ -76,7 +76,8 @@ def measure(name, source, args, data, expected, out, compiler):
     stdin.write_bytes(data)
     binaries = {}
     builds = {}
-    for backend, build in (("c", build_c), ("mlir", stdio.build)):
+    candidate = compiler or "mlir"
+    for backend, build in (("c", build_c), (candidate, stdio.build)):
         start = time.perf_counter_ns()
         if compiler:
             binaries[backend] = build_compiler(source, out / backend, backend)
@@ -84,8 +85,10 @@ def measure(name, source, args, data, expected, out, compiler):
             binaries[backend] = build(source, out / backend)
         builds[backend] = time.perf_counter_ns() - start
 
+    graph = out / candidate / "checked.dump"
     if compiler:
-        (out / "mlir/program.mlir").write_text(stdio.dump(source, "dump-mlir"))
+        graph = out / candidate / ("program.ll" if compiler == "llvm" else "program.mlir")
+        graph.write_text(stdio.dump(source, "dump-" + candidate))
         (out / "c/generated.c").write_text(stdio.dump(source, "dump-c"))
 
     def launch(backend):
@@ -108,9 +111,9 @@ def measure(name, source, args, data, expected, out, compiler):
         return {"backend": backend, "wall_ns": wall_ns, "cpu_ns": cpu_ns}
 
     launch("c")
-    launch("mlir")
+    launch(candidate)
     pairs = [
-        [launch(b) for b in (("mlir", "c") if i % 2 else ("c", "mlir"))]
+        [launch(b) for b in ((candidate, "c") if i % 2 else ("c", candidate))]
         for i in range(10)
     ]
     for b in binaries:
@@ -131,9 +134,7 @@ def measure(name, source, args, data, expected, out, compiler):
         "stdin_bytes": len(data),
         "stdin_sha256": bench.sha256(stdin),
         "stdout_sha256": hashlib.sha256(expected).hexdigest(),
-        "graph_sha256": bench.sha256(
-            out / ("mlir/program.mlir" if compiler else "mlir/checked.dump")
-        ),
+        "graph_sha256": bench.sha256(graph),
         "executable_sha256": {b: bench.sha256(p) for b, p in binaries.items()},
         "c_sha256": bench.sha256(out / "c/generated.c"),
         "build_ns": builds,
@@ -156,7 +157,7 @@ def main(out, compiler):
         "versions": {
             t: bench.output(t, "--version").splitlines()[:2]
             for t in (
-                ("mlir-translate",)
+                (("llvm-link", "opt", "llc") if compiler == "llvm" else ("mlir-translate",))
                 if compiler
                 else (
                     "clang",
@@ -186,9 +187,10 @@ def main(out, compiler):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--compiler", action="store_true", help="compare alunan build backends"
-    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--compiler", action="store_const", const="mlir", help="compare EmitC with C")
+    mode.add_argument("--llvm", dest="compiler", action="store_const", const="llvm",
+                      help="compare direct LLVM objects with C")
     parser.add_argument("out", type=Path)
     args = parser.parse_args()
     main(args.out, args.compiler)

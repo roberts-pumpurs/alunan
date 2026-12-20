@@ -2,6 +2,7 @@
 
 import os
 import runpy
+import shutil
 import subprocess as sp
 import sys
 import tempfile
@@ -171,8 +172,43 @@ class Examples(unittest.TestCase):
 
 
 class Compiler(Examples):
+    backend = "mlir"
+
     def binaries(self, source, out):
-        return [[build_compiler(source, out / b, b)] for b in ("c", "mlir")]
+        return [[build_compiler(source, out / b, b)] for b in ("c", self.backend)]
+
+
+class LLVM(Compiler):
+    backend = "llvm"
+
+    def test_build_without_c_compiler(self):
+        source = Path("scripts/mlir/scalar/fixtures/dynamic-slices.alu").resolve()
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            for name in ("llvm-link", "opt", "llc"):
+                (root / name).symlink_to(shutil.which(name))
+            # The Darwin linker and SDK queries are the only external tools
+            # this build should obtain through xcrun.
+            xcrun = root / "xcrun"
+            xcrun.write_text("""#!/bin/sh
+case "$*" in
+  "--find ld"|"--sdk macosx --show-sdk-path"|"--sdk macosx --show-sdk-version")
+    exec /usr/bin/xcrun "$@" ;;
+  *) exit 99 ;;
+esac
+""")
+            xcrun.chmod(0o755)
+            exe = root / "scan"
+            cmd = [os.environ["ALUNAN"], "build", "--backend", "llvm", source, "-o", exe]
+            env = dict(os.environ, PATH=work, HOME=work, XDG_CACHE_HOME=work)
+            sp.run(cmd, check=True, env=env, capture_output=True)
+            for arg, expected in [(b"KEY=x:y", 3), (b"=:x", 0), (b"\xff:abc", 1)]:
+                self.assertEqual(run([exe], [arg], b"", stdout=sp.PIPE), (expected, b"", b""))
+            (root / "llc").unlink()
+            failed = sp.run(cmd, env=env, capture_output=True)
+            self.assertEqual(failed.returncode, 2)
+            self.assertIn(b"llc", failed.stderr)
+            self.assertEqual(run([exe], [b"abc=:"], b"", stdout=sp.PIPE), (3, b"", b""))
 
 
 if __name__ == "__main__":
