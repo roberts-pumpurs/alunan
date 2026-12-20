@@ -57,7 +57,7 @@ const split = html.indexOf('</h1>') + 5;
 const example = split > 4 && !raw.slice(0, 400).includes('```alu')
   && referencedFunction(raw, linkedFiles);
 const groups = [
-  ['Start here',[['','Quickstart'],['tutorial','Build a package'],['testing','Write tests'],['rust','Rust interoperability'],['effect-chain','Effect chains'],['lean','Lean proofs']]],
+  ['Start here',[['','Quickstart'],['tutorial','Build a package'],['testing','Write tests'],['rust','Rust interoperability'],['effect-chain','Effect chains'],['system-effects','System effects and grants'],['lean','Lean proofs']]],
   ['Language reference',[['reference','Integers and control flow'],['reference/grammar','Grammar'],['reference/types','Types'],['reference/ownership','Ownership'],['reference/errors','Errors'],['reference/effects','Effects and grants'],['reference/modules','Modules'],['reference/concurrency','Workers']]],
   ['Design',[['host','Host services'],['adr','Decisions'],['roadmap','Roadmap'],['README','Design guide']]]
 ];

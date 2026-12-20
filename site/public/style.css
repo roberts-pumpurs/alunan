@@ -46,7 +46,7 @@ nav a { font-size: 1rem; font-weight: 600; gap: .3em; min-height: 44px; }
 .hero figure, .bounds figure { margin: 0; }
 .hero figure { box-shadow: .45rem .45rem 0 #d9c9ad; }
 .hero pre { font-size: clamp(.81rem, 1.05vw, .96rem); }
-.diagnostic {
+.diagnostic, .launch-grant {
   display: grid;
   gap: .45rem;
   padding: 1.1rem 1.5rem;
@@ -56,7 +56,9 @@ nav a { font-size: 1rem; font-weight: 600; gap: .3em; min-height: 44px; }
   line-height: 1.45;
 }
 .diagnostic strong { color: #ffa090; }
-.diagnostic code { overflow-wrap: anywhere; }
+.launch-grant { background: #20302b; border-color: #537365; }
+.launch-grant strong { color: #8ce7c3; }
+.diagnostic code, .launch-grant code { overflow-wrap: anywhere; }
 .diagnostic span { color: #edd7dd; }
 .contracts {
   grid-template-columns: repeat(2, minmax(0, 1fr));

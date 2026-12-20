@@ -1,0 +1,20 @@
+use std::fs::{PathPolicy, ReadDir, ReadFile, FsOpenRead, FsRead, FsClose, readInto};
+
+struct Config implements PathPolicy {
+    const pattern: Bytes = b"enabled"
+}
+
+fn enabled(file: &mut ReadFile<Config>) -> Bool needs FsRead<Config> {
+    let mut flag = [0u8; 1];
+    let Ok(n) = readInto(file, &mut flag) else { return false; };
+    n == 1 && flag[0] == b'1'
+}
+
+fn main(root: &ReadDir<Config>) -> Int
+    needs FsOpenRead<Config>, FsRead<Config>, FsClose<Config> {
+    let Ok(opened) = root.openRead(b"enabled") else { return 1; };
+    let mut file = move opened;
+    let on = enabled(&mut file);
+    match ReadFile.close(move file) { Ok(_) => {}, Err(_) => { return 1; }, };
+    if on { 0 } else { 1 }
+}

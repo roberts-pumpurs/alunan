@@ -120,6 +120,22 @@ const examples = [
     </section>
 
     <EffectFlow />
+    <section class="wrap block bounds" id="grants" aria-labelledby="grant-title">
+      <div>
+        <p class="label">Standard library · File access</p>
+        <h2 id="grant-title">Who picks the directory?</h2>
+        <p>The program names one file, <code>enabled</code>. The launcher chooses its directory. Run the same binary without a directory grant and it exits with status 2 before <code>main</code>.</p>
+        <p><code>enabled</code> can read an open file. Only its caller asks to open and close it. Remove <code>FsRead&lt;Config&gt;</code> and the compiler points to <code>readInto</code>.</p>
+        <a href="./docs/system-effects/">Try the file grant and trace other host effects →</a>
+      </div>
+      <Snippet file="examples/read-flag.alu" ranges={[[3,11]]}>
+        <div class="launch-grant">
+          <strong>Grant read access at launch</strong>
+          <code>ALUNAN_DIR_READ_Config="managed:$work/config" "$work/flag"</code>
+          <span>The policy allows only the file named enabled in that directory.</span>
+        </div>
+      </Snippet>
+    </section>
     <section class="wrap block proof" aria-labelledby="lean">
       <div><p class="label">Lean proofs</p>
       <h2 id="lean">Can a failed write return success?</h2>

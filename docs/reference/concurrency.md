@@ -34,6 +34,11 @@ The first argument selects which ready connection runs next. The second
 handles one borrowed stream. When a read blocks, the driver can resume
 another connection on the same thread.
 
+`Suspend` tells callers that a call may yield. The driver schedules TCP
+connections through `NetAccept.poll` and `NetAccept.resume`. Declaring
+`Suspend` on a new effect does not enroll it in that scheduler.
+See [what can yield](../system-effects.md#what-can-yield).
+
 The [WebSocket server](../../examples/websocket/src/bin/server.alu) also
 uses `parallel` to run a driver per worker. You can use scoped workers
 without importing the TCP scheduler.

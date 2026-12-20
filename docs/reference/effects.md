@@ -93,6 +93,9 @@ required grants without opening either directory.
 
 ## Native directory grants
 
+[Run a one-byte file reader](../system-effects.md) with and without a grant,
+then compare the two directory inputs below.
+
 ```alu
 use crate::policy::Store;
 ```

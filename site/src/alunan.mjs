@@ -13,7 +13,9 @@ const words = new Set(('allocator as attempt break comptime const continue copy 
   'fn for foreign from grant handle handler if impl implements import in let loop match move mut pub raise raises ' +
   'only return reviewed self without struct trait type use while with').split(' '));
 const services = new Set(('needs forbids Alloc Free Reset Stall Abort Panic Raise Suspend Wait Foreign ' +
-  'Stdout Stdin Stderr Entropy MonoNow Output Input').split(' '));
+  'Stdout Stdin Stderr Entropy MonoNow WallNow Output Input Threads ' +
+  'FsOpenRead FsRead FsClose FsOpenAppend FsAppend FsList FsInspect ' +
+  'NetAccept NetConnect NetClose NetReceive NetSend Resolve Spawn ChildWait SignalSend').split(' '));
 
 // Consume strings and comments before matching names inside them.
 const tokens = /(?<keyword>^(?:error|warning|note)(?=:))|(?<comment>\/\/[^\n]*)|(?<literal>b?"(?:\\.|[^"\\\n])*"|b?'(?:\\.|[^'\\\n])*')|(?<number>\b(?:0x[\da-fA-F_]+|[\d_]+)(?:[iu](?:8|16|32|64|size))?\b)|(?<name>[A-Za-z_]\w*)|(?<operator>::|->|=>|\.\.|[?&|!<>=+*/%-])/gm;

@@ -107,5 +107,5 @@ error: visitLines requires Alloc<A>
 | Which effect is missing? | `alunan check` |
 | Can a call allocate or wait? | [Declare what it forbids](rust.md#put-a-limit-on-the-call). |
 | Who supplies the operation? | `alunan explain --host` |
-| Can the process access this directory? | [Inspect the launch grants](reference/effects.md#host-bindings). |
+| Can the process access this directory? | [Try a directory grant](system-effects.md#run-the-same-binary-twice). |
 | Does the original write error reach the caller? | [Check the Lean proof](lean.md). |
