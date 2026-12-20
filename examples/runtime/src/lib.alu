@@ -1,9 +1,29 @@
 use std::net::NetAccept;
 use std::io::ReadError;
 
+pub struct Wakes { limit: usize, current: u32, pending: u32 }
+
+pub fn wake(tasks: &mut Wakes, slot: usize) -> Bool {
+    if slot >= tasks.limit || slot >= 32 { return false; }
+    tasks.pending = bitOr(tasks.pending, shiftLeft(1u32, slot));
+    true
+}
+
+pub fn cancel(tasks: &mut Wakes, slot: usize) -> Unit {
+    if slot < 32 {
+        let keep = bitXor(4294967295u32, shiftLeft(1u32, slot));
+        tasks.pending = bitAnd(tasks.pending, keep);
+        tasks.current = bitAnd(tasks.current, keep);
+    }
+}
+
+pub fn hasWork(tasks: &Wakes) -> Bool {
+    tasks.pending != 0u32
+}
+
 pub effect Tasks {
-    fn wait(limit: usize) -> Result<usize, ReadError>;
-    fn resume(slot: usize, budget: usize) -> Bool;
+    fn wait(tasks: &mut Wakes) -> Result<usize, ReadError>;
+    fn resume(slot: usize, budget: usize, tasks: &mut Wakes) -> Bool;
 }
 
 fn advance(slot: usize, limit: usize) -> usize {
@@ -14,20 +34,26 @@ fn advance(slot: usize, limit: usize) -> usize {
     0
 }
 
-// Give each ready slot one turn, rotating the first slot on each poll.
 pub fn roundRobin(limit: usize, budget: usize) -> Int needs Tasks, Stall {
-    if limit == 0 || budget == 0 { return 2; }
+    if limit == 0 || limit > 32 || budget == 0 { return 2; }
+    let mut tasks = Wakes { limit, current: 0u32, pending: 0u32 };
     let mut first = 0;
     loop {
-        let active = match Tasks.wait(limit) {
-            Ok(n) => n,
-            Err(_) => { return 2; },
-        };
-        if active == 0 { return 0; }
+        let Ok(active) = Tasks.wait(&mut tasks) else { return 2; };
+        if active == 0 && !hasWork(&tasks) { return 0; }
+        if !hasWork(&tasks) { return 2; }
+        tasks.current = tasks.pending;
+        tasks.pending = 0u32;
         let mut slot = first;
         let mut remaining = limit;
-        while remaining > 0 {
-            if !Tasks.resume(slot, budget) { return 2; }
+        while remaining > 0 && tasks.current != 0u32 {
+            if slot < 32 {
+                let bit = shiftLeft(1u32, slot);
+                if bitAnd(tasks.current, bit) != 0u32 {
+                    tasks.current = bitXor(tasks.current, bit);
+                    if !Tasks.resume(slot, budget, &mut tasks) { return 2; }
+                }
+            }
             slot = advance(slot, limit);
             remaining = remaining - 1;
         }
@@ -36,14 +62,15 @@ pub fn roundRobin(limit: usize, budget: usize) -> Int needs Tasks, Stall {
 }
 
 handler Connections implements Tasks {
-    fn wait(limit: usize) -> Result<usize, ReadError> needs NetAccept, Stall, Suspend {
+    fn wait(tasks: &mut Wakes) -> Result<usize, ReadError> needs NetAccept, Stall, Suspend {
         loop {
-            let Ok(active) = NetAccept.poll(limit) else { return Ok(0); };
-            if active > 0 { return Ok(active); }
+            let Ok(active) = NetAccept.poll(tasks.limit) else { return Ok(0); };
+            tasks.pending = NetAccept.ready();
+            if hasWork(tasks) { return Ok(active); }
         }
     }
 
-    fn resume(slot: usize, budget: usize) -> Bool needs NetAccept, Suspend {
+    fn resume(slot: usize, budget: usize, tasks: &mut Wakes) -> Bool needs NetAccept, Suspend {
         NetAccept.resume(slot, budget);
         true
     }

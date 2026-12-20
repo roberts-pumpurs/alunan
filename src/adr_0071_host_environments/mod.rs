@@ -445,7 +445,10 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 let svc = &program.interfaces[*service];
                 if svc.name == "zzAluHostNetAccept"
                     && visibility.toolchain(&svc.operations[0].span)
-                    && matches!(svc.operations[*slot].name.as_str(), "poll" | "resume")
+                    && matches!(
+                        svc.operations[*slot].name.as_str(),
+                        "poll" | "ready" | "resume"
+                    )
                 {
                     driver_ops.entry(index).or_insert(inst.site);
                     continue;
@@ -714,7 +717,7 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
             if let Some(&site) = driver_ops.get(&i) {
                 return Err(crate::diagnostic::Error::new(
                     body.sites[site].clone(),
-                    "NetAccept.poll and resume require a withConnections driver",
+                    "NetAccept.poll, ready and resume require a withConnections driver",
                 ));
             }
             pending.extend(

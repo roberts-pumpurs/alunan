@@ -50,6 +50,10 @@ handler must both be free of captures. The driver may use only `NetAccept`,
   slots below the limit (1 to 32) and returns the total active count.
   Active slots can have gaps. Lowering the limit leaves existing peers
   in their slots. Keep visiting those slots until they finish.
+* `NetAccept.ready()` returns a worker-local mask after polling. Bit zero
+  selects slot zero. New peers, expired deadlines, readiness events and
+  exhausted budgets all make a slot runnable. Consume the mask before
+  polling again. A slot number can later belong to another peer.
 * `NetAccept.resume(slot, budget)` runs a ready handler with a positive
   budget. Empty or waiting slots cost no handler calls.
 

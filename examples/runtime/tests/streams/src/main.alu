@@ -1,13 +1,19 @@
-use runtime::{Tasks, roundRobin};
+use runtime::{Tasks, Wakes, wake, hasWork, roundRobin};
 use std::io::{ReadError, Stdin, Stdout, writeAllWhenReady};
 
 handler Lines implements Tasks {
-    fn wait(limit: usize) -> Result<usize, ReadError> needs Stdin {
+    fn wait(tasks: &mut Wakes) -> Result<usize, ReadError> needs Stdin {
+        if hasWork(tasks) { return Ok(1); }
         let mut token = [0u8; 1];
-        Stdin.read(&mut token)
+        let n = Stdin.read(&mut token)?;
+        if n > 0 {
+            if token[0] != b'B' { discard wake(tasks, 0); }
+            if token[0] != b'A' { discard wake(tasks, 1); }
+        }
+        Ok(n)
     }
 
-    fn resume(slot: usize, budget: usize) -> Bool needs Stdout, Stall, Suspend {
+    fn resume(slot: usize, budget: usize, tasks: &mut Wakes) -> Bool needs Stdout, Stall, Suspend {
         let bytes = if slot == 0 { b"A" } else { b"B" };
         match writeAllWhenReady(bytes) {
             Ok(_) => true,

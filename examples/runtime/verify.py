@@ -90,7 +90,7 @@ def streams(compiler, runtime):
     assert bindings == {"Stdin.read", "Stdout.writeWhenReady"}, report
     binary = app / "streams"
     cli("build", "--locked", "-o", binary)
-    for data, expected in [(b"", b""), (b"x", b"AB"), (b"xyz", b"ABBAAB")]:
+    for data, expected in [(b"", b""), (b"x", b"AB"), (b"ABA", b"ABA"), (b"xyz", b"ABBAAB")]:
         result = subprocess.run([binary], env={}, input=data, capture_output=True,
                                 timeout=5, check=True)
         assert (result.stdout, result.stderr) == (expected, b""), result
@@ -109,6 +109,12 @@ def verify(compiler, work):
     shutil.copytree(PACKAGE / "src", runtime / "src")
     shutil.copy(PACKAGE / "alunan.toml", runtime)
     streams(compiler, runtime)
+    probe = runtime / "tests/wakes"
+    shutil.copytree(PACKAGE / "tests/wakes", probe, ignore=shutil.ignore_patterns("target"))
+    for command in (["run", "--locked"], ["build", "--locked", "-o", work / "probe"]):
+        subprocess.run([compiler, *command], cwd=probe, check=True, timeout=60)
+    subprocess.run([work / "probe"], env={}, check=True, timeout=5)
+    print("Self-wake, cancellation, coalescing and slot reuse passed.")
     app = work / "echo"
     (app / "src").mkdir(parents=True)
     (app / "src/main.alu").write_text(CALLER)

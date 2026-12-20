@@ -560,6 +560,7 @@ typedef struct {
   Visit visit;
   void *context;
   size_t page, count;
+  uint32_t ready;
   int64_t retry_at;
   intptr_t status;
 } Reactor;
@@ -698,15 +699,23 @@ static Result NetAccept_poll(void *ctx, size_t limit) {
   reactor.retry_at = retry_at;
   if (status)
     reactor.status = status;
+  reactor.ready = 0;
   for (unsigned i = 0; i < MAX_STREAMS; i++) {
     Task *s = &tasks[i];
     if (s->incoming.fd >= 0 && s->wait &&
         ((ready > 0 && fds[waiting[i]].revents) || (s->until && now >= s->until)))
       s->wait = 0;
+    if (s->incoming.fd >= 0 && !s->wait)
+      reactor.ready |= UINT32_C(1) << i;
   }
   if (atomic_load(&stopping))
     return (Result){.error = READ_ERROR, .value = ECANCELED};
   return (Result){.value = reactor.count};
+}
+
+// Only this worker can change its slots. No notification outlives a poll round.
+static uint32_t NetAccept_ready(void *ctx) {
+  return reactor.visit && !current_task ? reactor.ready : 0;
 }
 
 static uint8_t NetAccept_resume(void *ctx, size_t index, size_t budget) {
@@ -715,6 +724,7 @@ static uint8_t NetAccept_resume(void *ctx, size_t index, size_t budget) {
   Task *s = &tasks[index];
   if (s->incoming.fd < 0 || (s->wait && !atomic_load(&stopping)))
     return 0;
+  reactor.ready &= ~(UINT32_C(1) << index);
   s->budget = budget;
   current_task = s;
   switch_task(&reactor.dispatcher, &s->task, 0);

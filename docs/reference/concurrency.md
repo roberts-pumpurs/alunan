@@ -20,16 +20,22 @@ The parent checks for `A|B`. Remove the empty-slice guard and checking fails at 
 ## Schedule work without sockets
 
 ```alu
-use runtime::{Tasks, roundRobin};
+use runtime::{Tasks, Wakes, wake, hasWork, roundRobin};
 use std::io::{ReadError, Stdin, Stdout, writeAllWhenReady};
 
 handler Lines implements Tasks {
-    fn wait(limit: usize) -> Result<usize, ReadError> needs Stdin {
+    fn wait(tasks: &mut Wakes) -> Result<usize, ReadError> needs Stdin {
+        if hasWork(tasks) { return Ok(1); }
         let mut token = [0u8; 1];
-        Stdin.read(&mut token)
+        let n = Stdin.read(&mut token)?;
+        if n > 0 {
+            if token[0] != b'B' { discard wake(tasks, 0); }
+            if token[0] != b'A' { discard wake(tasks, 1); }
+        }
+        Ok(n)
     }
 
-    fn resume(slot: usize, budget: usize) -> Bool needs Stdout, Stall, Suspend {
+    fn resume(slot: usize, budget: usize, tasks: &mut Wakes) -> Bool needs Stdout, Stall, Suspend {
         let bytes = if slot == 0 { b"A" } else { b"B" };
         match writeAllWhenReady(bytes) {
             Ok(_) => true,
@@ -50,10 +56,12 @@ cd examples/runtime/tests/streams
 alunan explain --host --locked
 alunan build --locked -o streams
 printf xyz | ./streams
+printf ABA | ./streams
 ```
 
-Expect `ABBAAB`. Each byte starts a round. Slot 0 writes A and slot 1
+The first run prints `ABBAAB`. Each byte starts a round. Slot 0 writes A and slot 1
 writes B. The first slot rotates, so the rounds print AB, BA, AB.
+The second run prints `ABA`. Each A or B wakes only the named slot.
 EOF ends the loop. The host report lists only `Stdin.read` and
 `Stdout.writeWhenReady` as bindings.
 
@@ -64,23 +72,39 @@ the handler's write matters.
 
 ### Implement a task source
 
+```alu
+if !wake(tasks, slot) { return false; }
+```
+
+A wake requests another turn. If three events arrive for one slot,
+store the events in your handler. The scheduler records a single bit
+for that slot. It calls `resume` at most once per slot in a round.
+
 | Operation | Contract |
 | --- | --- |
-| `Tasks.wait(limit)` | Wait for work. Return a positive count to start a round, zero to finish or an error to stop with status 2. |
-| `Tasks.resume(slot, budget)` | Give a ready slot up to its budget of work. Skip idle slots. Return true to continue or false to stop with status 2. |
+| `Tasks.wait(tasks)` | Check `hasWork(tasks)` before blocking. Wake the slots that can run. Return zero when finished. An error or a positive count without wakes stops the driver with status 2. |
+| `wake(tasks, slot)` | Queue a turn. Returns false outside the configured range. |
+| `Tasks.resume(slot, budget, tasks)` | Advance one ready task. Return true to continue or false to stop with status 2. |
+| `cancel(tasks, slot)` | Clear the outstanding turn and any queued wake. The handler still owns cleanup and can wake the slot again. |
 
-The scheduler visits every slot from 0 through `limit - 1` once per
-round, even when only one is ready. Both arguments to `roundRobin` must
-be positive. A handler owns its pending work and decides how to wait.
-A blocking read in this example holds the calling thread. Declaring
-`Suspend` alone cannot interrupt it.
+Use 1 to 32 slots and a positive budget. The driver snapshots pending
+wakes before dispatch. A wake during `resume` goes into the next snapshot.
+Even a self-wake just before returning survives. The [wake test](../../examples/runtime/tests/wakes/src/main.alu)
+cancels slot 31, wakes slot 0 twice and later reuses slot 31.
 
-Rust's [futures design](https://rust-lang.github.io/rfcs/2592-futures.html)
-leaves executor choice open. A pending future arranges a
-[wakeup](https://doc.rust-lang.org/std/task/struct.Waker.html) to request
-another poll. Here the handler waits for a batch of work. There is no
-per-task wake handle. Scanning every slot keeps the interface small
-but costs a full pass even for a sparse set of ready tasks.
+### What the wake guarantees
+
+Rust's [Waker](https://doc.rust-lang.org/std/task/struct.Waker.html)
+allows notifications from another thread. Alunan lends the handler
+a mutable wake set on one worker. It cannot retain that borrow after
+the call. The native TCP provider checks readiness, timeouts and
+budget yields during each poll. The scheduler checks up to 32 bits
+but calls only ready slots. A blocking stdin read still holds the thread.
+
+[Tokio's experience with starvation](https://tokio.rs/blog/2020-04-preemption)
+illustrates why a busy task needs a budget even when its I/O never blocks.
+The TCP provider enforces the I/O budget. Custom handlers must honor
+their own budgets. CPU loops run until they return or yield.
 
 ## Choose a TCP scheduler
 
@@ -99,7 +123,7 @@ The first argument selects which ready connection runs next. The second
 handles one borrowed stream. When a read blocks, the driver can resume
 another connection on the same thread.
 
-`Suspend` tells callers that a call may yield. The TCP handler waits and resumes through `NetAccept.poll` and `NetAccept.resume`. The same roundRobin function drives both examples.
+`Suspend` tells callers that a call may yield. The TCP handler waits and resumes through `NetAccept.poll` and `NetAccept.resume`. The same `roundRobin` function drives both examples.
 See [what can yield](../system-effects.md#what-can-yield).
 
 The [WebSocket server](../../examples/websocket/src/bin/server.alu) also

@@ -206,6 +206,10 @@ void alu_NetAccept_poll(uint64_t *out, void *ctx, uint64_t *limit) {
   result(out, NetAccept_poll(ctx, *limit));
 }
 
+void alu_NetAccept_ready(uint64_t *out, void *ctx) {
+  *out = NetAccept_ready(ctx);
+}
+
 void alu_NetAccept_resume(uint64_t *out, void *ctx, uint64_t *slot, uint64_t *budget) {
   *out = NetAccept_resume(ctx, *slot, *budget);
 }

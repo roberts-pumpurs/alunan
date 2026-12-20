@@ -1,0 +1,46 @@
+use runtime::{Tasks, Wakes, wake, cancel, hasWork, roundRobin};
+use std::io::ReadError;
+
+handler Probe(step: &mut usize) implements Tasks {
+    fn wait(tasks: &mut Wakes) -> Result<usize, ReadError> {
+        if step == 0 {
+            if wake(tasks, 32) { return Err(ReadError.BindingError); }
+            discard wake(tasks, 0);
+            discard wake(tasks, 31);
+            discard wake(tasks, 0);
+            return Ok(2);
+        }
+        if hasWork(tasks) { return Ok(1); }
+        if step == 3 { return Ok(0); }
+        Err(ReadError.BindingError)
+    }
+
+    fn resume(slot: usize, budget: usize, tasks: &mut Wakes) -> Bool {
+        if budget != 7 { return false; }
+        if step == 0 && slot == 0 {
+            step += 1;
+            discard wake(tasks, 31);
+            cancel(tasks, 31);
+            discard wake(tasks, 0);
+            discard wake(tasks, 0);
+            return true;
+        }
+        if step == 1 && slot == 0 {
+            step += 1;
+            discard wake(tasks, 31);
+            return true;
+        }
+        if step == 2 && slot == 31 {
+            step += 1;
+            return true;
+        }
+        false
+    }
+}
+
+fn main() -> Int needs Stall {
+    let mut step = 0;
+    let status = handle roundRobin(32, 7) with Probe(&mut step);
+    if step != 3 { return 1; }
+    status
+}
