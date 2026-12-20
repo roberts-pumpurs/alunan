@@ -3,6 +3,7 @@
 #define _XOPEN_SOURCE 700
 #define _DARWIN_C_SOURCE 1
 #define ALU_NETWORK
+#define ALU_EXTERNAL_STOPPING
 #define ALU_PARALLEL
 #include "../runtime.c"
 #include "../../adr_0071_host_environments/native.c"

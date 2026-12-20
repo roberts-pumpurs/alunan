@@ -99,12 +99,13 @@ pub fn link(
                     include_str!(concat!(env!("OUT_DIR"), "/managed.ll")),
                 ),
                 (
-                    "platform.ll",
-                    include_str!(concat!(env!("OUT_DIR"), "/platform.ll")),
-                ),
-                (
                     "network.ll",
                     include_str!(concat!(env!("OUT_DIR"), "/network.ll")),
+                ),
+                // --only-needed sees both providers before their shared stop flag.
+                (
+                    "platform.ll",
+                    include_str!(concat!(env!("OUT_DIR"), "/platform.ll")),
                 ),
             ] {
                 let path = file(name);

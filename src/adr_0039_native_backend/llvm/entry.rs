@@ -51,7 +51,9 @@ impl Function<'_> {
         } else {
             usize::from(one)
         };
-        let stop = one || split || uses("FsInspect_beginTree");
+        let shared = host.names.contains("SharedRead");
+        let transfer = host.names.contains("HandleExport");
+        let stop = one || split || shared || uses("FsInspect_beginTree");
         let capture = if uses("Spawn_capturePair") {
             2
         } else {
@@ -64,7 +66,7 @@ impl Function<'_> {
         {
             providers.push("managed");
         }
-        if stop || host.names.contains("Spawn") || threads != 0 {
+        if stop || transfer || host.names.contains("Spawn") || threads != 0 {
             providers.push("platform");
         }
         if network {
@@ -89,6 +91,8 @@ impl Function<'_> {
             ("managed_list", host.names.contains("FsList")),
             ("managed_walk", host.names.contains("FsInspect")),
             ("platform_stop", stop),
+            ("platform_shared", shared),
+            ("platform_transfer", transfer),
             ("platform_spawn", uses("Spawn_run")),
             ("net_parallel", parallel),
             ("net_connect", host.names.contains("NetConnect")),
@@ -134,6 +138,7 @@ impl Function<'_> {
     fn streams(&mut self, sig: &Signature, managed: bool) {
         let network = self.module.host.network;
         let has = |s: &str| self.module.host.names.contains(s);
+        let transfer = has("HandleExport");
         let output = has("Stdout") || has("Stderr");
         let mask =
             u8::from(has("Stdin")) + 2 * u8::from(has("Stdout")) + 4 * u8::from(has("Stderr"));
@@ -146,6 +151,7 @@ impl Function<'_> {
         if mask != 0
             && !network
             && (managed
+                || transfer
                 || sig.params.iter().any(|(_, t)| {
                     matches!(t, Ty::AppendDir(_)) && crate::host::native(self.program)
                 }))
@@ -240,13 +246,16 @@ impl Function<'_> {
         }
         self.service_arguments(sig, &mut args);
         let check = self.alloca(8);
-        for service in &providers {
+        for (index, service) in providers.iter().enumerate() {
             self.runtime(&format!("{service}_prepare"), std::slice::from_ref(&check));
             let status = self.value(format!("load i64, ptr {check}"));
             let ok = self.value(format!("icmp eq i64 {status}, 0"));
             self.emit(format!(
                 "br i1 {ok}, label %{service}_ok, label %{service}_denied\n{service}_denied:"
             ));
+            for ready in providers[..index].iter().rev() {
+                self.runtime(&format!("{ready}_finish"), std::slice::from_ref(&check));
+            }
             self.close_directories(&dirs, "2");
             self.emit(format!("ret i32 2\n{service}_ok:"));
         }

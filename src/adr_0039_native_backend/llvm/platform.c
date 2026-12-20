@@ -6,6 +6,8 @@ extern const uint64_t alu_platform_spawn;   // Spawn.run
 extern const uint64_t alu_platform_capture; // 0 none, 1 capture, 2 capturePair
 extern const uint64_t alu_platform_threads; // 0 none, 1 one or all, 2 all
 extern const uint64_t alu_platform_stop;    // Install shutdown handlers without Spawn.
+extern const uint64_t alu_platform_shared, alu_platform_transfer;
+extern const uint64_t alu_tag_SharedError, alu_tag_TransferError;
 extern const uint64_t alu_tag_RandomError, alu_tag_ClockError;
 extern const uint64_t alu_tag_ChildError, alu_tag_ToolError;
 
@@ -35,6 +37,21 @@ extern const uint64_t alu_tag_ChildError, alu_tag_ToolError;
 #define ToolError_Denied CASE(ToolError, 1)
 #define ToolError_Invalid CASE(ToolError, 2)
 #define ToolError_Capture(n) PAYLOAD(ToolError, 3, n)
+
+#define SharedError_Range CASE(SharedError, 0)
+#define SharedError_Cancelled CASE(SharedError, 1)
+#define TransferError_Pair(n) PAYLOAD(TransferError, 0, n)
+#define TransferError_Send(n) PAYLOAD(TransferError, 1, n)
+#define TransferError_Receive(n) PAYLOAD(TransferError, 2, n)
+#define TransferError_Truncated CASE(TransferError, 3)
+#define TransferError_InvalidGrant CASE(TransferError, 4)
+#define TransferError_Read(n) PAYLOAD(TransferError, 5, n)
+#define TransferError_Close(n) PAYLOAD(TransferError, 6, n)
+#define TransferError_SendClose(n) PAYLOAD(TransferError, 7, n)
+#define TransferError_ReceiveClose(n) PAYLOAD(TransferError, 8, n)
+#define TransferError_TruncatedClose CASE(TransferError, 9)
+#define TransferError_InvalidGrantClose CASE(TransferError, 10)
+#define TransferError_ReadClose(n) PAYLOAD(TransferError, 11, n)
 
 // All fields, including Bool and u32, occupy a full LLVM slot.
 typedef struct { uint64_t ticks; } Mark;
@@ -68,6 +85,9 @@ typedef struct { const WorkerCut *data; size_t len; } WorkerCuts;
 #define ALU_CUT_WORKERS
 #include "../../adr_0071_host_environments/native.c"
 
+#include "../../adr_0071_host_environments/shared.c"
+#include "../../adr_0071_host_environments/transfer.c"
+
 #define ALU_RUN_CHILD
 #define ALU_TOOL
 #define ALU_TOOL_PAIR
@@ -100,6 +120,8 @@ static int child_grants(void) {
 
 void alu_platform_prepare(uint64_t *out) {
   *out = 2;
+  if (alu_platform_transfer && !transfer_grant())
+    return;
   if (alu_platform_threads) {
     const char *grant = getenv("ALUNAN_THREADS");
     if (!grant || (strcmp(grant, "all") &&
@@ -115,12 +137,16 @@ void alu_platform_prepare(uint64_t *out) {
         sigaction(SIGTERM, &action, NULL))
       return;
   }
+  if (alu_platform_shared && !attach_shared())
+    return;
   *out = 0;
 }
 
-void alu_platform_finish(uint64_t *out) { *out = 0; }
+void alu_platform_finish(uint64_t *out) {
+  *out = alu_platform_shared && detach_shared();
+}
 
-// The tree walker and thread callbacks observe the same cancellation flag.
+// All providers must observe the flag set by the installed signal handler.
 _Atomic int *alu_platform_stopping(void) { return &stopping; }
 
 static Bytes bytes(const uint64_t *arg) {
@@ -136,6 +162,14 @@ void alu_Stdout_writeWhenReady(uint64_t *out, void *ctx, uint64_t *src) {
 }
 void alu_Stderr_writeWhenReady(uint64_t *out, void *ctx, uint64_t *src) {
   Result r = Stderr_writeWhenReady(ctx, bytes(src));
+  memcpy(out, &r, sizeof r);
+}
+void alu_SharedRead_byte(uint64_t *out, void *ctx, uint64_t *offset) {
+  Result r = SharedRead_byte(ctx, *offset);
+  memcpy(out, &r, sizeof r);
+}
+void alu_HandleExport_transfer(uint64_t *out, void *ctx, uint64_t *dest) {
+  Result r = HandleExport_transfer(ctx, array(dest));
   memcpy(out, &r, sizeof r);
 }
 void alu_Entropy_fill(uint64_t *out, void *ctx, uint64_t *dest) {
