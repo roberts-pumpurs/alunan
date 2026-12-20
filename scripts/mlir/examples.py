@@ -1,4 +1,4 @@
-"""Compare default and selected backend builds without running the examples.
+"""Compare C and selected backend builds without running the examples.
 
 Set ALUNAN to an absolute compiler path. With no patterns, build all
 tracked examples. Both builds must succeed, except for the HTTP probe
@@ -67,10 +67,9 @@ def targets(files):
 
 
 def build(compiler, target, backend, work, env):
-    flags = ("--backend", backend) if backend != "default" else ()
     output = work / "out" / backend / target.source.with_suffix(".out")
     output.parent.mkdir(parents=True, exist_ok=True)
-    command = [compiler, "build", *flags, *target.args]
+    command = [compiler, "build", "--backend", backend, *target.args]
     result = subprocess.run(
         [*command, "-o", output],
         cwd=work / backend / target.cwd,
@@ -94,7 +93,7 @@ def build(compiler, target, backend, work, env):
 
 
 def compare(compiler, selected, files, work, candidate):
-    for backend in ("default", candidate):
+    for backend in ("c", candidate):
         for path in files:
             dest = work / backend / path
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -109,9 +108,9 @@ def compare(compiler, selected, files, work, candidate):
     env.setdefault("RUSTUP_HOME", Path.home() / ".rustup")
     failures = 0
     for target in selected:
-        default = build(compiler, target, "default", work, env)
+        reference = build(compiler, target, "c", work, env)
         other = build(compiler, target, candidate, work, env)
-        if default and other:
+        if reference and other:
             print("PASS", target.source, flush=True)
         else:
             failures += 1

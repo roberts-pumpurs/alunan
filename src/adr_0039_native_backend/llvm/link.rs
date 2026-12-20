@@ -1,5 +1,22 @@
 use super::*;
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+pub const MLIR_TOOLS: &[&str] = &["alunan-opt", "mlir-translate", "llvm-link", "opt", "llc"];
+
+// Resolve the whole toolchain together. A partial installation must never
+// pick up a different LLVM version from PATH.
+pub fn tool_dir() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("cannot locate compiler: {e}"))?;
+    if let Some(bin) = exe.parent().filter(|dir| dir.ends_with("bin")) {
+        return Ok(bin.with_file_name("libexec").join("alunan"));
+    }
+    // Cargo places development binaries in debug/ or release/.
+    Ok(PathBuf::new())
+}
 
 fn run(command: &mut Command, trace: bool) -> Result<(), String> {
     if trace {
@@ -36,6 +53,7 @@ pub fn link(
             current().name
         ));
     }
+    let tools = tool_dir()?;
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let file = |name: &str| dir.path().join(name);
     let output = generate(program, lowering)?;
@@ -47,14 +65,14 @@ pub fn link(
         fs::write(&source, app).map_err(|e| e.to_string())?;
         let lowered = file("lowered.mlir");
         run(
-            Command::new("alunan-opt")
+            Command::new(tools.join("alunan-opt"))
                 .arg(source)
                 .args(["--alunan-to-llvm", "--mlir-print-debuginfo", "-o"])
                 .arg(&lowered),
             trace,
         )?;
         run(
-            Command::new("mlir-translate")
+            Command::new(tools.join("mlir-translate"))
                 .arg("--mlir-to-llvmir")
                 .arg(lowered)
                 .arg("-o")
@@ -63,7 +81,7 @@ pub fn link(
         )?;
     }
     if mlir || !board {
-        let mut link = Command::new("llvm-link");
+        let mut link = Command::new(tools.join("llvm-link"));
         link.arg(&input);
         if mlir {
             link.arg(file("app.ll"));
@@ -97,7 +115,7 @@ pub fn link(
         input = file("linked.bc");
         run(link.arg("-o").arg(&input), trace)?;
     }
-    let mut opt = Command::new("opt");
+    let mut opt = Command::new(tools.join("opt"));
     if board {
         // The small board HAL passes state through nested callbacks. Inlining
         // exposes their fixed targets and keeps the foreground instruction bound.
@@ -121,7 +139,7 @@ pub fn link(
     let optimized = file("optimized.bc");
     run(opt.arg(input).arg("-o").arg(&optimized), trace)?;
     let obj = file("command.o");
-    let mut llc = Command::new("llc");
+    let mut llc = Command::new(tools.join("llc"));
     if board {
         llc.args([
             "-mtriple=thumbv6m-none-eabi",

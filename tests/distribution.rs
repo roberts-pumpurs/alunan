@@ -37,10 +37,14 @@ fn verify(mut command: Command) {
 }
 
 #[test]
-fn copied_compiler_checks_and_runs_without_tools_and_explains_a_missing_sdk() {
+fn installed_compiler_uses_its_own_tools_and_only_needs_the_sdk_for_builds() {
     let work = tempfile::tempdir().unwrap();
     let root = work.path();
-    let binary = root.join("installed alunan");
+    let install = root.join("installed prefix");
+    let tools = install.join("libexec/alunan");
+    fs::create_dir_all(&tools).unwrap();
+    fs::create_dir(install.join("bin")).unwrap();
+    let binary = install.join("bin/alunan");
     fs::copy(env!("CARGO_BIN_EXE_alunan"), &binary).unwrap();
     fs::write(
         root.join("pilot.alu"),
@@ -55,6 +59,13 @@ fn copied_compiler_checks_and_runs_without_tools_and_explains_a_missing_sdk() {
     let mut run = isolated(&binary, root);
     run.args(["run", "pilot.alu", "ark"]);
     verify(run);
+    for tool in ["alunan-opt", "mlir-translate", "llvm-link", "opt", "llc"] {
+        let path = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|dir| dir.join(tool))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| panic!("missing {tool} in PATH"));
+        std::os::unix::fs::symlink(path.canonicalize().unwrap(), tools.join(tool)).unwrap();
+    }
     let build = isolated(&binary, root)
         .args(["build", "pilot.alu", "-o", "native"])
         .output()
@@ -74,8 +85,25 @@ fn copied_compiler_checks_and_runs_without_tools_and_explains_a_missing_sdk() {
     assert!(build.status.success(), "{build:?}");
     let trace = String::from_utf8(build.stderr).unwrap();
     assert!(
-        trace.contains("Apple clang version") && trace.contains("macOS SDK"),
+        trace.contains("libexec/alunan/alunan-opt") && trace.contains("macOS SDK"),
         "{trace}"
+    );
+    // A native run must fail on an incomplete bundle even with LLVM on PATH.
+    fs::remove_file(tools.join("mlir-translate")).unwrap();
+    fs::write(
+        root.join("threads.alu"),
+        "use std::thread::Threads; fn main() -> Unit needs Threads { discard Threads.count(); }",
+    )
+    .unwrap();
+    let run = Command::new(&binary)
+        .current_dir(root)
+        .args(["run", "threads.alu"])
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(2), "{run:?}");
+    assert!(
+        String::from_utf8_lossy(&run.stderr).contains("libexec/alunan/mlir-translate"),
+        "{run:?}"
     );
     let standalone = tempfile::tempdir().unwrap();
     let native = standalone.path().join("grep");

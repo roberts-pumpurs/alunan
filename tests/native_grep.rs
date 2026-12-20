@@ -43,7 +43,14 @@ fn native_grep_matches_the_reference_and_interpreter_at_both_optimization_levels
         .unwrap();
     let trace = String::from_utf8_lossy(&build.stderr);
     assert!(build.status.success(), "{trace}");
-    assert!(trace.contains("clang") && trace.contains("macOS SDK"));
+    assert!(trace.contains("alunan-opt") && trace.contains("macOS SDK"));
+    let optimized_c = exe.with_file_name("grep-c");
+    let build = Command::new(ALUNAN)
+        .args(["build", "--backend", "c", PILOT, "-o"])
+        .arg(&optimized_c)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{build:?}");
     let dump = Command::new(ALUNAN)
         .args(["dump-c", PILOT])
         .output()
@@ -79,7 +86,7 @@ fn native_grep_matches_the_reference_and_interpreter_at_both_optimization_levels
                 .args(["-a", "-F", "ark"]),
             input,
         );
-        for path in [&exe, &unoptimized] {
+        for path in [&exe, &optimized_c, &unoptimized] {
             let native = run(Command::new(path).arg("ark"), input);
             assert_eq!(native, reference, "{path:?}, input length {}", input.len());
         }
@@ -91,12 +98,13 @@ fn native_grep_matches_the_reference_and_interpreter_at_both_optimization_levels
             b""
         };
         let interpreted = run(Command::new(ALUNAN).args(["run", PILOT]).args(args), input);
-        for path in [&exe, &unoptimized] {
+        for path in [&exe, &optimized_c, &unoptimized] {
             let native = run(Command::new(path).args(args), input);
             assert_eq!(native, interpreted, "{path:?}, {args:?}");
         }
     }
     fs::remove_file(unoptimized).unwrap();
+    fs::remove_file(optimized_c).unwrap();
     fs::remove_file(exe).unwrap();
 }
 

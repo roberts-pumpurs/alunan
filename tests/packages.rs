@@ -3931,7 +3931,10 @@ fn targets_report_missing_executables_without_running_tools() {
         .find(|line| line.starts_with("thumbv6m-none-eabi "))
         .unwrap();
     assert!(
-        thumb.contains("no runner") && thumb.ends_with("missing from PATH: zig"),
+        thumb.contains("no runner")
+            && thumb.ends_with(
+                "missing from PATH: zig, alunan-opt, mlir-translate, llvm-link, opt, llc"
+            ),
         "{thumb}"
     );
     assert!(!path.join("probe").exists());

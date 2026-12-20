@@ -77,7 +77,7 @@ def sample(compiler, app, case, first):
         shutil.copytree(PACKAGE / "src", vendor / "src")
         shutil.copyfile(PACKAGE / "alunan.toml", vendor / "alunan.toml")
 
-    build = subprocess.run([compiler, "build", *LOCKED, "--trace", "-o", "probe"],
+    build = subprocess.run([compiler, "build", "--backend", "c", *LOCKED, "--trace", "-o", "probe"],
                            cwd=app, env=env, capture_output=True, text=True, timeout=120)
     require(build.returncode == 0 and "reuse native executable" not in build.stderr, build)
     if first and case == "core":

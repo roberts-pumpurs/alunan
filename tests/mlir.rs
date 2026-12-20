@@ -37,6 +37,35 @@ fn checking_precedes_translation_and_failed_translation_preserves_the_output() {
 }
 
 #[test]
+fn thumb_build_requires_mlir_before_linking_firmware() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("dma.alu"),
+        include_str!("../examples/weather/dma.alu"),
+    )
+    .unwrap();
+    let build = Command::new(ALUNAN)
+        .current_dir(dir.path())
+        .env("PATH", dir.path())
+        .args([
+            "build",
+            "--target",
+            "thumbv6m-none-eabi",
+            "dma.alu",
+            "-o",
+            "firmware",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(build.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&build.stderr).contains("alunan-opt"),
+        "{build:?}"
+    );
+    assert!(!dir.path().join("firmware").exists());
+}
+
+#[test]
 fn unsupported_targets_preserve_the_output_without_falling_back_to_c() {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("command");

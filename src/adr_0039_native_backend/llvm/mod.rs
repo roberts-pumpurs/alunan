@@ -19,7 +19,7 @@ mod memory;
 mod results;
 mod scalar;
 mod thumb;
-pub use link::link;
+pub use link::{MLIR_TOOLS, link, tool_dir};
 
 #[derive(Default)]
 struct Module {

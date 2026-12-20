@@ -26,6 +26,16 @@ pub enum Backend {
     Wasi(&'static str),
     Thumb,
 }
+
+impl Backend {
+    pub fn uses_mlir(self) -> bool {
+        match self {
+            Self::Darwin | Self::Thumb => true,
+            Self::Linux(_) | Self::Wasi(_) => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Target {
     pub name: &'static str,
@@ -88,18 +98,20 @@ pub fn current() -> Target {
 pub fn maximum() -> usize {
     usize::MAX >> (usize::BITS - current().bits)
 }
-fn installed(tool: &str) -> bool {
+fn executable(file: &std::path::Path) -> bool {
     use rustix::fs::{Access, access};
-    std::env::var_os("PATH").is_some_and(|path| {
-        std::env::split_paths(&path).any(|dir| {
-            let file = dir.join(tool);
-            file.is_file() && access(file, Access::EXEC_OK).is_ok()
-        })
-    })
+    file.is_file() && access(file, Access::EXEC_OK).is_ok()
 }
 
-pub fn list() -> String {
+fn installed(tool: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| executable(&dir.join(tool))))
+}
+
+pub fn list() -> Result<String, String> {
+    use crate::adr_0039_native_backend::llvm;
     use std::fmt::Write;
+    let dir = llvm::tool_dir()?;
     let mut out = String::new();
     for target in TARGETS {
         let tools: &[&str] = match target.backend {
@@ -107,12 +119,17 @@ pub fn list() -> String {
             Backend::Linux(_) | Backend::Thumb => &["zig"],
             Backend::Wasi(_) => &["zig", "wasm-tools"],
         };
+        let mlir = if target.backend.uses_mlir() {
+            llvm::MLIR_TOOLS
+        } else {
+            &[]
+        };
         write!(
             out,
             "{}  {}-bit little-endian  check  build ({})",
             target.name,
             target.bits,
-            tools.join(", ")
+            [tools, mlir].concat().join(", ")
         )
         .unwrap();
         if target.backend == Backend::Thumb {
@@ -123,6 +140,16 @@ pub fn list() -> String {
             .copied()
             .filter(|tool| !installed(tool))
             .collect::<Vec<_>>();
+        let mut missing_bundled = Vec::new();
+        for &tool in mlir {
+            if dir.is_absolute() {
+                if !executable(&dir.join(tool)) {
+                    missing_bundled.push(tool);
+                }
+            } else if !installed(tool) {
+                missing.push(tool);
+            }
+        }
         if target.name == NATIVE {
             out.push_str("  run (native default)");
         } else if matches!(target.backend, Backend::Wasi(_)) {
@@ -136,9 +163,18 @@ pub fn list() -> String {
         if !missing.is_empty() {
             write!(out, "  missing from PATH: {}", missing.join(", ")).unwrap();
         }
+        if !missing_bundled.is_empty() {
+            write!(
+                out,
+                "  missing from {}: {}",
+                dir.display(),
+                missing_bundled.join(", ")
+            )
+            .unwrap();
+        }
         out.push('\n');
     }
-    out
+    Ok(out)
 }
 pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
     let target = current();

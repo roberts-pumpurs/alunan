@@ -150,7 +150,7 @@ def verify(work, install):
             raise AssertionError((version, plan))
         print(f"roles {version}: only Stdout.line through inherited stdout")
         native = work / f"client-{version}"
-        run(home, app, compiler, "build", "--locked", "--bin", "client", "-o", native, tools=True)
+        run(home, app, compiler, "build", "--backend", "c", "--locked", "--bin", "client", "-o", native, tools=True)
         if lock.read_bytes() != original:
             raise AssertionError(f"Locked commands changed {lock}")
         size = sum(p.stat().st_size for p in (app / "vendor").rglob("*") if p.is_file())
