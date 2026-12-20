@@ -6,48 +6,23 @@ import Snippet from '../Snippet.astro';
 const examples = [
   {
     id: 'allocation', title: 'Allocation is an effect',
-    copy: 'Alloc<A> lets the buffer grow. Free<A> lets the function release its storage. On an error, errdefer frees the buffer. On success, move gives it to the caller.',
+    copy: 'Growing the buffer needs Alloc<A>. Free<A> lets build release the storage on failure. On success, the caller takes ownership.',
     file: 'tests/programs/owned-result.alu', ranges: [[4,13]]
   },
   {
-    id: 'cleanup', title: 'Cleanup on every exit',
-    copy: 'The caller owns the buffer. The deferred cleanup runs on success and on a write error.',
+    id: 'cleanup', title: 'Follow effects through a call',
+    copy: 'Calling build brings Alloc<A> and Free<A> into send. Writing the bytes adds Stdout. Remove Alloc<A> from send and the compiler rejects the call to build.',
     file: 'tests/programs/owned-result.alu', ranges: [[15,21]]
   },
   {
-    id: 'effects', title: 'Request a service',
-    copy: 'Only a matching line triggers a write. The signature still declares Output because the checker considers both paths.',
-    file: 'examples/grep.alu', ranges: [[106,113]]
+    id: 'effects', title: 'Choose where output goes',
+    copy: 'report requests Output only on a match. In visit, the Terminal handler supplies Output and needs Stdout in turn. A different handler can remove that requirement.',
+    file: 'examples/line.alu', ranges: [[24,31],[20,22]]
   },
   {
-    id: 'handlers', title: 'Swap the handler',
-    copy: 'Terminal writes to stdout. BrokenPipe returns an error without touching the terminal. Change the handler in visit to try the failure path.',
-    file: 'examples/line.alu', ranges: [[8,22]]
-  },
-  {
-    id: 'bounds', title: 'Checked bounds',
-    copy: 'The caller must prove that the index is below the length of this particular slice. The function can then read the byte directly.',
-    file: 'tests/programs/count-bounds.alu', ranges: [[4,4],[16,18]]
-  },
-  {
-    id: 'errors', title: 'Typed errors',
-    copy: 'The addition can overflow. The lookup can fall outside the slice. The caller receives the error from whichever step fails.',
+    id: 'errors', title: 'Return either error',
+    copy: 'An offset can overflow before the lookup even starts. Each ? forwards its own error into the same LookupError union.',
     file: 'tests/programs/checked-offsets.alu', ranges: [[3,9]]
-  },
-  {
-    id: 'review', title: 'Forbid allocation in Rust',
-    copy: 'This checksum rules out allocation and waiting. The compiler checks the Rust implementation against a review record before accepting the promise.',
-    file: 'examples/rust-checksum/src/bin/reviewed.alu', ranges: [[1,5]]
-  },
-  {
-    id: 'fold', title: 'Generic callbacks',
-    copy: 'The caller supplies a step function. The Copy bound lets fold pass each item by value while the caller keeps the slice.',
-    file: 'tests/packages/generic-fold/fold/src/lib.alu', ranges: [[1,9]]
-  },
-  {
-    id: 'tests', title: 'Test the failure path',
-    copy: 'Three bytes cannot hold a four-byte Base64 block. This test checks the error and verifies that the encoder left every byte untouched.',
-    file: 'examples/base64/tests/encode.alu', ranges: [[24,30]]
   }
 ];
 ---
@@ -57,7 +32,7 @@ const examples = [
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Alunan programming language</title>
-  <meta name="description" content="Alunan is an experimental programming language. Search function signatures for effects, error types, and bounds that the compiler checks.">
+  <meta name="description" content="Alunan checks index bounds and effects across function calls. Call Rust libraries and prove selected properties in Lean.">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="stylesheet" href="./style.css">
   <script is:inline defer src="site.js"></script>
@@ -69,7 +44,7 @@ const examples = [
     <symbol id="book" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 4v15c3 0 7 0 10 2 3-2 7-2 10-2V4c-3 0-7 0-10 2v15"/></symbol>
     <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
   </svg>
-  <a class="skip" href="#rust">Skip to language examples</a>
+  <a class="skip" href="#bounds">Skip to language examples</a>
   <header class="wrap">
     <a class="brand" href="#top"><img src="icon.svg" width="35" height="35" alt="">Alunan</a>
     <nav aria-label="Main">
@@ -81,24 +56,34 @@ const examples = [
   </header>
   <main>
     <div class="hero">
-      <div class="wrap">
-        <p class="label version">v0.1.0 <span>/</span> EXPERIMENTAL</p>
-        <h1>Alunan</h1>
-        <p class="intro">A language for writing checked programs alongside Rust. Follow effects, errors and ownership through function signatures.</p>
-        <div class="actions">
-          <a class="button primary" href="#install"><svg aria-hidden="true"><use href="#download"/></svg>Install Alunan</a>
-          <a class="button" href="./docs/"><svg aria-hidden="true"><use href="#book"/></svg>Quickstart</a>
+      <div class="wrap hero-grid">
+        <div>
+          <p class="label version">v0.1.0 <span>/</span> EXPERIMENTAL</p>
+          <h1>Alunan</h1>
+          <p class="intro">A systems language that checks index bounds and effects across function calls. Use Rust libraries and prove selected properties in Lean.</p>
+          <div class="actions">
+            <a class="button primary" href="#install"><svg aria-hidden="true"><use href="#download"/></svg>Install Alunan</a>
+            <a class="button" href="./docs/"><svg aria-hidden="true"><use href="#book"/></svg>Quickstart</a>
+          </div>
         </div>
+        <Snippet file="tests/programs/count-index.alu" ranges={[[1,9]]}>
+          <div class="diagnostic">
+            <strong>Rejected at line 8</strong>
+            <code>IndexBelow(chunk.len()) requires n &lt; chunk.len()</code>
+            <span>The length is one past the last valid index.</span>
+          </div>
+        </Snippet>
       </div>
     </div>
 
-    <section class="wrap block rust" id="rust">
-      <div><p class="label">Rust interoperability</p>
-        <h2>Borrow a Rust value. Pass it back.</h2>
-        <p>Import <code>start</code> from the Rust crate <code>digest</code>. It returns a checksum that <code>update</code> can borrow. Once <code>finish</code> takes ownership, Alunan rejects a second use.</p>
-        <a href="./docs/rust/">Call Rust from Alunan →</a>
+    <section class="wrap block bounds" id="bounds">
+      <div>
+        <p class="label">Refinement types</p>
+        <h2>Check one index. Read two slices.</h2>
+        <p><code>checkIndex</code> checks the index against the left slice. The signature guarantees that the right slice is at least as long. The compiler can now prove both reads are in bounds.</p>
+        <a href="./source/tests/programs/reusable-indices.alu/#L6">See how checkIndex preserves the bound →</a>
       </div>
-      <Snippet file="examples/rust-owner/src/main.alu" ranges={[[1,2],[4,9]]} />
+      <Snippet file="tests/programs/reusable-indices.alu" ranges={[[15,19]]} />
     </section>
     <section class="wrap block" id="language" aria-labelledby="language-title">
       <p class="label">The language</p>
@@ -116,11 +101,29 @@ const examples = [
       </div>
     </section>
 
+    <section class="wrap block rust" id="rust">
+      <p class="label">Rust interoperability</p>
+      <h2>Call the same Rust function under two contracts.</h2>
+      <div class="contracts">
+        <div>
+          <h3>Import a foreign function</h3>
+          <p>Call <code>digest</code> from the Rust crate <code>byte-sum</code>, imported as <code>checksums</code>. The caller declares the foreign dependency and allows the call to abort or stall.</p>
+          <Snippet file="examples/rust-checksum/src/main.alu" ranges={[[1,5]]} />
+        </div>
+        <div>
+          <h3>Require a reviewed implementation</h3>
+          <p>This caller forbids allocation and waiting. Alunan checks the Rust source and build inputs against a trusted review record. A source change can invalidate the review.</p>
+          <Snippet file="examples/rust-checksum/src/bin/reviewed.alu" ranges={[[1,5]]} />
+        </div>
+      </div>
+      <a href="./docs/rust/">Run both Rust examples →</a>
+    </section>
+
     <EffectFlow />
     <section class="wrap block proof" aria-labelledby="lean">
       <div><p class="label">Lean proofs</p>
       <h2 id="lean">Can a failed write return success?</h2>
-      <p>Follow the error branch. The Lean proof checks that <code>report</code> returns the exact error it received. Only a successful write can reach <code>Ok(true)</code>.</p>
+      <p>For every match result and handler reply, the Lean proof checks the requests and return value of <code>report</code>. If the handler replies with an error, the caller gets that same error. A successful reply alone cannot prove that the bytes reached a terminal.</p>
       <a href="./docs/lean/">Check the proof yourself →</a></div>
       <ReportTree />
     </section>

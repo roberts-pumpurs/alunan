@@ -39,7 +39,44 @@ nav a { font-size: 1rem; font-weight: 600; gap: .3em; min-height: 44px; }
   background: var(--sky) url("coast.png") center bottom / auto 100% no-repeat;
   image-rendering: pixelated;
   min-height: clamp(36rem, 45vw, 45rem);
-  padding-block: clamp(8.5rem, 11vw, 11rem) 8rem;
+  padding-block: clamp(8rem, 10vw, 10rem) 7rem;
+}
+.hero-grid, .bounds, .contracts {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  gap: clamp(2rem, 4vw, 4rem);
+}
+.hero figure, .bounds figure { margin: 0; }
+.hero figure { box-shadow: 0 1.25rem 3rem #05203c30; }
+.hero pre { font-size: clamp(.81rem, 1.05vw, .96rem); }
+.diagnostic {
+  display: grid;
+  gap: .45rem;
+  padding: 1.1rem 1.5rem;
+  background: #291f30;
+  border-top: 1px solid #884e57;
+  font-size: .94rem;
+  line-height: 1.45;
+}
+.diagnostic strong { color: #ffa090; }
+.diagnostic code { overflow-wrap: anywhere; }
+.diagnostic span { color: #edd7dd; }
+.contracts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 2rem;
+}
+.contracts > div { display: grid; grid-template-rows: auto 1fr auto; }
+.contracts h3 { margin-bottom: .7rem; }
+.contracts pre { font-size: .9rem; }
+.rust h2 { max-width: 24em; }
+.bounds, #language { border-bottom: 1px solid var(--line); }
+.bounds a, .rust > a {
+  display: inline-block;
+  margin-top: 1.5rem;
+  color: var(--blue);
+  font-weight: 650;
 }
 .label {
   gap: .8em;
@@ -54,7 +91,7 @@ nav a { font-size: 1rem; font-weight: 600; gap: .3em; min-height: 44px; }
 .version { text-transform: none; }
 h1 { margin: .14em 0 .16em -.035em; font-size: clamp(6.6rem, 9.6vw, 9.75rem); line-height: 1; letter-spacing: -.047em; }
 .intro { max-width: 20em; text-wrap: pretty; font-size: clamp(1.25rem, 1.62vw, 1.55rem); line-height: 1.5; color: #294361; letter-spacing: -.01em; }
-.actions { margin-top: 2rem; gap: .85rem; }
+.actions { flex-wrap: wrap; margin-top: 2rem; gap: .85rem; }
 .button {
   gap: .6em;
   padding: .95em 1.36em;
@@ -123,11 +160,13 @@ footer p { font-size: .93rem; color: var(--body); }
 }
 
 @media (max-width: 60rem) {
+  .hero-grid, .bounds, .contracts { grid-template-columns: minmax(0, 1fr); }
+  .hero-grid { max-width: 41rem; }
   .hero {
     background-position: 50% bottom;
     background-size: auto 32rem;
   }
-  .intro { max-width: 18em; }
+  .intro { max-width: 28em; }
   .actions { margin-top: 1.5rem; }
   .button { font-size: .96rem; }
 }
@@ -142,7 +181,7 @@ footer p { font-size: .93rem; color: var(--body); }
   .hero {
     --coast-height: clamp(20rem, 70vw, 29rem);
     min-height: 0;
-    padding-block: 7rem calc(var(--coast-height) * .94);
+    padding-block: 7rem 5rem;
     background-size: auto var(--coast-height);
     background-position: 68% bottom;
   }
@@ -174,15 +213,11 @@ footer p { font-size: .93rem; color: var(--body); }
 @media(max-width:54rem) {
   .proof { grid-template-columns:1fr }
 }
-.rust { display:grid; grid-template-columns:1fr 1.15fr; align-items:center; gap:4rem; border-bottom:1px solid var(--line) }
-.rust figure { margin:0; min-width:0 }
-.rust div>a { display:inline-block; margin-top:1.5rem; color:var(--blue); font-weight:650 }
 .study { background:var(--ink); color:white }
 .study div { display:flex; flex-wrap:wrap; gap:1.5rem; justify-content:space-between; padding-block:2rem }
 .study a { font-weight:600; text-decoration:none }
 .study a:hover { color:#8edbff }
 @media(max-width:54rem) {
-  .rust { grid-template-columns:1fr; gap:2rem }
   .study div { flex-direction:column }
   nav a:last-child { display:none }
 }
