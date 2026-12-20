@@ -2,18 +2,53 @@
 
 # Alunan
 
-Alunan is a programming language with an experimental compiler written in Rust.
-Our first design question is
-[what an agent can learn by searching and reading the source](docs/adr/0008-source-readability.md).
-We prefer [compile-time enforcement](docs/adr/0032-compile-time-enforcement.md)
-and make necessary runtime checks explicit.
-Our [tooling principle](docs/adr/0058-tooling-defaults.md) is that
-correctness checks run by default.
+Alunan is an experimental programming language. The compiler checks
+ownership, bounds and declared effects before building a native program.
+On Apple silicon, it lowers checked code through MLIR and LLVM.
 
-To try Alunan, [run the grep matcher](#run-the-grep-matcher).
-For backend development on arm64 macOS or the Thumb weather board,
-start with [MLIR](#compile-with-llvm-or-mlir). It lowers checked Alunan
-through the LLVM dialect to native objects. Plain `alunan build` uses C.
+[Language reference](docs/reference/README.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md) · [Roadmap](docs/roadmap.md)
+
+## Try Alunan
+
+The first binary release targets Apple silicon on macOS 27 or later.
+Install Apple's Command Line Tools with `xcode-select --install`.
+Until the first [release](https://github.com/roberts-pumpurs/alunan/releases)
+and [website](https://roberts-pumpurs.github.io/alunan/) are live,
+[build from source](CONTRIBUTING.md#build-and-test).
+
+After publication, install the compiler and its MLIR tools with:
+
+```sh
+curl -fsSL https://roberts-pumpurs.github.io/alunan/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+The [installer](scripts/install.sh) checks the archive checksum and
+installs under your home directory. See [install and rollback](scripts/install.md)
+for offline installation and version selection.
+
+Save this program as `hello.alu`.
+
+```alunan
+use std::io::*;
+
+fn main() -> Int needs Stdout {
+    match Stdout.line(b"Hello, Alunan!") {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+```
+
+```sh
+alunan check hello.alu
+alunan build hello.alu -o hello
+./hello
+```
+
+This prints `Hello, Alunan!`. Remove `needs Stdout` and run
+`alunan check hello.alu` again. The compiler points to the missing
+effect before any code runs.
 
 ## Build a package
 
@@ -112,7 +147,7 @@ Contributors can build a local archive with the [recorded tool versions](scripts
 CMake, Python 3 and the Rust documentation component.
 
 ```sh
-scripts/build-macos.sh
+nix develop .#release -c scripts/build-macos.sh
 cd target
 shasum -a 256 -c alunan-arm64-macos.tar.gz.sha256
 tar -xzf alunan-arm64-macos.tar.gz
@@ -189,8 +224,7 @@ printf 'bark\noak\n' | target/alu-grep ark
 target/debug/alunan dump-c examples/grep.alu > target/alu-grep.c
 ```
 
-The executable prints `bark` and exits with status 0. The trace reports proof times,
-Clang and the SDK. Use `target/debug/alunan check examples/grep.alu --trace`
+The executable prints `bark` and exits with status 0. The trace shows proof times and build tools. Use `target/debug/alunan check examples/grep.alu --trace`
 to see proof timings and definition addresses without invoking Clang.
 Search the C dump for `// search at line` and
 `release(` to follow the checked cleanup paths.
@@ -208,18 +242,19 @@ local handler that counts calls and forwards them to an outer handler.
 
 ## Compile with LLVM or MLIR
 
-Use `--backend mlir` to compile through the
+Native builds use the
 [Alunan dialect](docs/adr/1308-alunan-mlir.md) on arm64 macOS or for
-the Thumb weather board. The [development shell](flake.nix) builds
-`alunan-opt` against LLVM and MLIR 23.1.8. The first `nix develop`
-can build these tools from source.
+the Thumb weather board. The binary release includes `alunan-opt` and
+LLVM and MLIR 23.1.8. For a checkout on Apple silicon, run the following
+commands after installing the [prerequisites](CONTRIBUTING.md#build-and-test).
 
 ```sh
-nix develop
+nix develop .#release
+. ./scripts/llvm-tools.sh
 cargo build --locked --release
 export ALUNAN="$PWD/target/release/alunan"
 "$ALUNAN" dump-mlir examples/grep.alu > target/grep.mlir
-"$ALUNAN" build --backend mlir examples/grep.alu -o target/grep-mlir
+"$ALUNAN" build examples/grep.alu -o target/grep-mlir
 printf 'bark\noak\n' | "$ALUNAN" run --backend mlir examples/grep.alu -- ark
 ```
 
@@ -230,7 +265,8 @@ without translating applications to C. Cargo builds the macOS runtime
 from Rust and C when it builds Alunan. Native links use the macOS SDK
 and linker. Rust imports require the package's pinned toolchain.
 
-The default build uses C. Without an explicit backend, `run` still
+The C backend supports targets without MLIR and provides an independent
+comparison for compiler development. Without an explicit backend, `run` still
 uses the interpreter where available. Put program arguments after
 `--` to pass a literal `--backend` argument.
 
@@ -361,3 +397,10 @@ Rust modules, the [design records](docs/README.md) for decisions and the
 [pilot cases](docs/grep.md) for expected behavior.
 
 [Ideas to explore](IDEAS.md)
+
+
+## License
+
+Use Alunan under either the [MIT license](LICENSE-MIT) or the
+[Apache License 2.0](LICENSE-APACHE), at your option. Bundled third-party
+components retain their own licenses.

@@ -1,6 +1,6 @@
 # Run the ten Wave 8 tasks
 
-Keep this directory private. The [ten contracts](../../docs/post-wave-6.md#ten-tasks)
+Export only the assigned project to each participant. The [published baseline](results/baseline/README.md) includes solutions and evaluator results. The [ten contracts](../../docs/post-wave-6.md#ten-tasks)
 each have one prompt and one set of public examples. Only the starter and
 build instructions vary by language. The [decision](../../docs/adr/1000-agent-tasks.md)
 describes the checks and their limits.

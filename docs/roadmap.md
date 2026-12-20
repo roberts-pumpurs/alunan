@@ -302,8 +302,8 @@ Use the [Alunan MLIR pipeline](adr/1308-alunan-mlir.md) for new backend
 work on arm64 macOS and the Thumb weather board. Run
 `alunan build --backend mlir` to lower checked functions through the LLVM
 dialect to native objects. The [direct LLVM emitter](adr/1307-llvm-objects.md)
-shares the runtime and skips MLIR. C remains the default and the independent
-comparison. Explicit MLIR builds fail if the target or tools are unavailable.
+shares the runtime and skips MLIR. MLIR is the default for these targets.
+C provides an independent comparison. Explicit MLIR builds fail if the target or tools are unavailable.
 
 The [example comparison](../scripts/mlir/examples.py) covered 75 macOS
 programs, four Thumb images and one required rejection. It compares build
