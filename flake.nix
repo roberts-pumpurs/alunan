@@ -36,11 +36,19 @@
         let
           pkgs = nixpkgs.legacyPackages.${system}.extend llvmOverlay;
           llvmPackages = pkgs.llvmPackages_alunan;
+          alunanOpt = llvmPackages.stdenv.mkDerivation {
+            pname = "alunan-opt";
+            inherit version;
+            src = ./src/adr_0039_native_backend/mlir;
+            nativeBuildInputs = [ pkgs.cmake pkgs.ninja llvmPackages.mlir.out ];
+            buildInputs = [ llvmPackages.mlir llvmPackages.llvm ];
+          };
           mkShell = pkgs.mkShell.override { inherit (llvmPackages) stdenv; };
         in
         {
           default = mkShell {
             packages = [
+              alunanOpt
               llvmPackages.llvm.out
               llvmPackages.mlir.out
               pkgs.cmake

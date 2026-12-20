@@ -31,7 +31,11 @@ impl Function<'_> {
         if let Target::Function(c) = target {
             params.extend(c.providers.iter().map(|&p| format!("%{}", provider(p))));
         }
-        self.emit(format!("call void {function}({})", arguments(&params)));
+        let id = match target {
+            Target::Function(c) => Some(c.function),
+            _ => None,
+        };
+        self.invoke(&function, &params, id, false);
         Ok(())
     }
 
@@ -71,7 +75,9 @@ impl Function<'_> {
                 params.extend((bound..sig.params.len()).map(|n| format!("%a{n}")));
                 call.extend_from_slice(&params[2..]);
                 call.extend((captures..fields.len()).map(|n| format!("%e{n}")));
-                self.declare(format!("define internal void @method{id}({}) {{\n{code}  call void @f{}({})\n  ret void\n}}",arguments(&params),c.function,arguments(&call)));
+                self.abi_function(&format!("@method{id}"), params.len());
+                let linkage = if self.mlir() { "" } else { "internal " };
+                self.declare(format!("define {linkage}void @method{id}({}) {{\n{code}  call void @f{}({})\n  ret void\n}}",arguments(&params),c.function,arguments(&call)));
             }
         }
     }
@@ -83,7 +89,7 @@ impl Function<'_> {
         let mut params = vec!["%out".into()];
         params.extend((0..count).map(|n| format!("%arg{n}")));
         params.extend(services(sig).enumerate().map(|(n, _)| format!("%s{n}")));
-        let signature = format!("internal void @f{i}({})", arguments(&params));
+
         if host_adapter(sig, self.program) {
             use crate::host;
             let name = match sig.name.as_str() {
@@ -109,8 +115,8 @@ impl Function<'_> {
                 name,
                 &["%out".into(), format!("%s{}", services(sig).count() - 1)],
             );
-            self.emit("ret void");
-            self.finish(&signature);
+            self.ret();
+            self.finish_function(i, &params);
             return Ok(());
         }
         let frame = if self.module.reserve != 0 || current().backend == Backend::Thumb {
@@ -119,51 +125,58 @@ impl Function<'_> {
             0
         };
         if frame != 0 {
-            writeln!(self.allocas,"  %base = load ptr, ptr @next_frame\n  %initial = icmp eq ptr %base, null\n  %frame = select i1 %initial, ptr @arrays, ptr %base\n  %next = getelementptr i8, ptr %frame, i64 {frame}\n  store ptr %next, ptr @next_frame").unwrap();
+            self.frame_start(frame);
         }
         for (n, (x, l)) in self.body.locals.iter().enumerate() {
             let p = self.ptr(x);
             if n < captures || (n < count && matches!(l.0, Ty::Buffer(_))) {
-                self.emit(format!("{p} = getelementptr i8, ptr %arg{n}, i64 0"));
+                if self.mlir() {
+                    self.emit(format!(
+                        "{p} = llvm.getelementptr %arg{n}[0] : (!llvm.ptr) -> !llvm.ptr, i8"
+                    ));
+                } else {
+                    self.emit(format!("{p} = getelementptr i8, ptr %arg{n}, i64 0"));
+                }
             } else if let Some(&r) = self.body.borrowed_buffers.get(x) {
-                self.emit(format!(
-                    "{p} = getelementptr i64, ptr {}, i64 1",
-                    self.ptr(r)
-                ));
+                let base = self.ptr(r);
+                if self.mlir() {
+                    self.emit(format!(
+                        "{p} = llvm.getelementptr {base}[1] : (!llvm.ptr) -> !llvm.ptr, i64"
+                    ));
+                } else {
+                    self.emit(format!("{p} = getelementptr i64, ptr {base}, i64 1"));
+                }
             } else {
                 let words = self.words(l.0);
-                writeln!(self.allocas, "  {p} = alloca i64, i64 {words}, align 8").unwrap();
+                self.alloc(&p, "i64", words);
                 if n < count {
                     self.copy(&p, &format!("%arg{n}"), words);
                 }
             }
         }
         for (slot, h) in self.body.installations.iter().enumerate() {
-            writeln!(
-                self.allocas,
-                "  %h{slot} = alloca i64, i64 {}, align 8",
-                h.methods.len() * 2
-            )
-            .unwrap();
+            self.alloc(&format!("%h{slot}"), "i64", h.methods.len() * 2);
         }
         self.install();
-        self.emit(format!("br label %{}", label(self.body.entry)));
+        self.jump(&label(self.body.entry));
         for (id, b) in self.body.blocks.iter() {
-            self.emit(format!("{}:", label(id)));
+            self.block(&label(id));
             let mut tail = false;
             for inst in &b.instructions {
+                self.location = self
+                    .module
+                    .app
+                    .as_ref()
+                    .map(|_| self.body.sites[inst.site].start);
                 if let Op::Call(Target::Tail(next), args, _) = &inst.op {
                     if frame != 0 {
-                        self.emit("store ptr %frame, ptr @next_frame");
+                        self.frame_end();
                     }
                     for (n, x) in args.iter().enumerate() {
                         self.copy(&format!("%arg{n}"), &self.ptr(*x), self.words(self.ty(*x)));
                     }
-                    self.emit(format!(
-                        "musttail call void @f{next}({})",
-                        arguments(&params)
-                    ));
-                    self.emit("ret void");
+                    self.invoke(&format!("@f{next}"), &params, Some(*next), true);
+                    self.ret();
                     tail = true;
                 } else if let Op::Call(
                     Target::Operation {
@@ -197,12 +210,17 @@ impl Function<'_> {
             if tail {
                 continue;
             }
+            self.location = self
+                .module
+                .app
+                .as_ref()
+                .map(|_| self.body.sites[b.site].start);
             if frame != 0 && matches!(b.exit, Exit::Return(_)) {
-                self.emit("store ptr %frame, ptr @next_frame");
+                self.frame_end();
             }
             self.exit(&b.exit, sig.result)?;
         }
-        self.finish(&signature);
+        self.finish_function(i, &params);
         Ok(())
     }
 }

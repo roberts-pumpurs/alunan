@@ -20,6 +20,7 @@ fn run(command: &mut Command, trace: bool) -> Result<(), String> {
 
 pub fn link(
     program: &Program,
+    lowering: Lowering<'_>,
     exe: &Path,
     trace: bool,
     archive: Option<&Path>,
@@ -37,33 +38,61 @@ pub fn link(
     }
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let file = |name: &str| dir.path().join(name);
+    let output = generate(program, lowering)?;
+    let mlir = output.application.is_some();
     let mut input = file("command.ll");
-    fs::write(&input, emit(program)?).map_err(|e| e.to_string())?;
-    if !board {
+    fs::write(&input, output.support).map_err(|e| e.to_string())?;
+    if let Some(app) = output.application {
+        let source = file("app.mlir");
+        fs::write(&source, app).map_err(|e| e.to_string())?;
+        let lowered = file("lowered.mlir");
+        run(
+            Command::new("alunan-opt")
+                .arg(source)
+                .args(["--alunan-to-llvm", "--mlir-print-debuginfo", "-o"])
+                .arg(&lowered),
+            trace,
+        )?;
+        run(
+            Command::new("mlir-translate")
+                .arg("--mlir-to-llvmir")
+                .arg(lowered)
+                .arg("-o")
+                .arg(file("app.ll")),
+            trace,
+        )?;
+    }
+    if mlir || !board {
         let mut link = Command::new("llvm-link");
-        link.arg(&input).arg("--only-needed");
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        for (name, ir) in [
-            (
-                "runtime.ll",
-                include_str!(concat!(env!("OUT_DIR"), "/runtime.ll")),
-            ),
-            (
-                "managed.ll",
-                include_str!(concat!(env!("OUT_DIR"), "/managed.ll")),
-            ),
-            (
-                "platform.ll",
-                include_str!(concat!(env!("OUT_DIR"), "/platform.ll")),
-            ),
-            (
-                "network.ll",
-                include_str!(concat!(env!("OUT_DIR"), "/network.ll")),
-            ),
-        ] {
-            let path = file(name);
-            fs::write(&path, ir).map_err(|e| e.to_string())?;
-            link.arg(path);
+        link.arg(&input);
+        if mlir {
+            link.arg(file("app.ll"));
+        }
+        link.arg("--only-needed");
+        if !board {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            for (name, ir) in [
+                (
+                    "runtime.ll",
+                    include_str!(concat!(env!("OUT_DIR"), "/runtime.ll")),
+                ),
+                (
+                    "managed.ll",
+                    include_str!(concat!(env!("OUT_DIR"), "/managed.ll")),
+                ),
+                (
+                    "platform.ll",
+                    include_str!(concat!(env!("OUT_DIR"), "/platform.ll")),
+                ),
+                (
+                    "network.ll",
+                    include_str!(concat!(env!("OUT_DIR"), "/network.ll")),
+                ),
+            ] {
+                let path = file(name);
+                fs::write(&path, ir).map_err(|e| e.to_string())?;
+                link.arg(path);
+            }
         }
         input = file("linked.bc");
         run(link.arg("-o").arg(&input), trace)?;
@@ -72,10 +101,17 @@ pub fn link(
     if board {
         // The small board HAL passes state through nested callbacks. Inlining
         // exposes their fixed targets and keeps the foreground instruction bound.
-        opt.args([
-            "-passes=verify,default<O2>,verify",
-            "-inline-threshold=1000",
-        ]);
+        if mlir {
+            // Cross-module calls include callbacks in both directions. Keep only
+            // the reset vector, startup and late EABI memory calls external.
+            opt.args([
+                "-passes=verify,internalize,globaldce,default<O2>,verify",
+                "-internalize-public-api-list=vectors,_start,__aeabi_memclr,__aeabi_memclr4,__aeabi_memclr8,__aeabi_memcpy,__aeabi_memcpy4,__aeabi_memcpy8",
+            ]);
+        } else {
+            opt.arg("-passes=verify,default<O2>,verify");
+        }
+        opt.arg("-inline-threshold=1000");
     } else {
         opt.args([
             "-passes=verify,internalize,globaldce,default<O2>,verify",

@@ -3,7 +3,12 @@
 use super::*;
 use crate::adr_0069_compilation_targets::{Backend, current};
 
+use crate::explicit::sources::Sources;
+
+mod builder;
+use builder::IntOp;
 mod calls;
+mod mlir;
 use calls::arguments;
 mod entry;
 mod files;
@@ -18,6 +23,7 @@ pub use link::link;
 
 #[derive(Default)]
 struct Module {
+    app: Option<mlir::Application>,
     host: crate::host::HostPlan,
     reserve: usize,
     declarations: BTreeSet<String>,
@@ -26,6 +32,7 @@ struct Module {
 }
 
 struct Function<'a> {
+    id: usize,
     program: &'a Program,
     body: &'a Body,
     module: &'a mut Module,
@@ -33,18 +40,24 @@ struct Function<'a> {
     code: String,
     next: usize,
     offset: usize,
+    location: Option<usize>,
 }
 
 impl<'a> Function<'a> {
     fn new(module: &'a mut Module, program: &'a Program, i: usize) -> Self {
         Self {
             program,
+            id: i,
             body: &program.bodies[i],
-            module,
             allocas: String::new(),
             code: String::new(),
             next: 0,
             offset: 0,
+            location: module
+                .app
+                .as_ref()
+                .map(|_| program.signatures[i].span.start),
+            module,
         }
     }
     fn finish(self, signature: &str) {
@@ -59,7 +72,12 @@ impl<'a> Function<'a> {
         self.module.declarations.insert(text.as_ref().into());
     }
     fn emit(&mut self, text: impl AsRef<str>) {
-        writeln!(self.code, "  {}", text.as_ref()).unwrap();
+        let text = text.as_ref();
+        if let Some(site) = self.location {
+            writeln!(self.code, "  {text} loc(#site{site})").unwrap();
+        } else {
+            writeln!(self.code, "  {text}").unwrap();
+        }
     }
     fn fresh(&mut self) -> String {
         self.next += 1;
@@ -77,10 +95,14 @@ impl<'a> Function<'a> {
     }
     fn runtime(&mut self, name: &str, args: &[String]) {
         let symbol = self.runtime_symbol(name, args.len());
-        self.emit(format!("call void {symbol}({})", arguments(args)));
+        self.invoke(&symbol, args, None, false);
     }
     fn runtime_symbol(&mut self, name: &str, count: usize) -> String {
         let sym = format!("@alu_{name}");
+        if self.mlir() {
+            self.abi_function(&sym, count);
+            return sym;
+        }
         self.declare(format!(
             "declare void {sym}({})",
             vec!["ptr"; count].join(", ")
@@ -99,6 +121,11 @@ impl<'a> Function<'a> {
         match &inst.op {
             Op::Call(target, args, _) => self.call(target, args, d)?,
             Op::Rust(..) => self.foreign(inst)?,
+            Op::Abort if self.mlir() => {
+                self.app_decl("llvm.func @_Exit(i32)");
+                let status = self.operand(&crate::adr_0047_abort::STATUS.to_string(), "i32");
+                self.emit(format!("llvm.call @_Exit({status}) : (i32) -> ()"));
+            }
             Op::Abort => {
                 self.declare("declare void @_Exit(i32) noreturn");
                 self.emit(format!(
@@ -120,25 +147,24 @@ impl<'a> Function<'a> {
     }
     fn exit(&mut self, exit: &Exit, ty: Ty) -> Result<(), String> {
         match *exit {
-            Exit::Diverge => self.emit("unreachable"),
             Exit::Return(Some(x)) => {
                 self.forward("%out", ty, x);
-                self.emit("ret void");
+                self.ret();
             }
             Exit::Return(None) if ty == Ty::Unit => {
-                self.emit("store i64 0, ptr %out");
-                self.emit("ret void");
+                self.write_word("%out", "0");
+                self.ret();
             }
-            Exit::Return(None) => self.emit("unreachable"),
-            Exit::Jump(b) => self.emit(format!("br label %{}", label(b))),
+            Exit::Diverge | Exit::Return(None) => self.emit(if self.mlir() {
+                "llvm.unreachable"
+            } else {
+                "unreachable"
+            }),
+            Exit::Jump(b) => self.jump(&label(b)),
             Exit::Branch { test, yes, no } => {
                 let test = self.load(test, 0);
-                let pred = self.value(format!("icmp ne i64 {test}, 0"));
-                self.emit(format!(
-                    "br i1 {pred}, label %{}, label %{}",
-                    label(yes),
-                    label(no)
-                ));
+                let pred = self.binary(IntOp::Ne, 64, &test, 0);
+                self.branch(&pred, &label(yes), &label(no));
             }
             Exit::Propagate {
                 result,
@@ -147,23 +173,40 @@ impl<'a> Function<'a> {
                 failure,
             } => {
                 let header = self.load(result, 0);
-                let err = self.value(format!("and i64 {header}, 16711680"));
-                let ok = self.value(format!("icmp eq i64 {err}, 0"));
+                let err = self.binary(IntOp::And, 64, &header, 16711680);
+                let ok = self.binary(IntOp::Eq, 64, &err, 0);
                 let block = self.fresh();
-                self.emit(format!(
-                    "br i1 {ok}, label {block}, label %{}\n{}:",
-                    label(failure),
-                    &block[1..]
-                ));
+                self.branch(&ok, &block[1..], &label(failure));
+                self.block(&block[1..]);
                 self.payload(dest, result)?;
-                self.emit(format!("br label %{}", label(success)));
+                self.jump(&label(success));
             }
         }
         Ok(())
     }
 }
 
+pub enum Lowering<'a> {
+    Direct,
+    Mlir(&'a Sources),
+}
+
 pub fn emit(program: &Program) -> Result<String, String> {
+    Ok(generate(program, Lowering::Direct)?.support)
+}
+
+pub fn mlir(program: &Program, sources: &Sources) -> Result<String, String> {
+    Ok(generate(program, Lowering::Mlir(sources))?
+        .application
+        .unwrap())
+}
+
+struct Output {
+    application: Option<String>,
+    support: String,
+}
+
+fn generate(program: &Program, lowering: Lowering<'_>) -> Result<Output, String> {
     if !matches!(current().backend, Backend::Darwin | Backend::Thumb) {
         return Err(format!(
             "LLVM lowering is unavailable for {}",
@@ -176,6 +219,15 @@ pub fn emit(program: &Program) -> Result<String, String> {
         .collect::<BTreeSet<_>>();
     let mut module = Module::default();
     let board = current().backend == Backend::Thumb;
+    let use_mlir = matches!(lowering, Lowering::Mlir(_));
+    if let Lowering::Mlir(sources) = lowering {
+        module.app = Some(mlir::Application::new(program, &used, sources));
+        if board {
+            module.reserve = frames::peak(program, entry, |p, i, called| {
+                frames::frame(&p.bodies[i]).saturating_add(called)
+            });
+        }
+    }
     if !board {
         module.host = crate::host::host_plan(program, &used);
         let serving = module.host.names.contains("NetAccept");
@@ -191,14 +243,19 @@ pub fn emit(program: &Program) -> Result<String, String> {
                 .insert("@next_frame = thread_local global ptr null".to_string());
         }
         if module.reserve != 0 {
+            let linkage = if use_mlir { "" } else { "internal " };
             module.declarations.insert(format!(
-                "@arrays = internal thread_local global [{peak} x i8] zeroinitializer, align 8"
+                "@arrays = {linkage}thread_local global [{peak} x i8] zeroinitializer, align 8"
             ));
         }
     }
     for &i in &used {
         let sig = &program.signatures[i];
         if board && crate::host::line(sig, &program.aliases.visibility) {
+            if let Some(app) = &mut module.app {
+                app.declarations
+                    .insert(format!("func.func private @f{i}({})", mlir::ptrs(7)));
+            }
             continue;
         }
 
@@ -206,18 +263,22 @@ pub fn emit(program: &Program) -> Result<String, String> {
             .lower(i)
             .map_err(|e| format!("{}: {e}", sig.name))?;
     }
-    if board {
-        module
-            .definitions
-            .push_str(&thumb::startup(program, entry)?);
-    } else {
-        Function::new(&mut module, program, entry).main(entry, &used)?;
-    }
     let triple = if board {
         "thumbv6m-none-eabi"
     } else {
         current().name
     };
+    let application = module
+        .app
+        .take()
+        .map(|app| app.render(triple, std::mem::take(&mut module.strings)));
+    if board {
+        module
+            .definitions
+            .push_str(&thumb::startup(program, entry, use_mlir)?);
+    } else {
+        Function::new(&mut module, program, entry).main(entry, &used)?;
+    }
     let mut ir = format!("target triple = \"{triple}\"\n");
     for (bytes, id) in module.strings {
         write!(
@@ -236,5 +297,8 @@ pub fn emit(program: &Program) -> Result<String, String> {
         writeln!(ir, "{decl}").unwrap();
     }
     ir.push_str(&module.definitions);
-    Ok(ir)
+    Ok(Output {
+        application,
+        support: ir,
+    })
 }

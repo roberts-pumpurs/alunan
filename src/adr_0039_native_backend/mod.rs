@@ -1,4 +1,3 @@
-mod emitc;
 mod entry;
 mod frames;
 pub mod llvm;
@@ -226,16 +225,12 @@ fn provider(p: Provider) -> String {
 #[derive(Clone, Copy)]
 struct Locals {
     captures: usize,
-    mlir: bool,
 }
 
 impl Locals {
     fn name(self, id: LocalId) -> String {
         if (id.into_raw().into_u32() as usize) < self.captures {
             format!("(*env->{})", local(id))
-        } else if self.mlir {
-            // EmitC reserves v1, v2, ... for its own temporaries.
-            format!("alu_{}", local(id))
         } else {
             local(id)
         }
@@ -1367,30 +1362,6 @@ pub fn outbound_slots(program: &Program, entry: usize) -> OutboundSlots {
     OutboundSlots { thread, task }
 }
 
-pub fn emit(program: &Program, source: &str) -> Result<String, String> {
-    generate(program, source, None)
-}
-
-pub struct Mlir {
-    pub module: String,
-    runtime: String,
-}
-
-impl Mlir {
-    pub fn translate(mut self) -> Result<String, String> {
-        self.runtime.push_str("#include <stdbool.h>\n");
-        self.runtime.push_str(&emitc::translate(&self.module)?);
-        Ok(self.runtime)
-    }
-}
-
-pub fn mlir(program: &Program, source: &str) -> Result<Mlir, String> {
-    let mut module = String::from("module {\n");
-    let runtime = generate(program, source, Some(&mut module))?;
-    module.push_str("}\n");
-    Ok(Mlir { module, runtime })
-}
-
 fn host_adapter(sig: &Signature, program: &Program) -> bool {
     let visibility = &program.aliases.visibility;
     crate::host::line(sig, visibility)
@@ -1404,11 +1375,7 @@ fn host_adapter(sig: &Signature, program: &Program) -> bool {
             ))
 }
 
-fn generate(
-    program: &Program,
-    source: &str,
-    mut module: Option<&mut String>,
-) -> Result<String, String> {
+pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     let entry = program.command.ok_or(crate::compiler::ENTRY_ERROR)?;
     let used = crate::host::reachable(program, entry)
         .into_iter()
@@ -1961,17 +1928,15 @@ static {result} alu_rust_{index}({view}) {{
             )
             .unwrap();
         }
-        if module.is_none() || host_adapter(sig, program) {
-            writeln!(
-                c,
-                "\n// {} at line {}\n{} {{",
-                sig.name,
-                line(&sig.span),
-                prototype(&program.signatures[i], i, methods.contains(&i), &enums)
-            )
-            .unwrap();
-        }
-        let declarations = c.len();
+        writeln!(
+            c,
+            "\n// {} at line {}\n{} {{",
+            sig.name,
+            line(&sig.span),
+            prototype(&program.signatures[i], i, methods.contains(&i), &enums)
+        )
+        .unwrap();
+
         if connection {
             let slot = services(sig).count() - 1;
             let (action, peers) = if sig.name == crate::host::RESOLVED_RESULTS {
@@ -1998,7 +1963,6 @@ static {result} alu_rust_{index}({view}) {{
         }
         let names = Locals {
             captures: sig.captures.len(),
-            mlir: module.is_some(),
         };
         let local = |id| names.name(id);
         if crate::host::trusted(sig, &program.aliases.visibility) {
@@ -2081,18 +2045,6 @@ static {result} alu_rust_{index}({view}) {{
             writeln!(c, "    next_frame = frame + {offset};").unwrap();
         }
         installations(&mut c, body, names, program);
-        if let Some(ir) = module.as_deref_mut() {
-            let setup = c.split_off(declarations);
-            emitc::Function {
-                body,
-                names,
-                enums: &enums,
-                program,
-                frame,
-            }
-            .write(ir, i, methods.contains(&i), &setup, &line);
-            continue;
-        }
         writeln!(c, "    goto {};", label(body.entry)).unwrap();
         for (id, block) in body.blocks.iter() {
             writeln!(c, "{}:", label(id)).unwrap();

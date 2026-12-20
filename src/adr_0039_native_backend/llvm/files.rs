@@ -71,21 +71,21 @@ impl Function<'_> {
                         let bytes = self.literal(rule);
                         let pattern = self.alloca(16);
                         let len = self.addr(&pattern, 1);
-                        self.emit(format!("store ptr {bytes}, ptr {pattern}"));
-                        self.emit(format!("store i64 {}, ptr {len}", rule.len()));
+                        self.put_ptr(&pattern, 0, &bytes);
+                        self.write_word(&len, &rule.len().to_string());
                         let matched = self.alloca(8);
                         self.runtime("matches_path", &[matched.clone(), self.ptr(*path), pattern]);
-                        let flag = self.value(format!("load i64, ptr {matched}"));
-                        let ok = self.value(format!("icmp ne i64 {flag}, 0"));
+                        let flag = self.read_word(&matched);
+                        let ok = self.binary(IntOp::Ne, 64, &flag, 0);
                         let id = dst.into_raw().into_u32();
-                        self.emit(format!("br i1 {ok}, label %open{id}, label %denied{id}"));
-                        self.emit(format!("denied{id}:"));
+                        self.branch(&ok, &format!("open{id}"), &format!("denied{id}"));
+                        self.block(&format!("denied{id}"));
                         self.file_failure(dst, *denied);
-                        self.emit(format!("br label %opened{id}"));
-                        self.emit(format!("open{id}:"));
+                        self.jump(&format!("opened{id}"));
+                        self.block(&format!("open{id}"));
                         self.file_call(dst, *denied, name, &args);
-                        self.emit(format!("br label %opened{id}"));
-                        self.emit(format!("opened{id}:"));
+                        self.jump(&format!("opened{id}"));
+                        self.block(&format!("opened{id}"));
                     }
                     PathCheck::Checked(_) | PathCheck::Raw(None) => {
                         return Err("unresolved directory path policy".into());
@@ -113,8 +113,8 @@ impl Function<'_> {
         if !self.program.aliases.visibility.modular {
             let header = self.load(dst, 0);
             let value = self.load(dst, 1);
-            let ok = self.value(format!("icmp eq i64 {header}, 0"));
-            let payload = self.value(format!("select i1 {ok}, i64 {value}, i64 {fallback}"));
+            let ok = self.binary(IntOp::Eq, 64, &header, 0);
+            let payload = self.select(&ok, &value, fallback);
             self.store(dst, 1, &payload);
         }
     }
@@ -141,7 +141,7 @@ impl Function<'_> {
         let dir = self.alloca(8);
         self.runtime("directory", &[dir.clone(), key]);
         let fd = self.value(format!("load i64, ptr {dir}"));
-        let failed = self.value(format!("icmp slt i64 {fd}, 0"));
+        let failed = self.binary(IntOp::Slt, 64, &fd, 0);
         self.emit(format!(
             "br i1 {failed}, label %unwind{i}, label %granted{i}"
         ));
@@ -168,7 +168,7 @@ impl Function<'_> {
         let mut status = status.to_owned();
         for dir in dirs.iter().rev() {
             let closed = self.close_directory(dir);
-            let ok = self.value(format!("icmp eq i64 {closed}, 0"));
+            let ok = self.binary(IntOp::Eq, 64, &closed, 0);
             status = self.value(format!("select i1 {ok}, i32 {status}, i32 2"));
         }
         status

@@ -94,45 +94,47 @@ impl Function<'_> {
         if word == 0 {
             return base.into();
         }
-        self.value(format!("getelementptr i64, ptr {base}, i64 {word}"))
+        if self.mlir() {
+            self.value(format!(
+                "llvm.getelementptr {base}[{word}] : (!llvm.ptr) -> !llvm.ptr, i64"
+            ))
+        } else {
+            self.value(format!("getelementptr i64, ptr {base}, i64 {word}"))
+        }
     }
     pub(super) fn load(&mut self, x: LocalId, word: usize) -> String {
         let p = self.addr(&self.ptr(x), word);
-        self.value(format!("load i64, ptr {p}, align 8"))
+        self.read_word(&p)
     }
     pub(super) fn store(&mut self, x: LocalId, word: usize, v: &str) {
         let p = self.addr(&self.ptr(x), word);
-        self.emit(format!("store i64 {v}, ptr {p}, align 8"));
+        self.write_word(&p, v);
     }
     pub(super) fn deref(&mut self, p: &str, word: usize) -> String {
         let p = self.addr(p, word);
-        let bits = self.value(format!("load i64, ptr {p}"));
-        self.value(format!("inttoptr i64 {bits} to ptr"))
+        let bits = self.read_word(&p);
+        if self.mlir() {
+            self.value(format!("llvm.inttoptr {bits} : i64 to !llvm.ptr"))
+        } else {
+            self.value(format!("inttoptr i64 {bits} to ptr"))
+        }
     }
     pub(super) fn put_ptr(&mut self, p: &str, word: usize, v: &str) {
         let p = self.addr(p, word);
-        let bits = self.value(format!("ptrtoint ptr {v} to i64"));
-        self.emit(format!("store i64 {bits}, ptr {p}"));
+        let bits = self.address_bits(v);
+        self.write_word(&p, &bits);
     }
     pub(super) fn copy(&mut self, dst: &str, src: &str, n: usize) {
         if dst != src {
-            self.emit(format!("call void @llvm.memmove.p0.p0.i64(ptr align 8 {dst}, ptr align 8 {src}, i64 {}, i1 false)",8*n));
+            self.move_bytes(dst, src, 8 * n, true);
         }
     }
     pub(super) fn clear(&mut self, dst: &str, n: usize) {
-        self.emit(format!(
-            "call void @llvm.memset.p0.i64(ptr align 8 {dst}, i8 0, i64 {}, i1 false)",
-            8 * n
-        ));
+        self.fill(dst, 0, 8 * n);
     }
     pub(super) fn alloca(&mut self, bytes: usize) -> String {
         let name = self.fresh();
-        writeln!(
-            self.allocas,
-            "  {name} = alloca i8, i64 {}, align 8",
-            bytes.max(1)
-        )
-        .unwrap();
+        self.alloc(&name, "i8", bytes.max(1));
         name
     }
     pub(super) fn forward(&mut self, dst: &str, ty: Ty, x: LocalId) {

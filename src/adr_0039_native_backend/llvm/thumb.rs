@@ -2,7 +2,7 @@ use super::*;
 use crate::adr_0069_compilation_targets::Backend;
 use std::{fmt::Write, path::Path, process::Command};
 
-pub(super) fn startup(program: &Program, entry: usize) -> Result<String, String> {
+pub(super) fn startup(program: &Program, entry: usize, mlir: bool) -> Result<String, String> {
     if !crate::host::native(program) {
         return Err("thumbv6m-none-eabi requires an admitted board startup and link layout".into());
     }
@@ -22,9 +22,10 @@ pub(super) fn startup(program: &Program, entry: usize) -> Result<String, String>
     let mut vectors = vec!["ptr @_stack_top", "ptr @_start"];
     for i in crate::host::reachable(program, entry) {
         if crate::host::line(&program.signatures[i], &program.aliases.visibility) {
+            let linkage = if mlir { "" } else { "internal " };
             writeln!(
                 ir,
-                "@f{i} = internal alias void (ptr, ptr, ptr, ptr, ptr, ptr, ptr), ptr @withLine"
+                "@f{i} = {linkage}alias void (ptr, ptr, ptr, ptr, ptr, ptr, ptr), ptr @withLine"
             )
             .unwrap();
             vectors.resize(16, "ptr null");

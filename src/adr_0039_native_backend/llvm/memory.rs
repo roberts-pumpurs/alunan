@@ -34,12 +34,21 @@ impl Function<'_> {
             return self.alloca(n);
         }
         let ptr = self.fresh();
-        writeln!(
-            self.allocas,
-            "  {ptr} = getelementptr i8, ptr %frame, i64 {}",
-            self.offset
-        )
-        .unwrap();
+        if self.mlir() {
+            let offset = self.offset;
+            writeln!(
+                self.allocas,
+                "  {ptr} = llvm.getelementptr %frame[{offset}] : (!llvm.ptr) -> !llvm.ptr, i8"
+            )
+            .unwrap();
+        } else {
+            writeln!(
+                self.allocas,
+                "  {ptr} = getelementptr i8, ptr %frame, i64 {}",
+                self.offset
+            )
+            .unwrap();
+        }
         self.offset += n.max(1);
         ptr
     }
@@ -88,7 +97,7 @@ impl Function<'_> {
                 let arena = self.alloca(24);
                 self.put_ptr(&arena, 0, &buf);
                 let size = self.addr(&arena, 1);
-                self.emit(format!("store i64 {n}, ptr {size}"));
+                self.write_word(&size, &n.to_string());
                 let used = self.addr(&arena, 2);
                 self.clear(&used, 1);
                 self.put_ptr(&dst, 0, &arena);
@@ -130,10 +139,7 @@ impl Function<'_> {
                     .unwrap_or_else(|| "null".into());
                 if matches!(self.ty(bytes), Ty::Record(_)) {
                     let stride = self.alloca(8);
-                    self.emit(format!(
-                        "store i64 {}, ptr {stride}",
-                        8 * self.words(self.ty(bytes))
-                    ));
+                    self.write_word(&stride, &(8 * self.words(self.ty(bytes))).to_string());
                     self.runtime("append_record", &[dst, p, self.ptr(bytes), stride, a]);
                 } else {
                     self.runtime("append", &[dst, p, self.ptr(bytes), a]);
@@ -147,8 +153,8 @@ impl Function<'_> {
             }
             Op::Utf8Incomplete(x) => {
                 let h = self.load(x, 0);
-                let tag = self.value(format!("and i64 {h}, 16711680"));
-                let pred = self.value(format!("icmp eq i64 {tag}, 16711680"));
+                let tag = self.binary(IntOp::And, 64, &h, 16711680);
+                let pred = self.binary(IntOp::Eq, 64, &tag, 16711680);
                 self.store_test(id, pred);
             }
             Op::MatchesPath(pattern, name) => {

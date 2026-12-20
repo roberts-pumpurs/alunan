@@ -27,7 +27,7 @@ from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP
 FLASH, RAM, IO = 0x08000000, 0x20000000, 0x40000000
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("alunan", nargs="?", type=Path, default=Path("../../target/debug/alunan"))
-parser.add_argument("--backend", choices=["llvm"], help="Run only the ARM checks with LLVM.")
+parser.add_argument("--backend", choices=["llvm", "mlir"], help="Run only the ARM checks with the selected backend.")
 args = parser.parse_args()
 ALU = args.alunan.resolve()
 arm = "thumbv6m-none-eabi"

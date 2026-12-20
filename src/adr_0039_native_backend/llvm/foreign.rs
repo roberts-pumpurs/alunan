@@ -15,8 +15,8 @@ impl Function<'_> {
             Operation::Release(id) => {
                 let owner = self.rust_pointer(args[0]);
                 let symbol = &rust.owners[id.0].release;
-                self.declare(format!("declare void @{symbol}(ptr)"));
-                self.emit(format!("call void @{symbol}(ptr {owner})"));
+                let call = self.rust_call(symbol, "void", &[("ptr", owner)]);
+                self.emit(call);
                 self.store(dst, 0, "0");
                 return Ok(());
             }
@@ -56,12 +56,12 @@ impl Function<'_> {
                     Payload::U32 => {
                         let call = self.rust_call(symbol, "i32", &params);
                         let value = self.value(call);
-                        self.value(format!("zext i32 {value} to i64"))
+                        self.cast(&value, 32, 64)
                     }
                     Payload::Owner(_) => {
                         let call = self.rust_call(symbol, "ptr", &params);
                         let owner = self.value(call);
-                        self.value(format!("ptrtoint ptr {owner} to i64"))
+                        self.address_bits(&owner)
                     }
                     Payload::Array(_) => {
                         let call = self.rust_call(symbol, "void", &params);
@@ -76,10 +76,7 @@ impl Function<'_> {
                 params.push(("ptr", self.ptr(dst)));
                 let some = self.rust_status(symbol, &params);
                 let byte = self.load(dst, 0);
-                let value = self.value(format!(
-                    "select i1 {some}, i64 {byte}, i64 {}",
-                    OptionItem::NO_BYTE
-                ));
+                let value = self.select(&some, &byte, OptionItem::NO_BYTE);
                 self.store(dst, 0, &value);
             }
             Output::Result(payload) => {
@@ -100,8 +97,8 @@ impl Function<'_> {
                 let failed = self.rust_status(symbol, &params);
                 let err = self.load(dst, 0);
                 let ok = self.load(dst, 1);
-                let value = self.value(format!("select i1 {failed}, i64 {err}, i64 {ok}"));
-                let header = self.value(format!("select i1 {failed}, i64 {error}, i64 0"));
+                let value = self.select(&failed, &err, &ok);
+                let header = self.select(&failed, error, 0);
                 self.store(dst, 0, &header);
                 self.store(dst, 1, &value);
             }
@@ -111,10 +108,34 @@ impl Function<'_> {
 
     fn rust_pointer(&mut self, local: LocalId) -> String {
         let ptr = self.ptr(local);
-        self.value(format!("load ptr, ptr {ptr}"))
+        if self.mlir() {
+            self.value(format!("llvm.load {ptr} : !llvm.ptr -> !llvm.ptr"))
+        } else {
+            self.value(format!("load ptr, ptr {ptr}"))
+        }
     }
 
     fn rust_call(&mut self, symbol: &str, ret: &str, params: &[(&str, String)]) -> String {
+        if self.mlir() {
+            let types = params
+                .iter()
+                .map(|(ty, _)| if *ty == "ptr" { "!llvm.ptr" } else { *ty })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let args = params
+                .iter()
+                .map(|(ty, arg)| self.operand(arg, ty))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let ret = match ret {
+                "zeroext i8" => "(i8 {llvm.zeroext})",
+                "ptr" => "!llvm.ptr",
+                "void" => "()",
+                ty => ty,
+            };
+            self.app_decl(format!("llvm.func @{symbol}({types}) -> {ret}"));
+            return format!("llvm.call @{symbol}({args}) : ({types}) -> {ret}");
+        }
         let types = params
             .iter()
             .map(|(ty, _)| *ty)
@@ -130,6 +151,20 @@ impl Function<'_> {
     }
 
     fn rust_status(&mut self, symbol: &str, params: &[(&str, String)]) -> String {
+        if self.mlir() {
+            let call = self.rust_call(symbol, "zeroext i8", params);
+            let status = self.value(call);
+            let valid = self.binary(IntOp::Ult, 8, &status, 2);
+            let done = self.fresh();
+            let invalid = self.fresh();
+            self.branch(&valid, &done[1..], &invalid[1..]);
+            self.block(&invalid[1..]);
+            self.app_decl("llvm.func @abort()");
+            self.emit("llvm.call @abort() : () -> ()");
+            self.emit("llvm.unreachable");
+            self.block(&done[1..]);
+            return self.cast(&status, 8, 1);
+        }
         self.declare("declare void @abort()");
         self.declare(
             r#"define internal i1 @alu_rust_status(i8 %status) {
@@ -178,8 +213,17 @@ failure:
   ret i8 2"#,
             ),
         };
+        let linkage = if self.mlir() {
+            let more = if extra.is_empty() { "" } else { ", !llvm.ptr" };
+            self.app_decl(format!(
+                "llvm.func {name}(!llvm.ptr, i32{more}) -> ({ret} {{llvm.zeroext}})"
+            ));
+            ""
+        } else {
+            "internal "
+        };
         self.declare(format!(
-            r#"define internal zeroext {ret} {name}(ptr %slot, i32 %input{extra}) {{
+            r#"define {linkage}zeroext {ret} {name}(ptr %slot, i32 %input{extra}) {{
   %arg = alloca i64, align 8
   %out = alloca [2 x i64], align 8
   %wide = zext i32 %input to i64

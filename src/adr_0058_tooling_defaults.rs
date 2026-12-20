@@ -268,23 +268,22 @@ impl Checked {
         let target = targets::current().name;
         let program = &self.program;
         let trace = opts.trace;
-        let pending = if opts.backend == Some(Codegen::Llvm) {
+        let lowering = match opts.backend {
+            Some(Codegen::Mlir) => Some(native::llvm::Lowering::Mlir(&self.sources)),
+            Some(Codegen::Llvm) => Some(native::llvm::Lowering::Direct),
+            None | Some(Codegen::C) => None,
+        };
+        let pending = if let Some(lowering) = lowering {
             native::llvm::link(
                 program,
+                lowering,
                 exe,
                 trace,
                 self.bridge.as_ref().map(|b| b.archive.path.as_path()),
             )?;
             None
         } else {
-            let c = if opts.backend == Some(Codegen::Mlir) {
-                if trace {
-                    eprintln!("mlir-translate --mlir-to-cpp --declare-variables-at-top");
-                }
-                native::mlir(program, &self.sources.text)?.translate()?
-            } else {
-                native::emit(program, &self.sources.text)?
-            };
+            let c = native::emit(program, &self.sources.text)?;
             distribution::build_program(
                 &c,
                 exe,
@@ -883,7 +882,7 @@ pub fn command() -> Result<u8, String> {
                 output(&program.dump(&sources.text))?;
             }
             "dump-llvm" => output(&native::llvm::emit(program)?)?,
-            "dump-mlir" => output(&native::mlir(program, &sources.text)?.module)?,
+            "dump-mlir" => output(&native::llvm::mlir(program, sources)?)?,
             "dump-c" => output(&native::emit(program, &sources.text)?)?,
             _ => unreachable!(),
         }

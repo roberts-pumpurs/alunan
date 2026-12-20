@@ -153,7 +153,7 @@ impl Function<'_> {
                 }
                 if matches!(self.ty(src), Ty::Result(..)) {
                     let ok = self.error_is(&h, 0);
-                    wrapped = self.value(format!("select i1 {ok}, i64 {h}, i64 {wrapped}"));
+                    wrapped = self.select(&ok, &h, &wrapped);
                 }
                 self.zero_result(dest);
                 self.store(dest, 0, &wrapped);
@@ -219,7 +219,7 @@ impl Function<'_> {
                     0
                 };
                 let value = self.load(src, 0);
-                let test = self.value(format!("icmp ne i64 {value}, {none}"));
+                let test = self.binary(IntOp::Ne, 64, &value, none);
                 self.store_test(dest, test);
             }
             Op::Pair([a, b]) => {
@@ -264,8 +264,8 @@ impl Function<'_> {
 
     fn retag_enum(&mut self, dest: LocalId, src: LocalId, tag: u64) {
         let h = self.load(src, 0);
-        let variant = self.value(format!("and i64 {h}, {VARIANT}"));
-        let h = self.value(format!("or i64 {variant}, {tag}"));
+        let variant = self.binary(IntOp::And, 64, &h, VARIANT);
+        let h = self.binary(IntOp::Or, 64, &variant, tag);
         self.store(dest, 0, &h);
         let words = self.words(self.ty(src)).min(self.words(self.ty(dest)));
         self.transfer(dest, 1, src, 1, words - 1);
@@ -276,7 +276,7 @@ impl Function<'_> {
             (Ty::Optional(_) | Ty::Union(_), ty) => self.transfer(dest, 0, src, 0, self.words(ty)),
             (_, Ty::Union(_)) => {
                 let h = self.load(src, 0);
-                let tag = self.value(format!("and i64 {h}, {VARIANT}"));
+                let tag = self.binary(IntOp::And, 64, &h, VARIANT);
                 let value = self.load(src, 1);
                 self.store(dest, 0, &value);
                 self.store(dest, 1, &tag);
@@ -291,7 +291,7 @@ impl Function<'_> {
         if matches!(self.ty(dest), Ty::SelfRef(..)) {
             let ptr = self.ptr(src);
             let field = self.addr(&ptr, offset);
-            let address = self.value(format!("ptrtoint ptr {field} to i64"));
+            let address = self.address_bits(&field);
             self.store(dest, 0, &address);
         } else {
             self.transfer(dest, 0, src, offset, self.words(self.ty(dest)));
@@ -307,9 +307,9 @@ impl Function<'_> {
             }
             Ty::Union(_) => {
                 let tag = self.load(src, 1);
-                let cause = self.value(format!("shl i64 {tag}, {CAUSE}"));
+                let cause = self.binary(IntOp::Shl, 64, &tag, CAUSE);
                 self.transfer(dest, 1, src, 0, 1);
-                self.value(format!("or i64 {cause}, {h}"))
+                self.binary(IntOp::Or, 64, &cause, h)
             }
             ty => {
                 self.transfer(dest, 1, src, 0, self.words(ty));
@@ -363,16 +363,16 @@ impl Function<'_> {
     }
 
     fn extract_field(&mut self, h: &str, shift: u32, mask: u64) -> String {
-        let bits = self.value(format!("lshr i64 {h}, {shift}"));
-        self.value(format!("and i64 {bits}, {mask}"))
+        let bits = self.binary(IntOp::Shr, 64, h, shift);
+        self.binary(IntOp::And, 64, &bits, mask)
     }
 
     fn move_fields(&mut self, h: &str, fields: [(u32, u32, u64); 3], mut result: String) -> String {
         for (from, to, mask) in fields {
-            let shift = if from < to { "shl" } else { "lshr" };
-            let bits = self.value(format!("{shift} i64 {h}, {}", from.abs_diff(to)));
-            let field = self.value(format!("and i64 {bits}, {}", mask << to));
-            result = self.value(format!("or i64 {result}, {field}"));
+            let shift = if from < to { IntOp::Shl } else { IntOp::Shr };
+            let bits = self.binary(shift, 64, h, from.abs_diff(to));
+            let field = self.binary(IntOp::And, 64, &bits, mask << to);
+            result = self.binary(IntOp::Or, 64, &result, &field);
         }
         result
     }
@@ -382,31 +382,31 @@ impl Function<'_> {
             .fields()
             .into_iter()
             .fold(0, |bits, (_, shift, mask)| bits | (mask << shift));
-        let second = self.value(format!("and i64 {h}, {mask}"));
-        self.value(format!("or i64 {first}, {second}"))
+        let second = self.binary(IntOp::And, 64, h, mask);
+        self.binary(IntOp::Or, 64, first, &second)
     }
 
     pub(super) fn store_test(&mut self, dest: LocalId, test: String) {
-        let word = self.value(format!("zext i1 {test} to i64"));
+        let word = self.cast(&test, 1, 64);
         self.store(dest, 0, &word);
     }
 
     fn error_is(&mut self, h: &str, error: u64) -> String {
         let tag = self.extract_field(h, ERROR, 0xff);
-        self.value(format!("icmp eq i64 {tag}, {error}"))
+        self.binary(IntOp::Eq, 64, &tag, error)
     }
 
     fn variant_is(&mut self, h: &str, expected: u64) -> String {
-        let tag = self.value(format!("and i64 {h}, {}", VARIANT | (0xff << ERROR)));
-        self.value(format!("icmp eq i64 {tag}, {expected}"))
+        let tag = self.binary(IntOp::And, 64, h, VARIANT | (0xff << ERROR));
+        self.binary(IntOp::Eq, 64, &tag, expected)
     }
 
     fn one_of(&mut self, value: &str, tags: impl Iterator<Item = u64>) -> String {
-        let mut test = None;
+        let mut test: Option<String> = None;
         for tag in tags {
-            let equal = self.value(format!("icmp eq i64 {value}, {tag}"));
+            let equal = self.binary(IntOp::Eq, 64, value, tag);
             test = Some(match test {
-                Some(previous) => self.value(format!("or i1 {previous}, {equal}")),
+                Some(previous) => self.binary(IntOp::Or, 1, &previous, &equal),
                 None => equal,
             });
         }
@@ -420,35 +420,35 @@ impl Function<'_> {
             Case::Ok(Some(b)) => {
                 let ok = self.error_is(&h, 0);
                 let value = self.load(src, 1);
-                let equal = self.value(format!("icmp eq i64 {value}, {}", u8::from(b)));
-                self.value(format!("and i1 {ok}, {equal}"))
+                let equal = self.binary(IntOp::Eq, 64, &value, u8::from(b));
+                self.binary(IntOp::And, 1, &ok, &equal)
             }
             Case::OkMember(group) => {
                 let ok = self.error_is(&h, 0);
                 if matches!(self.ty(src), Ty::Result(ResultShape::Union(all), _) if group == all) {
                     return ok;
                 }
-                let variant = self.value(format!("and i64 {h}, {VARIANT}"));
+                let variant = self.binary(IntOp::And, 64, &h, VARIANT);
                 let member = self.one_of(&variant, group.members().map(|s| s as u64));
-                self.value(format!("and i1 {ok}, {member}"))
+                self.binary(IntOp::And, 1, &ok, &member)
             }
             Case::Wrapped(c) => self.variant_is(&h, header(c.member, c.index + 1)),
             Case::Variant(e, index) => {
                 let family = self.variant_is(&h, header(e, 0));
                 let value = self.load(src, 1);
-                let equal = self.value(format!("icmp eq i64 {value}, {index}"));
-                self.value(format!("and i1 {family}, {equal}"))
+                let equal = self.binary(IntOp::Eq, 64, &value, index);
+                self.binary(IntOp::And, 1, &family, &equal)
             }
             Case::Io(io) => {
                 let family = self.error_is(&h, u64::from(io.member().tag()));
                 let value = self.load(src, 1);
                 let cause = self.io_test(&value, io);
-                self.value(format!("and i1 {family}, {cause}"))
+                self.binary(IntOp::And, 1, &family, &cause)
             }
             Case::Err(group) => {
                 let tag = self.extract_field(&h, ERROR, 0xff);
                 if matches!(self.ty(src), Ty::Result(_, all) if group == all) {
-                    return self.value(format!("icmp ne i64 {tag}, 0"));
+                    return self.binary(IntOp::Ne, 64, &tag, 0);
                 }
                 let incomplete = group.contains(Errors::UTF8).then_some(UTF8_INCOMPLETE);
                 self.one_of(
@@ -471,13 +471,13 @@ impl Function<'_> {
                     .map(|v| io_number(v.1))
                     .chain(denied);
                 let matched = self.one_of(value, known);
-                self.value(format!("xor i1 {matched}, true"))
+                self.binary(IntOp::Xor, 1, &matched, 1)
             }
             Failure::Read(ErrorKind::PermissionDenied)
             | Failure::Write(ErrorKind::PermissionDenied) => {
                 self.one_of(value, std::iter::once(io_number(io.1)).chain(denied))
             }
-            _ => self.value(format!("icmp eq i64 {value}, {}", io_number(io.1))),
+            _ => self.binary(IntOp::Eq, 64, value, io_number(io.1)),
         }
     }
 }

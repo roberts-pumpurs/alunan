@@ -177,15 +177,14 @@ class Compiler(Examples):
     def binaries(self, source, out):
         return [[build_compiler(source, out / b, b)] for b in ("c", self.backend)]
 
-
-class LLVM(Compiler):
-    backend = "llvm"
-
     def test_build_without_c_compiler(self):
         source = Path("scripts/mlir/scalar/fixtures/dynamic-slices.alu").resolve()
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
-            for name in ("llvm-link", "opt", "llc"):
+            tools = ["llvm-link", "opt", "llc"]
+            if self.backend == "mlir":
+                tools.extend(["alunan-opt", "mlir-translate"])
+            for name in tools:
                 (root / name).symlink_to(shutil.which(name))
             # The Darwin linker and SDK queries are the only external tools
             # this build should obtain through xcrun.
@@ -199,16 +198,29 @@ esac
 """)
             xcrun.chmod(0o755)
             exe = root / "scan"
-            cmd = [os.environ["ALUNAN"], "build", "--backend", "llvm", source, "-o", exe]
+            cmd = [os.environ["ALUNAN"], "build", "--backend", self.backend, source, "-o", exe]
             env = dict(os.environ, PATH=work, HOME=work, XDG_CACHE_HOME=work)
             sp.run(cmd, check=True, env=env, capture_output=True)
             for arg, expected in [(b"KEY=x:y", 3), (b"=:x", 0), (b"\xff:abc", 1)]:
                 self.assertEqual(run([exe], [arg], b"", stdout=sp.PIPE), (expected, b"", b""))
-            (root / "llc").unlink()
+            missing = "mlir-translate" if self.backend == "mlir" else "llc"
+            (root / missing).unlink()
             failed = sp.run(cmd, env=env, capture_output=True)
             self.assertEqual(failed.returncode, 2)
-            self.assertIn(b"llc", failed.stderr)
+            self.assertIn(missing.encode(), failed.stderr)
             self.assertEqual(run([exe], [b"abc=:"], b"", stdout=sp.PIPE), (3, b"", b""))
+
+    def test_checked_offsets(self):
+        with tempfile.TemporaryDirectory() as work:
+            for cmd in self.binaries(Path("tests/programs/checked-offsets.alu"), Path(work)):
+                self.assertEqual(
+                    run(cmd, [], b"", stdout=sp.PIPE),
+                    (0, b"last\nbounds\nbounds\noverflow\nbounds\nother\n", b""),
+                )
+
+
+class LLVM(Compiler):
+    backend = "llvm"
 
 
 if __name__ == "__main__":

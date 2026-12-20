@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import statistics
 import subprocess as sp
 import time
@@ -145,6 +146,11 @@ def measure(name, source, args, data, expected, out, compiler):
 
 def main(out, compiler):
     out.mkdir(parents=True)
+    tools = ("llvm-link", "opt", "llc")
+    if compiler == "mlir":
+        tools = ("alunan-opt", "mlir-translate", *tools)
+    elif not compiler:
+        tools = ("clang", "mlir-opt", "mlir-translate", "opt", "llc", "llvm-dwarfdump")
     report = {
         "version": 1,
         "driver": "alunan build" if compiler else "stdio.py",
@@ -156,18 +162,7 @@ def main(out, compiler):
         "alunan_sha256": bench.sha256(bench.ALUNAN),
         "versions": {
             t: bench.output(t, "--version").splitlines()[:2]
-            for t in (
-                (("llvm-link", "opt", "llc") if compiler == "llvm" else ("mlir-translate",))
-                if compiler
-                else (
-                    "clang",
-                    "mlir-opt",
-                    "mlir-translate",
-                    "opt",
-                    "llc",
-                    "llvm-dwarfdump",
-                )
-            )
+            for t in tools
         },
         "method": "One build per backend, C first. Verify both processes before timing. "
         "Ten alternating pairs, each a fresh process with file stdin. "
@@ -178,6 +173,8 @@ def main(out, compiler):
             for name, source, args, data, expected in workloads()
         },
     }
+    if compiler == "mlir":
+        report["alunan_opt_sha256"] = bench.sha256(Path(shutil.which("alunan-opt")))
     if compiler:
         report["versions"]["clang"] = bench.output(
             "xcrun", "clang", "--version"
@@ -188,7 +185,7 @@ def main(out, compiler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--compiler", action="store_const", const="mlir", help="compare EmitC with C")
+    mode.add_argument("--compiler", action="store_const", const="mlir", help="compare the MLIR compiler with C")
     mode.add_argument("--llvm", dest="compiler", action="store_const", const="llvm",
                       help="compare direct LLVM objects with C")
     parser.add_argument("out", type=Path)

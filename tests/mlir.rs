@@ -27,7 +27,7 @@ fn checking_precedes_translation_and_failed_translation_preserves_the_output() {
     fs::write(&source, scan).unwrap();
     let missing = build();
     assert_eq!(missing.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("requires mlir-translate"));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("alunan-opt"));
     assert_eq!(fs::read_to_string(&output).unwrap(), "previous build");
 }
 
