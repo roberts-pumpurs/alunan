@@ -18,7 +18,7 @@ pub use link::link;
 
 #[derive(Default)]
 struct Module {
-    network: bool,
+    host: crate::host::HostPlan,
     reserve: usize,
     declarations: BTreeSet<String>,
     definitions: String,
@@ -106,14 +106,9 @@ impl<'a> Function<'a> {
                     crate::adr_0047_abort::STATUS
                 ));
             }
-            Op::Read(x) => self.runtime("read", &[d, "null".into(), self.ptr(*x)]),
-            Op::Write(channel, x) => self.runtime(
-                match channel {
-                    LineOutput::Stdout => "stdout_line",
-                    LineOutput::Stderr => "stderr_line",
-                },
-                &[d, "null".into(), self.ptr(*x)],
-            ),
+            Op::Read(x) => self.stdio(d, "read_input", *x),
+            Op::Write(LineOutput::Stdout, x) => self.stdio(d, "Stdout_line", *x),
+            Op::Write(LineOutput::Stderr, x) => self.stdio(d, "Stderr_line", *x),
             _ => {
                 return Err(format!(
                     "unsupported LLVM operation at {:?}",
@@ -169,6 +164,12 @@ impl<'a> Function<'a> {
 }
 
 pub fn emit(program: &Program) -> Result<String, String> {
+    if !matches!(current().backend, Backend::Darwin | Backend::Thumb) {
+        return Err(format!(
+            "LLVM lowering is unavailable for {}",
+            current().name
+        ));
+    }
     let entry = program.command.ok_or(crate::compiler::ENTRY_ERROR)?;
     let used = crate::host::reachable(program, entry)
         .into_iter()
@@ -176,16 +177,15 @@ pub fn emit(program: &Program) -> Result<String, String> {
     let mut module = Module::default();
     let board = current().backend == Backend::Thumb;
     if !board {
-        module.network = crate::host::operations(program, &used)
-            .any(|(_, s, _)| matches!(s, "NetAccept" | "NetConnect" | "Resolve"));
-        let serving = crate::host::operations(program, &used).any(|(_, s, _)| s == "NetAccept");
+        module.host = crate::host::host_plan(program, &used);
+        let serving = module.host.names.contains("NetAccept");
         let peak = frames::peak(program, entry, |p, i, called| {
             frames::frame(&p.bodies[i]).saturating_add(called)
         });
         if peak > 1024 * 1024 || serving {
             module.reserve = peak;
         }
-        if module.reserve != 0 || module.network {
+        if module.reserve != 0 || module.host.network {
             module
                 .declarations
                 .insert("@next_frame = thread_local global ptr null".to_string());

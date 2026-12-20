@@ -10,6 +10,15 @@ impl Function<'_> {
                 let fd = self.load(*file, word);
                 self.store(dst, 0, &fd);
             }
+            // The standalone launcher has no embedding callbacks. It cannot
+            // acquire a directory or borrow an append handle from its caller.
+            Op::OpenFile { denied, .. } if !crate::host::native(self.program) => {
+                self.file_failure(dst, *denied);
+            }
+            Op::FileAppend(..) | Op::FileAppendSome(..) if !crate::host::native(self.program) => {
+                self.store(dst, 0, &(Errors::WRITE.tag() << 16).to_string());
+                self.store(dst, 1, "13"); // EACCES
+            }
             Op::FileAppend(file, data) => self.runtime(
                 "file_append",
                 &[self.ptr(dst), self.ptr(*file), self.ptr(*data)],

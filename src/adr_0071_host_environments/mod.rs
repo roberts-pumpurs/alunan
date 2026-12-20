@@ -688,31 +688,18 @@ pub fn file_statuses(program: &Program, c: &mut String) {
     }
 }
 
-pub(crate) fn operations(
-    program: &Program,
-    used: &BTreeSet<usize>,
-) -> impl Iterator<Item = (Option<(usize, usize)>, &'static str, &'static str)> {
-    let backend = crate::adr_0069_compilation_targets::current().backend;
-    used.iter()
-        .flat_map(|&i| requests(program, i))
-        .filter(|r| r.host)
-        .map(move |request| {
-            let row = request.binding(backend).expect("checked host operation");
-            (request.slot, row.service, row.entry)
-        })
+// Resolve each checked operation once. The native backends use the same
+// reachable providers, including scoped calls with no service-table slot.
+#[derive(Default)]
+pub(crate) struct HostPlan {
+    pub names: BTreeSet<&'static str>,
+    pub bindings: BTreeMap<(usize, usize), &'static str>,
+    pub actions: BTreeMap<(&'static str, &'static str), &'static str>,
+    pub network: bool,
 }
 
-pub fn emit(
-    program: &Program,
-    entry: usize,
-    used: &BTreeSet<usize>,
-    c: &mut String,
-) -> Option<BTreeMap<(usize, usize), &'static str>> {
-    use crate::adr_0069_compilation_targets::Backend;
+pub(crate) fn host_plan(program: &Program, used: &BTreeSet<usize>) -> HostPlan {
     let backend = crate::adr_0069_compilation_targets::current().backend;
-    if !native(program) && !matches!(backend, Backend::Wasi(_)) {
-        return None;
-    }
     let mut names = BTreeSet::new();
     let mut bindings = BTreeMap::new();
     let mut actions = BTreeMap::new();
@@ -729,6 +716,31 @@ pub fn emit(
             }
         }
     }
+    HostPlan {
+        names,
+        bindings,
+        actions,
+        network,
+    }
+}
+
+pub fn emit(
+    program: &Program,
+    entry: usize,
+    used: &BTreeSet<usize>,
+    c: &mut String,
+) -> Option<BTreeMap<(usize, usize), &'static str>> {
+    use crate::adr_0069_compilation_targets::Backend;
+    let backend = crate::adr_0069_compilation_targets::current().backend;
+    if !native(program) && !matches!(backend, Backend::Wasi(_)) {
+        return None;
+    }
+    let HostPlan {
+        names,
+        bindings,
+        actions,
+        network,
+    } = host_plan(program, used);
     // A declared service can have no reachable requests. Directory arguments
     // still require acquisition at entry, even if the body never opens a file.
     let directory = program.signatures[entry]

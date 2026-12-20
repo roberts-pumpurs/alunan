@@ -70,6 +70,8 @@ pub fn link(
     }
     let mut opt = Command::new("opt");
     if board {
+        // The small board HAL passes state through nested callbacks. Inlining
+        // exposes their fixed targets and keeps the foreground instruction bound.
         opt.args([
             "-passes=verify,default<O2>,verify",
             "-inline-threshold=1000",
@@ -106,6 +108,9 @@ pub fn link(
     }
     let sdk = xcrun(&["--sdk", "macosx", "--show-sdk-path"])?;
     let version = xcrun(&["--sdk", "macosx", "--show-sdk-version"])?;
+    if trace {
+        eprintln!("macOS SDK {version} at {sdk}");
+    }
     let mut ld = Command::new(xcrun(&["--find", "ld"])?);
     run(
         ld.args([

@@ -88,7 +88,7 @@ impl Function<'_> {
             use crate::host;
             let name = match sig.name.as_str() {
                 host::SERVE => "serve",
-                host::PARALLEL if self.module.network => "net_parallel_run",
+                host::PARALLEL if self.module.host.network => "net_parallel_run",
                 host::PARALLEL => "parallel",
                 host::CONNECTION_RESULTS | host::RESOLVED_RESULTS => {
                     let service = sig.callbacks[0].service;
