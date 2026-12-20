@@ -137,7 +137,7 @@ impl Function<'_> {
                 self.store_slice(dst, &ptr, &len);
             }
             Op::Array(init, n) => {
-                let ptr = self.alloca(n);
+                let ptr = self.storage(n);
                 match init {
                     ArrayInit::Fill(byte) => self.emit(format!(
                         "call void @llvm.memset.p0.i64(ptr {ptr}, i8 {byte}, i64 {n}, i1 false)"

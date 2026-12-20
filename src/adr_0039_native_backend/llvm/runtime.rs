@@ -1,4 +1,6 @@
 #![no_std]
+#[cfg(target_os = "macos")]
+mod file_runtime;
 
 // The LLVM backend passes addresses of 64-bit slots, including scalar arguments.
 // All views borrow their storage. Only a buffer with nonzero capacity owns data.
@@ -454,5 +456,35 @@ pub unsafe extern "C" fn alu_find_text(result: *mut u64, text: *mut u64, needle:
         } else {
             out.write(NONE);
         }
+    }
+}
+
+// Capture closed standard streams before a grant can reuse their descriptors.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alu_bind_stdio(out: *mut u64, mask: *const u64) {
+    unsafe extern "C" {
+        fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+    }
+    unsafe {
+        *out = 1;
+        for (fd, flag) in [&INVALID_INPUT, &INVALID_OUTPUT, &INVALID_DIAGNOSTICS]
+            .into_iter()
+            .enumerate()
+        {
+            if *mask & (1 << fd) == 0 {
+                continue;
+            }
+            while fcntl(fd as i32, 1) < 0 {
+                match *errno_location() {
+                    EINTR => continue,
+                    9 => {
+                        flag.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                    _ => return,
+                }
+            }
+        }
+        *out = 0;
     }
 }

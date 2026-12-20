@@ -27,6 +27,8 @@ const COMPONENT: &[&str] = &[
 ];
 const CHIP: &str = include_str!("adr_0071_host_environments/chip_a.toml");
 const BOARD: &[&str] = &[
+    include_str!("adr_0039_native_backend/llvm/thumb.rs"),
+    include_str!("adr_0039_native_backend/llvm/thumb.ll"),
     include_str!("library/sensor.alu"),
     include_str!("library/lamp.alu"),
     include_str!("adr_0071_host_environments/chip_a.alu"),
@@ -38,6 +40,11 @@ const BOARD: &[&str] = &[
     include_str!("adr_0039_native_backend/runtime.c"),
 ];
 const INPUTS: &[&str] = &[
+    include_str!("adr_0039_native_backend/llvm/runtime.rs"),
+    include_str!("adr_0039_native_backend/llvm/file_runtime.rs"),
+    include_str!("adr_0039_native_backend/llvm/platform.c"),
+    include_str!("adr_0039_native_backend/llvm/network.c"),
+    include_str!("adr_0039_native_backend/llvm/managed.c"),
     include_str!("library/walkDir.alu"),
     include_str!("adr_0071_host_environments/services.alu"),
     include_str!("adr_0071_host_environments/shared.alu"),

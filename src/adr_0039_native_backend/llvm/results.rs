@@ -386,7 +386,7 @@ impl Function<'_> {
         self.value(format!("or i64 {first}, {second}"))
     }
 
-    fn store_test(&mut self, dest: LocalId, test: String) {
+    pub(super) fn store_test(&mut self, dest: LocalId, test: String) {
         let word = self.value(format!("zext i1 {test} to i64"));
         self.store(dest, 0, &word);
     }

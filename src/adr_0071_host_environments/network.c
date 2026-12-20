@@ -70,7 +70,11 @@ static socklen_t endpoint_size(const TcpEndpoint *ep) {
 // The accepted stream has index zero. Each outbound scope borrows the
 // next slot from its own task mapping or from the calling thread.
 #if ALU_OUTBOUND_STREAMS
+#ifdef ALU_EXTERNAL_OUTGOING
+extern _Thread_local Stream outgoing[];
+#else
 static _Thread_local Stream outgoing[ALU_OUTBOUND_STREAMS];
+#endif
 #endif
 static Stream *stream_at(size_t index) {
 #ifdef ALU_LISTEN

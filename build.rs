@@ -22,6 +22,33 @@ fn main() {
         env::var("TARGET").unwrap()
     );
     lalrpop::process_src().unwrap();
+    let out = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let runtime = "src/adr_0039_native_backend/llvm/runtime.rs";
+    let status = Command::new(env::var_os("RUSTC").unwrap())
+        .args([
+            "--crate-type=lib",
+            "--edition=2024",
+            "--emit=llvm-ir",
+            "-Cpanic=abort",
+            "-O",
+            runtime,
+            "-o",
+        ])
+        .arg(out.join("runtime.ll"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "LLVM runtime build failed");
+    if env::var("TARGET").unwrap() == "aarch64-apple-darwin" {
+        for name in ["managed", "platform", "network"] {
+            let source = format!("src/adr_0039_native_backend/llvm/{name}.c");
+            let status = Command::new("/usr/bin/clang")
+                .args(["-O2", "-emit-llvm", "-S", "-fno-stack-check", &source, "-o"])
+                .arg(out.join(format!("{name}.ll")))
+                .status()
+                .unwrap();
+            assert!(status.success(), "building LLVM runtime {name}");
+        }
+    }
     // The disk cache uses Rust's derived Hash within a single compiler
     // version. A toolchain change can also change the encoding.
     let mut hash = blake3::Hasher::new();

@@ -688,6 +688,20 @@ pub fn file_statuses(program: &Program, c: &mut String) {
     }
 }
 
+pub(crate) fn operations(
+    program: &Program,
+    used: &BTreeSet<usize>,
+) -> impl Iterator<Item = (Option<(usize, usize)>, &'static str, &'static str)> {
+    let backend = crate::adr_0069_compilation_targets::current().backend;
+    used.iter()
+        .flat_map(|&i| requests(program, i))
+        .filter(|r| r.host)
+        .map(move |request| {
+            let row = request.binding(backend).expect("checked host operation");
+            (request.slot, row.service, row.entry)
+        })
+}
+
 pub fn emit(
     program: &Program,
     entry: usize,
@@ -1033,7 +1047,7 @@ pub fn reachable(program: &Program, entry: usize) -> Vec<usize> {
 
 // Only the selected visit callback runs on the dispatcher. A worker can
 // also print before serve or after it returns, on its own thread.
-fn task_outputs(program: &Program, used: impl Iterator<Item = usize>) -> BTreeSet<&str> {
+pub(crate) fn task_outputs(program: &Program, used: impl Iterator<Item = usize>) -> BTreeSet<&str> {
     let mut callbacks = BTreeSet::new();
     for i in used {
         let body = &program.bodies[i];

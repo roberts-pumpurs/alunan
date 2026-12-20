@@ -6,7 +6,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn xcrun(args: &[&str]) -> Result<String, String> {
+pub(crate) fn xcrun(args: &[&str]) -> Result<String, String> {
     let output = Command::new("xcrun")
         .args(args)
         .output()

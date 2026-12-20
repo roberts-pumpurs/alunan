@@ -216,6 +216,9 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
             Ty::Allocator(_) => names.extend(["malloc", "free"]),
             Ty::AppendDir(_) if native(program) => {
                 directory = true;
+                if darwin {
+                    names.insert("_availability_version_check");
+                }
                 names.extend(["getenv", "strncmp", "open", "close"]);
             }
             Ty::AppendFile(_) | Ty::AppendDir(_) | Ty::Capability(..) => {

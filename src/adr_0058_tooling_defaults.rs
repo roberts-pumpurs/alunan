@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-mlir | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [--backend c|mlir] [-o OUTPUT] [--trace] [-- ARGS...]
+const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-mlir | dump-llvm | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [--backend c|mlir|llvm] [-o OUTPUT] [--trace] [-- ARGS...]
        alunan fmt [--check] [FILE | --workspace | -p PACKAGE | --package PACKAGE]
        alunan check --suspension-sites FILE
        alunan doc --help | MODULE_OR_ITEM | --locked PACKAGE_PATH
@@ -65,6 +65,7 @@ fn doc_roots(graph: &Graph, path: &str) -> Result<Vec<Root>, String> {
 enum Codegen {
     C,
     Mlir,
+    Llvm,
 }
 
 #[derive(Default)]
@@ -99,7 +100,8 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
                 opts.backend = Some(match iter.next().and_then(|v| v.to_str()) {
                     Some("mlir") => Codegen::Mlir,
                     Some("c") => Codegen::C,
-                    _ => return Err("expected --backend c or mlir".into()),
+                    Some("llvm") => Codegen::Llvm,
+                    _ => return Err("expected --backend c, mlir or llvm".into()),
                 });
             }
             "--filter" if cmd == "test" && opts.filter.is_none() => {
@@ -266,22 +268,32 @@ impl Checked {
         let target = targets::current().name;
         let program = &self.program;
         let trace = opts.trace;
-        let c = if opts.backend == Some(Codegen::Mlir) {
-            if trace {
-                eprintln!("mlir-translate --mlir-to-cpp --declare-variables-at-top");
-            }
-            native::mlir(program, &self.sources.text)?.translate()?
+        let pending = if opts.backend == Some(Codegen::Llvm) {
+            native::llvm::link(
+                program,
+                exe,
+                trace,
+                self.bridge.as_ref().map(|b| b.archive.path.as_path()),
+            )?;
+            None
         } else {
-            native::emit(program, &self.sources.text)?
+            let c = if opts.backend == Some(Codegen::Mlir) {
+                if trace {
+                    eprintln!("mlir-translate --mlir-to-cpp --declare-variables-at-top");
+                }
+                native::mlir(program, &self.sources.text)?.translate()?
+            } else {
+                native::emit(program, &self.sources.text)?
+            };
+            distribution::build_program(
+                &c,
+                exe,
+                trace,
+                self.bridge.as_ref().map(|b| &b.archive),
+                Some(&self.root.file),
+            )
+            .map_err(|e| format!("target {target}: {e}"))?
         };
-        let pending = distribution::build_program(
-            &c,
-            exe,
-            trace,
-            self.bridge.as_ref().map(|b| &b.archive),
-            Some(&self.root.file),
-        )
-        .map_err(|e| format!("target {target}: {e}"))?;
         match targets::current().backend {
             targets::Backend::Wasi(version) => crate::host::wasi::verify(program, exe, version),
             targets::Backend::Darwin | targets::Backend::Linux(_) => crate::host::linked::verify(
@@ -576,6 +588,7 @@ pub fn command() -> Result<u8, String> {
             | "run"
             | "dump-c"
             | "dump-mlir"
+            | "dump-llvm"
             | "dump-ir"
             | "dump-lean"
             | "prove-lean"
@@ -869,6 +882,7 @@ pub fn command() -> Result<u8, String> {
                 ))?;
                 output(&program.dump(&sources.text))?;
             }
+            "dump-llvm" => output(&native::llvm::emit(program)?)?,
             "dump-mlir" => output(&native::mlir(program, &sources.text)?.module)?,
             "dump-c" => output(&native::emit(program, &sources.text)?)?,
             _ => unreachable!(),
