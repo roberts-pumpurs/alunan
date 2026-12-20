@@ -12,9 +12,9 @@
   </div>
 </div>
 <style>
-  .tree { font:clamp(.8rem,1.15vw,1rem) var(--mono); display:grid; justify-items:center; text-align:center; max-width:32rem; margin:auto; width:100%; --wire:2px solid #78a8c9 }
+  .tree { font:clamp(.8rem,1.15vw,1rem) var(--mono); display:grid; justify-items:center; text-align:center; max-width:32rem; margin:auto; width:100%; --wire:2px solid #99794f }
   code { display:inline-block; padding:.75em 1em; border-radius:.5em; color:white; background:var(--ink) }
-  .write { background:#deefff; color:#07568f }
+  .write { background:#f6e1d6; color:#752034 }
   .result { background:#d9f6ec; color:#085a48 }
   .error { background:#ffe5dd; color:#99391e }
   .fork { width:100%; display:grid; grid-template-columns:1fr 2fr; padding-top:1.6em; position:relative }
@@ -23,6 +23,6 @@
   .fork::after { top:1.6em; left:16.667%; right:33.333%; height:.75em; border:var(--wire); border-bottom:0; border-radius:.75em .75em 0 0 }
   .fork .fork::after { left:25%; right:25% }
   small { display:block; font-size:.92em; color:var(--body); margin:1.2em auto .5em }
-  small::after { content:"↓"; display:block; font-size:1.3em; color:var(--blue) }
+  small::after { content:"↓"; display:block; font-size:1.3em; color:var(--accent) }
   @media(max-width:26rem) { .tree { font-size:.72rem } code { padding:.7em } }
 </style>

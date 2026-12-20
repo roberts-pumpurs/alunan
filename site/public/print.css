@@ -1,0 +1,13 @@
+:root {
+  --paper: #fcf8ef;
+  --wash: #f4ecda;
+  --ink: #29231d;
+  --body: #53493c;
+  --accent: #902638;
+  --line: #cabb9f;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+::selection { background: #f7d189; color: #281e14; }
+h1, h2, h3, .brand, header a:first-child { font-family: var(--serif); }

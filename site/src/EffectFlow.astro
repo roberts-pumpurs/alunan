@@ -28,15 +28,15 @@ const handlers = [
                 <span class="name"><input type="radio" name="handler" value={name} checked={id === 'terminal'} />{name}</span>
                 {id === 'terminal' ?
                   <svg viewBox="0 0 64 44" aria-hidden="true">
-                    <path fill="#0c2644" d="M4 0h56v4h4v36h-4v4H4v-4H0V4h4z"/>
-                    <path fill="#235582" d="M4 4h56v8H4z"/>
+                    <path fill="#29231d" d="M4 0h56v4h4v36h-4v4H4v-4H0V4h4z"/>
+                    <path fill="#71513e" d="M4 4h56v8H4z"/>
                     <path fill="#90e9c2" d="M8 6h4v4H8zm0 12h3v3h3v3h3v3h-3v3h-3v3H8v-3h3v-3h3v-3h-3v-3H8z"/>
                     <path fill="#fff" d="M21 30h12v3H21z"/>
                   </svg> :
                   <svg viewBox="0 0 64 44" aria-hidden="true">
-                    <path fill="#0c2644" d="M0 14h16v-4h8v24h-8v-4H0zm64 0H48v-4h-8v24h8v-4h16z"/>
-                    <path fill="#659cca" d="M0 18h16v8H0zm64 0H48v8h16z"/>
-                    <path fill="#b0ddfc" d="M0 18h16v3H0zm64 0H48v3h16zM19 14h2v16h-2zm24 0h2v16h-2z"/>
+                    <path fill="#29231d" d="M0 14h16v-4h8v24h-8v-4H0zm64 0H48v-4h-8v24h8v-4h16z"/>
+                    <path fill="#ad8963" d="M0 18h16v8H0zm64 0H48v8h16z"/>
+                    <path fill="#f2cc96" d="M0 18h16v3H0zm64 0H48v3h16zM19 14h2v16h-2zm24 0h2v16h-2z"/>
                     <path fill="#cb4b25" d="M26 2h4v5h4v5h-4V9h-4zm10 40h-4v-5h-4v-5h4v3h4zM27 21h10v4H27z"/>
                   </svg>}
                 <code>{id === 'terminal' ? 'needs Stdout' : 'no host I/O'}</code>
@@ -69,11 +69,11 @@ const handlers = [
   .request { display:inline-grid; gap:.3rem; padding:.9rem 2rem; background:var(--ink); color:white; border-radius:.6rem }
   .request code { font-size:1.15rem; font-weight:bold }
   .request span { color:#ffd080; font-size:.9rem }
-  .stem { height:1.6rem; width:2px; margin:auto; background:var(--blue) }
-  .call { display:inline-block; padding:.6rem 1rem; color:#07568f; background:#deefff; border-radius:2rem }
+  .stem { height:1.6rem; width:2px; margin:auto; background:var(--accent) }
+  .call { display:inline-block; padding:.6rem 1rem; color:#752034; background:#f6e1d6; border-radius:2rem }
   .branches { display:grid; grid-template-columns:1fr 1fr; position:relative; padding-top:1.6rem }
-  .branches::before { content:""; position:absolute; top:0; left:calc(50% - 1px); height:1.6rem; border-left:2px solid var(--blue) }
-  label { cursor:pointer; color:#7e99af; min-width:0 }
+  .branches::before { content:""; position:absolute; top:0; left:calc(50% - 1px); height:1.6rem; border-left:2px solid var(--accent) }
+  label { cursor:pointer; color:#958166; min-width:0 }
   .wire { display:block; height:2.1rem; margin-left:50%; border:solid currentColor; border-width:2px 0 0 2px; border-radius:12px 0 0; position:relative }
   .broken .wire { transform:scaleX(-1); margin:0 50% 0 0 }
   .wire::after { content:""; position:absolute; bottom:4px; left:-6px; width:8px; height:8px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg) }
@@ -81,16 +81,16 @@ const handlers = [
   .choice svg { width:4rem; height:2.75rem; stroke:none; shape-rendering:crispEdges }
   .choice code { font-size:.86em }
   .name { display:flex; align-items:center; gap:.45rem; font-weight:700 }
-  input { margin:0; accent-color:var(--blue); cursor:pointer }
-  label:hover .choice { border-color:#84bfe9 }
-  label:has(:checked) { color:var(--blue) }
-  label:has(:checked) .choice { border-color:currentColor; color:var(--blue); box-shadow:0 4px 0 #c6e5fc }
+  input { margin:0; accent-color:var(--accent); cursor:pointer }
+  label:hover .choice { border-color:#b07a58 }
+  label:has(:checked) { color:var(--accent) }
+  label:has(:checked) .choice { border-color:currentColor; color:var(--accent); box-shadow:0 4px 0 #dfc5a5 }
   .case.broken, .flow:has(.broken input:checked) .case.terminal { display:none }
   .flow:has(.broken input:checked) .case.broken { display:block }
   .panels { min-width:0 }
   figure { margin:0 }
   pre { font-size:.91rem; padding:1.25rem }
-  .reply { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.5rem; border-top:1px solid #33516b; padding:1rem 1.25rem; font: .9rem var(--mono) }
+  .reply { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.5rem; border-top:1px solid #645344; padding:1rem 1.25rem; font: .9rem var(--mono) }
   .reply code { color:#90e9c2 }
   .broken .reply code { color:#ffab97 }
   .case p { margin:1.2rem 0 .85rem }
