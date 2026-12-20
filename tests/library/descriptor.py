@@ -46,6 +46,8 @@ with tempfile.TemporaryDirectory() as work:
         for key in keys:
             incomplete = grants.copy()
             del incomplete[key]
+            run(2, env=incomplete)
+            run(2, env={**grants, key: f"fd:{other.fileno()}"})
             run(2, env=incomplete, fault="forbidden")
             run(2, env={**grants, key: f"fd:{other.fileno()}"}, fault="forbidden")
         for bad in ["fd:0", "fd:9999", "fd:3x"]:

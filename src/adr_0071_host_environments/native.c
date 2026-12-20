@@ -9,7 +9,10 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <time.h>
-#if defined(__linux__) && defined(__x86_64__)
+#ifdef ALU_EXTERNAL_STOPPING
+extern _Atomic int *alu_platform_stopping(void);
+#define stopping (*alu_platform_stopping())
+#elif defined(__linux__) && defined(__x86_64__)
 // A writable ELF segment with no file bytes trips Rosetta's loader.
 // Keep one file-backed word even when the caller uses only clocks or
 // streams. Leave the large worker arrays in BSS.

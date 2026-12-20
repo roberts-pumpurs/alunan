@@ -27,6 +27,8 @@ try:
     grants = {inspect: source, attach: source, read: f"{source}:2:3"}
     ctypes.memmove(base, b"--ab\xff---", 8)
     run(grants, 0, exe=command)
+    run({**grants, read: f"{source}:2:2"}, 6, exe=command)
+    run({**grants, read: f"{source}:6:3"}, 2, exe=command)
     run(grants, 0, b"ad")
     run({**grants, "CANCEL_SHARED": "1"}, 3, b"ad")
     run({**grants, "FAIL_INSPECT": "1"}, 2, b"ad")
