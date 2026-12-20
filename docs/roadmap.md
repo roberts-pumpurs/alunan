@@ -36,10 +36,10 @@ in the existing test when it exposes a failure.
 | WebSocket refinement | Check admission, per-peer storage, frame recipients and retirement against live runs. Reject mutations that preserve the counters. | The general capacity theorem assumes the native atomic and slot rules. Replay covers recorded schedules. |
 | Rust verification | Regenerate the checksum bridge proof. Reject arithmetic, length and logging changes. Check both loans on all 256 byte inputs. | The native ABI, pointer provenance and absence of hidden retention remain assumptions. |
 
-MLIR with LLVM code generation is the long-term backend target. Use
-the interpreter and C as references during migration. Start paired
-benchmarks with the [first MLIR lowering](#evaluate-mlir-on-the-websocket-masking-loop).
-Keep the reference programs working throughout.
+[MLIR with LLVM code generation](#compiler-backends) is the primary
+pipeline for backend development. Keep the interpreter and C as
+references during migration. Run [paired benchmarks](../scripts/mlir/README.md#compare-c-and-mlir)
+as each target gains support.
 
 ## General-purpose language milestones
 
@@ -296,7 +296,22 @@ IPv6 slices reduced solver work for the whole server from 10,508,952
 to 9,533,438 units. Both parsers accepted the same 602 hosts out of
 11,639. The 500 ms cold check target remains open.
 
-[Scalar MLIR lowering](adr/1300-checked-scalar-mlir.md) now handles
+### Compiler backends
+
+Use the [Alunan MLIR pipeline](adr/1308-alunan-mlir.md) for new backend
+work on arm64 macOS and the Thumb weather board. Run
+`alunan build --backend mlir` to lower checked functions through the LLVM
+dialect to native objects. The [direct LLVM emitter](adr/1307-llvm-objects.md)
+shares the runtime and skips MLIR. C remains the default and the independent
+comparison. Explicit MLIR builds fail if the target or tools are unavailable.
+
+The [example comparison](../scripts/mlir/examples.py) covered 75 macOS
+programs, four Thumb images and one required rejection. It compares build
+outcomes. For execution results, see the [paired runs](../scripts/mlir/dialect-arm64-macos.json).
+
+### Earlier standalone experiments
+
+[Scalar MLIR lowering](adr/1300-checked-scalar-mlir.md) handled
 calls and branches in seven standalone cases, including the task
 runner’s status guard. Both MLIR readers require a single checked
 64-bit arm64 macOS graph. The interpreter, optimized C and MLIR agree.
@@ -317,9 +332,9 @@ missing argument, an empty argument and a leading `!`. The [indexed
 scan](adr/1304-indexed-scan.md) checks the loop bound before each load
 and returns the offset of the first `=`. A [borrowed byte range](adr/1305-borrowed-slices.md)
 carries its own length through calls, so a delimiter in the next entry
-cannot change the result. The comparison covers 61 inputs across the
-interpreter, optimized C and MLIR on arm64 macOS. Slice endpoints still
-have to be constants.
+cannot change the result. Adding [variable endpoints](adr/1306-dynamic-slices.md)
+expanded the comparison to 74 inputs across the interpreter, optimized C
+and MLIR on arm64 macOS.
 
 The [mask correspondence proof](adr/1302-mask-correspondence.md) checks
 the order and value of byte stores for any length, including a split

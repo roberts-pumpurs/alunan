@@ -10,6 +10,11 @@ and make necessary runtime checks explicit.
 Our [tooling principle](docs/adr/0058-tooling-defaults.md) is that
 correctness checks run by default.
 
+To try Alunan, [run the grep matcher](#run-the-grep-matcher).
+For backend development on arm64 macOS or the Thumb weather board,
+start with [MLIR](#compile-with-llvm-or-mlir). It lowers checked Alunan
+through the LLVM dialect to native objects. Plain `alunan build` uses C.
+
 ## Build a package
 
 The [WebSocket project](examples/websocket/README.md) contains a shared

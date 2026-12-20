@@ -253,7 +253,12 @@ needs one observable result across the service, database and live clients.
       Check the bound before loading each byte and test the first `=`.
 - [x] [Pass a borrowed byte slice](adr/1305-borrowed-slices.md) through MLIR
       calls with its own length. Test empty and short ranges.
-- [ ] Check variable slice endpoints before forming the borrowed range.
+- [x] Check [variable slice endpoints](adr/1306-dynamic-slices.md) before forming the borrowed range.
+- [x] Generate [LLVM objects](adr/1307-llvm-objects.md) directly from checked programs.
+- [x] Lower [Alunan MLIR](adr/1308-alunan-mlir.md) through the LLVM dialect
+      on arm64 macOS and the Thumb weather board. Compare with C.
+- [ ] Verify a clean install with `alunan-opt` and the matching LLVM and MLIR tools
+      before making MLIR the default on a supported target.
 
 ## Language comparison
 
