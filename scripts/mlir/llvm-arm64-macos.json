@@ -1,0 +1,1341 @@
+{
+ "version": 1,
+ "driver": "alunan build",
+ "revision": "73dd0ee43dd412db41fdd17e53170ef45453366b",
+ "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+ "cpu": "Apple M5 Max",
+ "cpu_count": 18,
+ "load": [
+  4.18408203125,
+  4.05517578125,
+  4.373046875
+ ],
+ "alunan_sha256": "94cac95b88495d37d13db1587c9a937ece17074d7e4bc2ed0245950ad9b80af1",
+ "versions": {
+  "llvm-link": [
+   "LLVM (http://llvm.org/):",
+   "  LLVM version 23.1.8"
+  ],
+  "opt": [
+   "LLVM (http://llvm.org/):",
+   "  LLVM version 23.1.8"
+  ],
+  "llc": [
+   "LLVM (http://llvm.org/):",
+   "  LLVM version 23.1.8"
+  ],
+  "clang": [
+   "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+   "Target: arm64-apple-darwin27.0.0"
+  ]
+ },
+ "method": "One build per backend, C first. Verify both processes before timing. Ten alternating pairs, each a fresh process with file stdin. Require exit 0, exact stdout and empty stderr on every run. Build includes checking and linking. Uncontrolled filesystem caches.",
+ "cases": {
+  "grep": {
+   "source": "examples/grep.alu",
+   "args": [
+    "ark"
+   ],
+   "stdin_bytes": 8388608,
+   "stdin_sha256": "54fbb12b8055d66f04f2b443d334cd010452580c518f474be3483164563f629f",
+   "stdout_sha256": "928ae20198dd2b851c6fa20a13880016e33413d61f3a3e40a5352d464cd9945e",
+   "graph_sha256": "92f2a8cf6474284fbbef7ae4f53a5ebad0678e120077c262385729137784f8f9",
+   "executable_sha256": {
+    "c": "c2eb43416e6efac3c20f1b96bfabc93bace5ce82bfa15818cbccbf656748e8de",
+    "llvm": "cc9f7fe3c59fd928cd079a4d6a77489fb885fe3e88306c51940c3e8f4d8a8793"
+   },
+   "c_sha256": "6877fe4796cc5a399dfe181177d788331e08f03d0b521281bd46f809243be756",
+   "build_ns": {
+    "c": 342977750,
+    "llvm": 286513375
+   },
+   "bytes": {
+    "c": 50680,
+    "llvm": 34216
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 12376416,
+      "cpu_ns": 10775000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 12807333,
+      "cpu_ns": 11113000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 12265459,
+      "cpu_ns": 10846000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11621875,
+      "cpu_ns": 10337000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11965250,
+      "cpu_ns": 10574000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 12398792,
+      "cpu_ns": 10897000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 12668541,
+      "cpu_ns": 11060000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 12077167,
+      "cpu_ns": 10593000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 12220041,
+      "cpu_ns": 10599000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 12228792,
+      "cpu_ns": 10737000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 12119833,
+      "cpu_ns": 10792000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11715625,
+      "cpu_ns": 10330000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 12038209,
+      "cpu_ns": 10606000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 12045250,
+      "cpu_ns": 10644000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 12329375,
+      "cpu_ns": 10918000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11753459,
+      "cpu_ns": 10361000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11595042,
+      "cpu_ns": 10377000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 12067625,
+      "cpu_ns": 10560000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 12551959,
+      "cpu_ns": 11018000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11823916,
+      "cpu_ns": 10512000
+     }
+    ]
+   ]
+  },
+  "line": {
+   "source": "examples/line.alu",
+   "args": [
+    "ark"
+   ],
+   "stdin_bytes": 8388608,
+   "stdin_sha256": "54fbb12b8055d66f04f2b443d334cd010452580c518f474be3483164563f629f",
+   "stdout_sha256": "928ae20198dd2b851c6fa20a13880016e33413d61f3a3e40a5352d464cd9945e",
+   "graph_sha256": "95375dd268d47e447fb1ff0c7e5bef194611c9f1d3f8b070fe02cd87ebc89471",
+   "executable_sha256": {
+    "c": "10390f78a1de3b70fd6e17f905107a965af1c5e59413a0a2ddd4cf63f2aecede",
+    "llvm": "77ffa2989b2ea9c8337326bc02b54eec6e65f123f2716803d7e6d70b59267eae"
+   },
+   "c_sha256": "ace0926765db2267b55415df5e47a7a415fe19405621adb5d40c0021a1ba1f5e",
+   "build_ns": {
+    "c": 367651000,
+    "llvm": 299957250
+   },
+   "bytes": {
+    "c": 50824,
+    "llvm": 34264
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 12025541,
+      "cpu_ns": 10501000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 12685084,
+      "cpu_ns": 10341000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 11545375,
+      "cpu_ns": 10363000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 12144709,
+      "cpu_ns": 10773000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11931875,
+      "cpu_ns": 10374000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 12180792,
+      "cpu_ns": 10397000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 11523125,
+      "cpu_ns": 10057000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 12072417,
+      "cpu_ns": 10672000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11793167,
+      "cpu_ns": 10496000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 11254959,
+      "cpu_ns": 10317000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 11526042,
+      "cpu_ns": 10321000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 12085750,
+      "cpu_ns": 10667000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11819292,
+      "cpu_ns": 10509000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 11288834,
+      "cpu_ns": 10042000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 11470000,
+      "cpu_ns": 10339000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11788375,
+      "cpu_ns": 10413000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11600959,
+      "cpu_ns": 10344000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 11642750,
+      "cpu_ns": 10368000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 12111375,
+      "cpu_ns": 10602000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 12170917,
+      "cpu_ns": 10637000
+     }
+    ]
+   ]
+  },
+  "stream": {
+   "source": "examples/stream.alu",
+   "args": [
+    "ark"
+   ],
+   "stdin_bytes": 8388608,
+   "stdin_sha256": "54fbb12b8055d66f04f2b443d334cd010452580c518f474be3483164563f629f",
+   "stdout_sha256": "928ae20198dd2b851c6fa20a13880016e33413d61f3a3e40a5352d464cd9945e",
+   "graph_sha256": "b34be15dcd978a16d568335928c4c33d4d2be78855adcfcddd3ffb6221a13afb",
+   "executable_sha256": {
+    "c": "931afd156d73ce4b06452ccdbadad987535cc0243fb418c7c73210bd17110e7d",
+    "llvm": "ea60a6274e1c85c945b82004377651d04343dfb7cd46aee22251e20bd56ece5d"
+   },
+   "c_sha256": "25bac0a448e9e0c3a51d93e84c7e4683377330f71256076b2d2ea7a16ba5b30d",
+   "build_ns": {
+    "c": 371046583,
+    "llvm": 319049708
+   },
+   "bytes": {
+    "c": 50680,
+    "llvm": 34216
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11664291,
+      "cpu_ns": 10351000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 11495833,
+      "cpu_ns": 10045000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 11315000,
+      "cpu_ns": 9880000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 12044541,
+      "cpu_ns": 10413000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11763708,
+      "cpu_ns": 10375000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 11871417,
+      "cpu_ns": 10359000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 11900000,
+      "cpu_ns": 10496000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11759167,
+      "cpu_ns": 10352000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11863584,
+      "cpu_ns": 10345000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 11983375,
+      "cpu_ns": 10497000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 11640958,
+      "cpu_ns": 10342000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11396375,
+      "cpu_ns": 10325000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11606209,
+      "cpu_ns": 10353000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 11598708,
+      "cpu_ns": 10352000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 11786875,
+      "cpu_ns": 10449000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11727292,
+      "cpu_ns": 10360000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 11790709,
+      "cpu_ns": 10359000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 11763625,
+      "cpu_ns": 10400000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 11718458,
+      "cpu_ns": 10363000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 11544292,
+      "cpu_ns": 10325000
+     }
+    ]
+   ]
+  },
+  "capture": {
+   "source": "examples/capture.alu",
+   "args": [
+    "ark"
+   ],
+   "stdin_bytes": 8388608,
+   "stdin_sha256": "54fbb12b8055d66f04f2b443d334cd010452580c518f474be3483164563f629f",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "e1d25c5095ade3b9e54e0a8c21870ca6ca1289485f06b1709811436b9a809fe5",
+   "executable_sha256": {
+    "c": "6233afd2cb98b97030a4e487f26f9a42b23e2df35166d67dd0a6cf29ec2da4fa",
+    "llvm": "9d972d653d89ae8b954ec94a9e9cef6986636096f1eaa04fe46dd9f9cd140e0a"
+   },
+   "c_sha256": "d5d1e694cf7701a4d9f86970ed42ccbd4f523916fc9a38faa5538421e00af300",
+   "build_ns": {
+    "c": 388978584,
+    "llvm": 329397334
+   },
+   "bytes": {
+    "c": 50744,
+    "llvm": 34104
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 14799333,
+      "cpu_ns": 13251000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 15811833,
+      "cpu_ns": 14267000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 15350250,
+      "cpu_ns": 13575000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 16506917,
+      "cpu_ns": 14953000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 15495167,
+      "cpu_ns": 13956000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 14842458,
+      "cpu_ns": 13526000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 14806792,
+      "cpu_ns": 13328000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 15758958,
+      "cpu_ns": 14145000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 15795750,
+      "cpu_ns": 14352000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 14974083,
+      "cpu_ns": 13616000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 14948125,
+      "cpu_ns": 13741000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 15856166,
+      "cpu_ns": 14379000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 15348708,
+      "cpu_ns": 13914000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 14458792,
+      "cpu_ns": 13205000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 14630125,
+      "cpu_ns": 13218000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 15180834,
+      "cpu_ns": 13710000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 15532083,
+      "cpu_ns": 14049000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 15203792,
+      "cpu_ns": 13589000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 14881250,
+      "cpu_ns": 13333000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 15913500,
+      "cpu_ns": 14300000
+     }
+    ]
+   ]
+  },
+  "base64": {
+   "source": "examples/base64/tests/caller",
+   "args": [],
+   "stdin_bytes": 0,
+   "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "2f1219f4b780575ba141e2f686fc5a4d70f20f87b2d3ae81a0a3eb8863eb2fea",
+   "executable_sha256": {
+    "c": "ca59ce2fa5e8ed9c88c572696edb91861b2c1528f5500300de3c3f654264c1aa",
+    "llvm": "42486d69f8e6221fa9f5faebf9f919f04f2b9742f93a14b22e29513aa6aad106"
+   },
+   "c_sha256": "eb8e8384df4e0431777ddb968be03423537b208a88c070a72f5c6d135c774b5e",
+   "build_ns": {
+    "c": 703556958,
+    "llvm": 640962042
+   },
+   "bytes": {
+    "c": 33608,
+    "llvm": 16888
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2506750,
+      "cpu_ns": 1125000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2256250,
+      "cpu_ns": 1143000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2287209,
+      "cpu_ns": 1063000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2347000,
+      "cpu_ns": 1158000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 6144000,
+      "cpu_ns": 1277000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2341167,
+      "cpu_ns": 1178000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 4515958,
+      "cpu_ns": 1234000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2164459,
+      "cpu_ns": 1130000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2448292,
+      "cpu_ns": 1131000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2220708,
+      "cpu_ns": 1155000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2220958,
+      "cpu_ns": 1068000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 5309458,
+      "cpu_ns": 1212000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2239250,
+      "cpu_ns": 1176000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2025625,
+      "cpu_ns": 988000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2121625,
+      "cpu_ns": 952000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2152792,
+      "cpu_ns": 1043000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2035500,
+      "cpu_ns": 973000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2250583,
+      "cpu_ns": 1023000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2074166,
+      "cpu_ns": 922000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2397125,
+      "cpu_ns": 1093000
+     }
+    ]
+   ]
+  },
+  "handshake-digest": {
+   "source": "examples/handshake-digest/tests/caller",
+   "args": [],
+   "stdin_bytes": 0,
+   "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "1884ceb7319eceec772a4a20f2bf1c11ea23a3792d7ae95b80e6457c262af789",
+   "executable_sha256": {
+    "c": "2287249ea3970c2fcef99ff9b1777a1ece30356863f8a77674f02afed84a4e54",
+    "llvm": "6a5988e8e399a2adc92bfa7c9fe63e2d74ec043e1fae39f1eec6ac3fcdc01db6"
+   },
+   "c_sha256": "e6e9de72a241372b7eab190b4ebb9d0dacd13440a0b0c4f9f0a12190b839f64a",
+   "build_ns": {
+    "c": 515973083,
+    "llvm": 469903709
+   },
+   "bytes": {
+    "c": 33608,
+    "llvm": 16888
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2265042,
+      "cpu_ns": 1132000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2256333,
+      "cpu_ns": 1248000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2351084,
+      "cpu_ns": 1138000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2142208,
+      "cpu_ns": 1034000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2280708,
+      "cpu_ns": 1092000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2332958,
+      "cpu_ns": 1088000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2264958,
+      "cpu_ns": 1079000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2041791,
+      "cpu_ns": 1031000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2471625,
+      "cpu_ns": 1282000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2343166,
+      "cpu_ns": 1084000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2079625,
+      "cpu_ns": 996000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2471792,
+      "cpu_ns": 1215000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2196459,
+      "cpu_ns": 1020000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2137125,
+      "cpu_ns": 1052000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 1806792,
+      "cpu_ns": 949000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2240084,
+      "cpu_ns": 1079000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2326084,
+      "cpu_ns": 1054000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2092167,
+      "cpu_ns": 992000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2430625,
+      "cpu_ns": 1048000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2244959,
+      "cpu_ns": 1031000
+     }
+    ]
+   ]
+  },
+  "byte-fields": {
+   "source": "examples/byte-fields/tests/caller",
+   "args": [],
+   "stdin_bytes": 0,
+   "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "379cec73be836bd468b32a0f427a912ff9ea60dc63669467ebfd464555a495f0",
+   "executable_sha256": {
+    "c": "e9a8519f495860dceaa99e3cd2bce60d73f0fc561a257709ea3230b9a7249131",
+    "llvm": "f095e7a3a317b4f3ac7ce932c708922137cc95bbae6b4f221b5a0b913419d21b"
+   },
+   "c_sha256": "1c6eb31dcabc19d46dfa13a2976fb186612a3538f6c7db9ad79e1eebad978b20",
+   "build_ns": {
+    "c": 297878625,
+    "llvm": 241808125
+   },
+   "bytes": {
+    "c": 16856,
+    "llvm": 16856
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2136667,
+      "cpu_ns": 1102000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2391041,
+      "cpu_ns": 1198000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2215916,
+      "cpu_ns": 1064000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2588458,
+      "cpu_ns": 1253000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2161250,
+      "cpu_ns": 1122000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2554167,
+      "cpu_ns": 1105000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2180875,
+      "cpu_ns": 1106000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2149042,
+      "cpu_ns": 1108000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2513500,
+      "cpu_ns": 1085000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2235833,
+      "cpu_ns": 1093000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2196916,
+      "cpu_ns": 1049000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2334458,
+      "cpu_ns": 1072000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2295750,
+      "cpu_ns": 1066000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 1960417,
+      "cpu_ns": 1018000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2340333,
+      "cpu_ns": 1074000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2442208,
+      "cpu_ns": 1184000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 3431250,
+      "cpu_ns": 1954000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2366375,
+      "cpu_ns": 1132000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2160416,
+      "cpu_ns": 1120000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2065625,
+      "cpu_ns": 1063000
+     }
+    ]
+   ]
+  },
+  "search-filters": {
+   "source": "examples/search-filters/tests/caller",
+   "args": [
+    "src/sub/test1.alu",
+    "file",
+    "src/**/test?.alu"
+   ],
+   "stdin_bytes": 0,
+   "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "85cfe58c78c6faec6172c9806109667a0d1d0d6122b8cec1c3c06137b5a76bba",
+   "executable_sha256": {
+    "c": "1b8c0df93328a75f278a304644776352fa46c272de01ef5d1951a1220cd78c81",
+    "llvm": "8696003909d4adc75fc33ea5cb8ec53294817cdd33662048ad63075cb121efb3"
+   },
+   "c_sha256": "60b57c53ba77f2b9add8043b7ed29fef7e926d10b4e09b08bdafbcc617af5883",
+   "build_ns": {
+    "c": 914147083,
+    "llvm": 852098042
+   },
+   "bytes": {
+    "c": 33448,
+    "llvm": 33480
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2494292,
+      "cpu_ns": 1228000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2207041,
+      "cpu_ns": 1176000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2407583,
+      "cpu_ns": 1175000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2401458,
+      "cpu_ns": 1113000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2533833,
+      "cpu_ns": 1108000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2370083,
+      "cpu_ns": 1245000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2329959,
+      "cpu_ns": 1230000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2313708,
+      "cpu_ns": 1129000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2598083,
+      "cpu_ns": 1209000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2500916,
+      "cpu_ns": 1151000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2285375,
+      "cpu_ns": 1112000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2259291,
+      "cpu_ns": 1095000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2663375,
+      "cpu_ns": 1308000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2491333,
+      "cpu_ns": 1205000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2702750,
+      "cpu_ns": 1162000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2529333,
+      "cpu_ns": 1157000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2014042,
+      "cpu_ns": 1077000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2325708,
+      "cpu_ns": 1102000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2330666,
+      "cpu_ns": 1053000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2392084,
+      "cpu_ns": 1099000
+     }
+    ]
+   ]
+  },
+  "task-graph": {
+   "source": "examples/task-graph/tests/caller",
+   "args": [
+    "build check;check",
+    ">check",
+    "+check",
+    ">build",
+    "+build",
+    "done"
+   ],
+   "stdin_bytes": 0,
+   "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "graph_sha256": "8618b559b325de4ad5b51ab55c083521b9d9e4c6b3f864c7f1f067dc997f701a",
+   "executable_sha256": {
+    "c": "a2c52c769b8700ca3b674c57bef51d20f5a1f00a454547816f408d0e01083469",
+    "llvm": "638512a079d5c661ad54a95c1709a9a0a232027daac39f99d2c776c0b19db30d"
+   },
+   "c_sha256": "3e80d7dbb50c409b9489fc943f4caa7f89fb0e108b02b776b7851c12cafbb6aa",
+   "build_ns": {
+    "c": 571036291,
+    "llvm": 515613792
+   },
+   "bytes": {
+    "c": 33688,
+    "llvm": 33624
+   },
+   "pairs": [
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2597125,
+      "cpu_ns": 1320000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2335083,
+      "cpu_ns": 1148000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2346292,
+      "cpu_ns": 1187000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2523916,
+      "cpu_ns": 1317000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2200083,
+      "cpu_ns": 1095000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2272542,
+      "cpu_ns": 1102000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2359375,
+      "cpu_ns": 1145000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2431167,
+      "cpu_ns": 1163000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2257958,
+      "cpu_ns": 1182000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2446584,
+      "cpu_ns": 1099000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2573084,
+      "cpu_ns": 1136000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2423833,
+      "cpu_ns": 1128000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2371458,
+      "cpu_ns": 1196000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2193250,
+      "cpu_ns": 1049000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2137625,
+      "cpu_ns": 1213000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2131333,
+      "cpu_ns": 1023000
+     }
+    ],
+    [
+     {
+      "backend": "c",
+      "wall_ns": 2268166,
+      "cpu_ns": 1068000
+     },
+     {
+      "backend": "llvm",
+      "wall_ns": 2535500,
+      "cpu_ns": 1179000
+     }
+    ],
+    [
+     {
+      "backend": "llvm",
+      "wall_ns": 2329541,
+      "cpu_ns": 1155000
+     },
+     {
+      "backend": "c",
+      "wall_ns": 2425791,
+      "cpu_ns": 1083000
+     }
+    ]
+   ]
+  }
+ }
+}

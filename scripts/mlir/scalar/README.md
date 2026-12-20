@@ -1,7 +1,7 @@
 # Direct LLVM lowering for the stream examples
 
 For the integrated compiler and complete example inventory, see the
-[EmitC backend](../README.md#compiler-backend). The measurements below
+[direct LLVM backend](../README.md#direct-llvm-objects). The measurements below
 cover the separate Python driver.
 
 Run from the repository root on arm64 macOS. Set `ALUNAN` to an absolute

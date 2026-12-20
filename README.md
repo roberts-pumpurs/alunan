@@ -201,10 +201,10 @@ checks the pattern and chooses the exit status.
 See [the forwarding handler](tests/programs/native-handler.alu) for a
 local handler that counts calls and forwards them to an outer handler.
 
-## Compile through MLIR
+## Compile with LLVM or MLIR
 
-The optional MLIR backend uses the same checks, package resolution,
-Rust bindings and target linkers as the default C backend. The
+Use `--backend llvm` to generate objects directly from checked Alunan
+on arm64 macOS or for the Thumb weather board. The
 [development shell](flake.nix) pins LLVM, MLIR and Clang 23.1.8.
 The first `nix develop` can build them from source.
 
@@ -212,17 +212,22 @@ The first `nix develop` can build them from source.
 nix develop
 cargo build --locked --release
 export ALUNAN="$PWD/target/release/alunan"
-"$ALUNAN" dump-mlir examples/grep.alu > target/grep.mlir
-"$ALUNAN" build --backend mlir examples/grep.alu -o target/grep-mlir
-printf 'bark\noak\n' | "$ALUNAN" run --backend mlir examples/grep.alu -- ark
+"$ALUNAN" dump-llvm examples/grep.alu > target/grep.ll
+"$ALUNAN" build --backend llvm examples/grep.alu -o target/grep-llvm
+printf 'bark\noak\n' | "$ALUNAN" run --backend llvm examples/grep.alu -- ark
 ```
 
-The [EmitC backend](scripts/mlir/README.md#compiler-backend) translates
-MLIR functions into C and links them with Alunan's native runtime. On
-macOS the linker path uses Xcode's Clang and SDK. Use `--backend c` to
-compare native builds. Without an explicit backend, `run` still uses the
-interpreter where available. Put program arguments after `--` to pass
-a literal `--backend` argument.
+The [LLVM backend](docs/adr/1307-llvm-objects.md) sends application
+code directly to LLVM. Cargo builds the macOS runtime from Rust and C
+when it builds Alunan. Native links use the macOS SDK and linker.
+Rust imports still require the package's pinned toolchain.
+
+Use `dump-mlir` and `--backend mlir` for the
+[MLIR EmitC backend](scripts/mlir/README.md#mlir-emitc-backend),
+which translates application functions to C. The default build uses C.
+Without an explicit backend, `run` still uses the interpreter where
+available. Put program arguments after `--` to pass a literal
+`--backend` argument.
 
 ## Import a function
 

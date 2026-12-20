@@ -1,7 +1,7 @@
 mod emitc;
-pub mod llvm;
 mod entry;
 mod frames;
+pub mod llvm;
 
 use crate::{
     compiler::Program,

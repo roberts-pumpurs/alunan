@@ -1,6 +1,45 @@
-# MLIR in Alunan
+# LLVM and MLIR in Alunan
 
-## Compiler backend
+## Direct LLVM objects
+
+Follow the [build instructions](../../README.md#compile-with-llvm-or-mlir)
+to set `ALUNAN`. Use a new directory for the benchmark.
+
+```sh
+python3 -B scripts/mlir/examples.py --backend llvm
+python3 -B scripts/mlir/scalar/test_stdio.py LLVM
+python3 -B scripts/mlir/scalar/bench_stdio.py --llvm target/llvm-pairs
+(cd examples/weather && python3 -B verify.py "$ALUNAN" --backend llvm)
+```
+
+The [direct backend](../../docs/adr/1307-llvm-objects.md) emits LLVM IR
+from the checked graph. The stream tests also build a program with
+only the LLVM tools and a restricted SDK and linker wrapper on PATH.
+Removing `llc` must fail the next build and leave the old executable intact.
+
+At `73dd0ee4`, both C and LLVM built 75 arm64 macOS programs and four
+Thumb images. Both rejected the invalid HTTP supervision probe.
+The weather verifier runs the firmware under emulation.
+
+The [raw samples](llvm-arm64-macos.json) record the compiler and binary
+hashes, inputs, outputs and ten alternating pairs per workload on an
+Apple M5 Max. The table gives median elapsed milliseconds per process
+for each 8 MiB input. The C build used Apple Clang 21.0.0.
+
+| Program | C | LLVM 23.1.8 |
+| --- | ---: | ---: |
+| grep | 11.89 | 12.30 |
+| line | 11.98 | 11.54 |
+| stream | 11.74 | 11.74 |
+| capture | 15.65 | 14.91 |
+
+The sample ranges overlap on every row. The other five workloads
+took under 2.5 ms at the median, including process startup. Each
+program had one fresh build per backend, C first. Across nine programs
+the median build took 389 ms with C and 329 ms with LLVM. Filesystem
+caches and build order limit what we can infer from those times.
+
+## MLIR EmitC backend
 
 Which code decides whether `grep` releases the buffer after a failed write?
 Run these commands from the repository root in `nix develop`.
@@ -47,7 +86,7 @@ experiment](scalar/README.md) supports a smaller subset. A missing or
 failing translator stops an MLIR build before the compiler replaces
 the destination.
 
-## Compare the compiler backends
+## Compare C and MLIR EmitC
 
 ```sh
 python3 -B scripts/mlir/examples.py --list
