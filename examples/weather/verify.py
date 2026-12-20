@@ -3,11 +3,11 @@
 # dependencies = ["pyelftools==0.32", "unicorn==2.1.4"]
 # ///
 """Load the linked image exactly as the virtual board would."""
+import argparse
 import os
 import shutil
 import struct
 import subprocess
-import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -25,7 +25,14 @@ from unicorn import (
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP
 
 FLASH, RAM, IO = 0x08000000, 0x20000000, 0x40000000
-ALU = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path("../../target/debug/alunan")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("alunan", nargs="?", type=Path, default=Path("../../target/debug/alunan"))
+parser.add_argument("--backend", choices=["llvm"], help="Run only the ARM checks with LLVM.")
+args = parser.parse_args()
+ALU = args.alunan.resolve()
+arm = "thumbv6m-none-eabi"
+backend = ("--backend", args.backend) if args.backend else ()
+arm_build = (ALU, "build", "--target", arm, *backend)
 
 
 def check_layout(image):
@@ -57,7 +64,7 @@ os.execv(os.environ["REAL_ZIG"], ["zig", *args])
         for changed, expected in cases:
             (work / "test.ld").write_text(changed)
             result = subprocess.run(
-                [ALU, "build", "--locked", "-p", "firmware", "--target", arm, "-o", installed],
+                [*arm_build, "--locked", "-p", "firmware", "-o", installed],
                 capture_output=True, text=True, env=env, check=False,
             )
             assert result.returncode and expected in result.stderr, result.stderr
@@ -283,8 +290,9 @@ def check_dma(work):
     ]:
         invalid.write_text(changed)
         for command in ("check", "build", "run"):
+            flags = backend if target == arm and command != "check" else ()
             result = subprocess.run(
-                [ALU, command, "--target", target, invalid], text=True, capture_output=True
+                [ALU, command, "--target", target, *flags, invalid], text=True, capture_output=True
             )
             assert result.returncode and expected in result.stderr, result.stderr
     core = subprocess.check_output(
@@ -292,7 +300,7 @@ def check_dma(work):
     )
     assert "provider " not in core and "EventDma" not in core, core
     image = work / "dma"
-    subprocess.run([ALU, "build", "--target", arm, "dma.alu", "-o", image], check=True)
+    subprocess.run([*arm_build, "dma.alu", "-o", image], check=True)
     for race, status in [("early-cancel", 1), ("in-flight", 2), ("late-cancel", 0)]:
         trace, _, _ = emulate(image, 0, 3, "disabled", dma_race=race)
         start = [("write", 48, trace[0][2]), ("write", 52, 1)]
@@ -305,28 +313,26 @@ def check_dma(work):
     print("Linked ARM DMA released the same byte after early, in-flight and late cancellation")
 
 
-for target in ["wasm32-wasip2", "wasm32-wasip3"]:
-    subprocess.run([ALU, "run", "--locked", "-p", "simulation", "--target", target], check=True)
-    component = Path("target") / target / "simulation/simulation"
-    wit = subprocess.check_output(["wasm-tools", "component", "wit", component], text=True)
-    assert "import " not in wit, wit
-    print(target, "command passed without imports")
-arm = "thumbv6m-none-eabi"
-subprocess.run([ALU, "build", "--locked", "-p", "firmware", "--target", arm], check=True)
+if not args.backend:
+    for target in ["wasm32-wasip2", "wasm32-wasip3"]:
+        subprocess.run([ALU, "run", "--locked", "-p", "simulation", "--target", target], check=True)
+        component = Path("target") / target / "simulation/simulation"
+        wit = subprocess.check_output(["wasm-tools", "component", "wit", component], text=True)
+        assert "import " not in wit, wit
+        print(target, "command passed without imports")
+subprocess.run([*arm_build, "--locked", "-p", "firmware"], check=True)
 image = Path("target") / arm / "firmware/firmware"
 check_layout(image)
 with TemporaryDirectory() as work:
     check_dma(Path(work))
     hal = Path(work) / "hal"
-    subprocess.run([ALU, "build", "--target", arm, "../../tests/library/board-hal.alu",
-                    "-o", hal], check=True)
+    subprocess.run([*arm_build, "../../tests/library/board-hal.alu", "-o", hal], check=True)
     # The combined driver tests executed 11,686 foreground instructions with Zig 0.14.1.
     trace, _, _ = emulate(hal, 0, 0, "disabled", budget=20000)
     assert trace == [("write", 4, 1), ("read", 8, 0), ("write", 28, 0)], trace
     print("Linked ARM serial loopback, I2C and SPI transactions and PWM control loop reported success through the lamp")
     division = Path(work) / "division"
-    subprocess.run([ALU, "build", "--target", arm, "../../tests/library/board-division.alu",
-                    "-o", division], check=True)
+    subprocess.run([*arm_build, "../../tests/library/board-division.alu", "-o", division], check=True)
     for divisor, status in [(0, 2), (10, 0), (11, 3), (255, 3)]:
         trace, _, _ = emulate(division, divisor, 0, "disabled")
         assert trace[-1] == ("write", 28, status), trace
@@ -339,10 +345,10 @@ for loss in (1, 2, 3):
     execute(image, 42, 0, "disabled", loss)
 for sample in (29, 30, 255):
     execute(image, sample, 0, "pending", lamp_fault=True)
-subprocess.run([ALU, "build", "--target", arm, "retry.alu"], check=True)
+subprocess.run([*arm_build, "retry.alu"], check=True)
 for loss in (1, 2, 3):
     execute(Path("target") / arm / "retry", 42, 0, "disabled", loss, retry=True)
-subprocess.run([ALU, "build", "--target", arm, "rebind.alu"], check=True)
+subprocess.run([*arm_build, "rebind.alu"], check=True)
 for injection in ("stale", "during-take"):
     trace, delivered, remaining = emulate(Path("target") / arm / "rebind", 0, 3, injection)
     assert delivered == 2 and remaining == 1
