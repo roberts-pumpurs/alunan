@@ -2,7 +2,8 @@
 import { globSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import MarkdownIt from 'markdown-it';
-import { highlight, sources, referencedFunction } from '../../alunan.mjs';
+import { codeRules, highlight } from '../../syntax.mjs';
+import { sources, referencedFunction } from '../../alunan.mjs';
 import GithubSlugger from 'github-slugger';
 
 export function getStaticPaths() {
@@ -17,7 +18,7 @@ const root = '/alunan/docs/';
 const repo = 'https://github.com/roberts-pumpurs/alunan/';
 const raw = readFileSync('../'+file, 'utf8');
 const title = raw.match(/^# (.+)/m)?.[1] ?? file;
-const md = new MarkdownIt({highlight});
+const md = new MarkdownIt().use(codeRules);
 const slugger = new GithubSlugger();
 const headings = [];
 const linkedFiles = new Set();
@@ -69,7 +70,6 @@ const groups = [
   <title>{title} · Alunan</title>
   <link rel="icon" href="/alunan/icon.svg" />
   <link rel="stylesheet" href="/alunan/docs.css" />
-  <link rel="stylesheet" href="/alunan/alunan.css" />
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>

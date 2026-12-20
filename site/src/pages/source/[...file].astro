@@ -1,6 +1,7 @@
 ---
 import { readFileSync } from 'node:fs';
-import { sources, highlight } from '../../alunan.mjs';
+import { highlight } from '../../syntax.mjs';
+import { sources } from '../../alunan.mjs';
 
 export function getStaticPaths() {
   return Array.from(sources, file => ({params:{file}}));
@@ -16,7 +17,6 @@ const lines = readFileSync('../'+file, 'utf8').replace(/\n$/, '').split('\n');
   <title>{file} · Alunan</title>
   <link rel="icon" href="/alunan/icon.svg"/>
   <link rel="stylesheet" href="/alunan/docs.css"/>
-  <link rel="stylesheet" href="/alunan/alunan.css"/>
 </head>
 <body>
 <header><div><a href="/alunan/"><img src="/alunan/icon.svg" width="34" height="34" alt=""/> Alunan</a><a href="/alunan/docs/">Docs</a><a href={'https://github.com/roberts-pumpurs/alunan/blob/main/'+file}>GitHub ↗</a></div></header>

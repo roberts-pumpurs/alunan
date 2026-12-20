@@ -1,0 +1,18 @@
+.alu-keyword { color:#ffa090 }
+.alu-effect { color:#ffd080; font-weight:600 }
+.alu-type { color:#8ce7c3 }
+.alu-call { color:#87d8ff }
+.alu-literal { color:#d5ec99 }
+.alu-number { color:#dcb4ff }
+.alu-operator { color:#b6caff }
+.alu-comment { color:#a0b7ce; font-style:italic }
+
+/* Inline examples sit on light paper, fenced examples on dark blue. */
+:not(pre) > code .alu-keyword { color:#a32b20 }
+:not(pre) > code .alu-effect { color:#874900 }
+:not(pre) > code .alu-type { color:#00674d }
+:not(pre) > code .alu-call { color:#005996 }
+:not(pre) > code .alu-literal { color:#476500 }
+:not(pre) > code .alu-number { color:#743396 }
+:not(pre) > code .alu-operator { color:#364f94 }
+:not(pre) > code .alu-comment { color:#486078 }

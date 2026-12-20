@@ -16,8 +16,8 @@ const services = new Set(('needs forbids Alloc Free Reset Stall Abort Panic Rais
   'Stdout Stdin Stderr Entropy MonoNow Output Input').split(' '));
 
 // Consume strings and comments before matching names inside them.
-const tokens = /(?<comment>\/\/[^\n]*)|(?<literal>b?"(?:\\.|[^"\\\n])*"|b?'(?:\\.|[^'\\\n])*')|(?<number>\b(?:0x[\da-fA-F_]+|[\d_]+)(?:[iu](?:8|16|32|64|size))?\b)|(?<name>[A-Za-z_]\w*)|(?<operator>::|->|=>|\.\.|[?&|!<>=+*/%-])/g;
-const escape = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const tokens = /(?<keyword>^(?:error|warning|note)(?=:))|(?<comment>\/\/[^\n]*)|(?<literal>b?"(?:\\.|[^"\\\n])*"|b?'(?:\\.|[^'\\\n])*')|(?<number>\b(?:0x[\da-fA-F_]+|[\d_]+)(?:[iu](?:8|16|32|64|size))?\b)|(?<name>[A-Za-z_]\w*)|(?<operator>::|->|=>|\.\.|[?&|!<>=+*/%-])/gm;
+export const escape = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 
 function category(word, rest) {
   if (services.has(word)) return 'effect';
@@ -27,8 +27,7 @@ function category(word, rest) {
   if (/^\s*(?:<\w+>)?\(/.test(rest)) return 'call';
 }
 
-export function highlight(code, language = 'alu') {
-  if (language !== 'alu' && language !== 'alunan') return '';
+export function highlight(code) {
   let html = '', start = 0;
   for (const match of code.matchAll(tokens)) {
     const word = match[0];

@@ -1,4 +1,5 @@
 ---
+import { renderCode } from '../syntax.mjs';
 import EffectFlow from '../EffectFlow.astro';
 import ReportTree from '../ReportTree.astro';
 import Snippet from '../Snippet.astro';
@@ -59,7 +60,6 @@ const examples = [
   <meta name="description" content="Alunan is an experimental programming language. Search function signatures for effects, error types, and bounds that the compiler checks.">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./alunan.css">
   <script is:inline defer src="site.js"></script>
 </head>
 <body id="top">
@@ -135,7 +135,7 @@ const examples = [
         <p>You need an Apple silicon Mac with macOS 27 or later and the Xcode Command Line Tools. To install the tools, run <code>xcode-select --install</code>.</p>
         <p class="notice">The installer downloads the latest macOS archive from <a href="https://github.com/roberts-pumpurs/alunan/releases">GitHub Releases</a>. To work on the compiler, <a href="https://github.com/roberts-pumpurs/alunan/blob/main/CONTRIBUTING.md#build-and-test">build from source</a>.</p>
         <div class="command">
-          <code id="command">curl -fsSL https://roberts-pumpurs.github.io/alunan/install.sh | sh</code>
+          <code id="command" set:html={renderCode('curl -fsSL https://roberts-pumpurs.github.io/alunan/install.sh | sh', 'sh')} />
           <button type="button" hidden aria-label="Copy install command"><svg aria-hidden="true"><use href="#copy"/></svg>Copy</button>
         </div>
         <div role="status"></div>
