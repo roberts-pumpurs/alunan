@@ -1,0 +1,55 @@
+{
+  description = "Alunan development shell";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+
+  outputs =
+    { nixpkgs, ... }:
+    let
+      systems = [
+        "aarch64-darwin"
+        "aarch64-linux"
+        "x86_64-linux"
+      ];
+
+      version = "23.1.8";
+      llvmOverlay = _: pkgs: {
+        llvmPackages_alunan = (pkgs.mkLLVMPackages {
+          name = "alunan";
+          inherit version;
+          officialRelease = { };
+          monorepoSrc = pkgs.srcOnly {
+            pname = "llvm-project";
+            inherit version;
+            stdenv = pkgs.stdenvNoCC;
+            src = pkgs.fetchurl {
+              url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-${version}/llvm-project-${version}.src.tar.xz";
+              hash = "sha256-PCnj4/MbAd+Rb6u781kLsZAeboj5baoYkflyKjORZDM=";
+            };
+          };
+        }).value;
+      };
+    in
+    {
+      devShells = nixpkgs.lib.genAttrs systems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system}.extend llvmOverlay;
+          llvmPackages = pkgs.llvmPackages_alunan;
+          mkShell = pkgs.mkShell.override { inherit (llvmPackages) stdenv; };
+        in
+        {
+          default = mkShell {
+            packages = [
+              llvmPackages.llvm.out
+              llvmPackages.mlir.out
+              pkgs.cmake
+              pkgs.ninja
+              pkgs.rustc
+              pkgs.cargo
+            ];
+          };
+        }
+      );
+    };
+}
