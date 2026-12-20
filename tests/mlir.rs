@@ -27,8 +27,34 @@ fn checking_precedes_translation_and_failed_translation_preserves_the_output() {
     fs::write(&source, scan).unwrap();
     let missing = build();
     assert_eq!(missing.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("alunan-opt"));
+    let expected = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        "alunan-opt"
+    } else {
+        "LLVM object generation is unavailable"
+    };
+    assert!(String::from_utf8_lossy(&missing.stderr).contains(expected));
     assert_eq!(fs::read_to_string(&output).unwrap(), "previous build");
+}
+
+#[test]
+fn unsupported_targets_preserve_the_output_without_falling_back_to_c() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("command");
+    fs::write(&output, "previous build").unwrap();
+    fs::write(dir.path().join("main.alu"), "fn main() -> Int { 0 }").unwrap();
+    for target in ["x86_64-unknown-linux-gnu", "wasm32-wasip2"] {
+        let result = Command::new(ALUNAN)
+            .current_dir(dir.path())
+            .args(["build", "--backend", "mlir", "--target", target])
+            .args(["main.alu", "-o", "command"])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&result.stderr).contains(&format!(
+            "LLVM object generation is unavailable for {target}"
+        )));
+        assert_eq!(fs::read_to_string(&output).unwrap(), "previous build");
+    }
 }
 
 #[test]
