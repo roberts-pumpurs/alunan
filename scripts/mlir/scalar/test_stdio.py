@@ -9,19 +9,17 @@ import unittest
 from pathlib import Path
 
 import stdio
-from bench_stdio import build_c
+from bench_stdio import build_c, build_compiler
 
 
 def run(cmd, args, data, **options):
-    proc = sp.run([*cmd, *args], input=data, stderr=sp.PIPE, timeout=30, check=False, **options)
+    proc = sp.run(
+        [*cmd, *args], input=data, stderr=sp.PIPE, timeout=30, check=False, **options
+    )
     return proc.returncode, proc.stdout, proc.stderr
 
 
-def binaries(source, out):
-    return [build_c(source, out / "c")], [stdio.build(source, out / "mlir")]
-
-
-class Examples(unittest.TestCase):
+class Standalone(unittest.TestCase):
     def test_unsupported_host_operation(self):
         with tempfile.TemporaryDirectory() as work:
             source = Path(work) / "write.alu"
@@ -37,7 +35,9 @@ fn main() -> Int needs Stdout {
     def test_bounds_checked_before_lowering(self):
         with tempfile.TemporaryDirectory() as work:
             source = Path(work) / "invalid.alu"
-            source.write_text(Path("examples/grep.alu").read_text().replace("argv[1]", "argv[2]"))
+            source.write_text(
+                Path("examples/grep.alu").read_text().replace("argv[1]", "argv[2]")
+            )
             out = Path(work) / "out"
             proc = sp.run(
                 [sys.executable, "-B", stdio.__file__, source, out],
@@ -48,11 +48,16 @@ fn main() -> Int needs Stdout {
             self.assertIn(b"cannot prove", proc.stderr)
             self.assertFalse((out / "program.mlir").exists())
 
+
+class Examples(unittest.TestCase):
+    def binaries(self, source, out):
+        return [build_c(source, out / "c")], [stdio.build(source, out / "mlir")]
+
     def test_streams(self):
         for name in ("grep", "stream", "line", "capture"):
             source = Path(f"examples/{name}.alu")
             with tempfile.TemporaryDirectory() as work, self.subTest(name=name):
-                c, mlir = binaries(source, Path(work) / name)
+                c, mlir = self.binaries(source, Path(work) / name)
                 interpreter = [os.environ["ALUNAN"], "run", source, "--"]
                 for args, data in [
                     ([], b""),
@@ -68,7 +73,9 @@ fn main() -> Int needs Stdout {
                     with self.subTest(args=args, data=data):
                         expected = run(c, args, data, stdout=sp.PIPE)
                         self.assertIn(expected[0], (0, 1, 2))
-                        self.assertEqual(run(mlir, args, data, stdout=sp.PIPE), expected)
+                        self.assertEqual(
+                            run(mlir, args, data, stdout=sp.PIPE), expected
+                        )
                         if name in ("grep", "stream"):
                             result = run(
                                 interpreter,
@@ -82,20 +89,30 @@ fn main() -> Int needs Stdout {
                     data = b"x" * n + b"ark\nother\nark"
                     with self.subTest(prefix=n):
                         if name == "capture":
-                            expected = (2, b"", b"write failed\n") if n >= 8189 else (0, b"", b"")
+                            expected = (
+                                (2, b"", b"write failed\n")
+                                if n >= 8189
+                                else (0, b"", b"")
+                            )
                         else:
                             expected = (0, b"x" * n + b"ark\nark\n", b"")
                         for cmd in (c, mlir):
-                            self.assertEqual(run(cmd, [b"ark"], data, stdout=sp.PIPE), expected)
+                            self.assertEqual(
+                                run(cmd, [b"ark"], data, stdout=sp.PIPE), expected
+                            )
                 for cmd in (c, mlir):
                     with open(os.devnull, "wb") as write_only:
-                        actual = run(cmd, [b"ark"], None, stdin=write_only, stdout=sp.PIPE)
+                        actual = run(
+                            cmd, [b"ark"], None, stdin=write_only, stdout=sp.PIPE
+                        )
                         self.assertEqual(
                             actual,
                             (
                                 2,
                                 b"",
-                                b"grep: read failed\n" if name == "grep" else b"read failed\n",
+                                b"grep: read failed\n"
+                                if name == "grep"
+                                else b"read failed\n",
                             ),
                         )
                     if name != "capture":
@@ -116,7 +133,7 @@ fn main() -> Int needs Stdout {
         package = Path("examples/task-graph")
         cases = runpy.run_path(str(package / "verify.py"))["cases"]
         with tempfile.TemporaryDirectory() as work:
-            engines = binaries(package / "tests/caller", Path(work) / "scheduler")
+            engines = self.binaries(package / "tests/caller", Path(work) / "scheduler")
             for data, events, status in cases():
                 with self.subTest(data=data, events=events):
                     for cmd in engines:
@@ -144,13 +161,18 @@ fn main() -> Int needs Stdout {
         ]:
             source = Path("examples") / name / "tests/caller"
             with tempfile.TemporaryDirectory() as work, self.subTest(name=name):
-                c, mlir = binaries(source, Path(work) / name)
+                c, mlir = self.binaries(source, Path(work) / name)
                 for args, status in cases:
                     with self.subTest(args=args):
                         for cmd in (c, mlir):
                             self.assertEqual(
                                 run(cmd, args, b"", stdout=sp.PIPE), (status, b"", b"")
                             )
+
+
+class Compiler(Examples):
+    def binaries(self, source, out):
+        return [[build_compiler(source, out / b, b)] for b in ("c", "mlir")]
 
 
 if __name__ == "__main__":

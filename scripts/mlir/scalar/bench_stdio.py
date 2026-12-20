@@ -1,12 +1,12 @@
 """Measure standalone examples and locked callers with the same checked sources."""
 
+import argparse
 import hashlib
 import json
 import os
 import platform
 import statistics
 import subprocess as sp
-import sys
 import time
 from pathlib import Path
 
@@ -27,10 +27,23 @@ def workloads():
             data,
             b"" if name == "capture" else hit * 256,
         )
-    for name in ("base64", "handshake-digest", "byte-fields", "search-filters", "task-graph"):
+    for name in (
+        "base64",
+        "handshake-digest",
+        "byte-fields",
+        "search-filters",
+        "task-graph",
+    ):
         args = {
             "search-filters": ["src/sub/test1.alu", "file", "src/**/test?.alu"],
-            "task-graph": ["build check;check", ">check", "+check", ">build", "+build", "done"],
+            "task-graph": [
+                "build check;check",
+                ">check",
+                "+check",
+                ">build",
+                "+build",
+                "done",
+            ],
         }.get(name, [])
         yield name, Path("examples") / name / "tests/caller", args, b"", b""
 
@@ -44,7 +57,20 @@ def build_c(source, out):
     return program
 
 
-def measure(name, source, args, data, expected, out):
+def build_compiler(source, out, backend):
+    out.mkdir(parents=True)
+    program = out.resolve() / "program"
+    cmd = [bench.ALUNAN, "build", "--backend", backend, "-o", program]
+    # Give each timed build empty proof and executable caches.
+    env = dict(os.environ, HOME=out.resolve(), XDG_CACHE_HOME=out.resolve() / "cache")
+    if source.is_dir():
+        sp.run([*cmd, "--locked"], cwd=source, env=env, check=True)
+    else:
+        sp.run([*cmd, source], env=env, check=True)
+    return program
+
+
+def measure(name, source, args, data, expected, out, compiler):
     out.mkdir()
     stdin = out / "input"
     stdin.write_bytes(data)
@@ -52,8 +78,15 @@ def measure(name, source, args, data, expected, out):
     builds = {}
     for backend, build in (("c", build_c), ("mlir", stdio.build)):
         start = time.perf_counter_ns()
-        binaries[backend] = build(source, out / backend)
+        if compiler:
+            binaries[backend] = build_compiler(source, out / backend, backend)
+        else:
+            binaries[backend] = build(source, out / backend)
         builds[backend] = time.perf_counter_ns() - start
+
+    if compiler:
+        (out / "mlir/program.mlir").write_text(stdio.dump(source, "dump-mlir"))
+        (out / "c/generated.c").write_text(stdio.dump(source, "dump-c"))
 
     def launch(backend):
         with stdin.open("rb") as stream:
@@ -76,17 +109,32 @@ def measure(name, source, args, data, expected, out):
 
     launch("c")
     launch("mlir")
-    pairs = [[launch(b) for b in (("mlir", "c") if i % 2 else ("c", "mlir"))] for i in range(10)]
+    pairs = [
+        [launch(b) for b in (("mlir", "c") if i % 2 else ("c", "mlir"))]
+        for i in range(10)
+    ]
     for b in binaries:
-        times = [s["wall_ns"] / 1e6 for pair in pairs for s in pair if s["backend"] == b]
-        print(name, b, "wall ms min/median/max", min(times), statistics.median(times), max(times))
+        times = [
+            s["wall_ns"] / 1e6 for pair in pairs for s in pair if s["backend"] == b
+        ]
+        print(
+            name,
+            b,
+            "wall ms min/median/max",
+            min(times),
+            statistics.median(times),
+            max(times),
+        )
     return {
         "source": str(source),
         "args": args,
         "stdin_bytes": len(data),
         "stdin_sha256": bench.sha256(stdin),
         "stdout_sha256": hashlib.sha256(expected).hexdigest(),
-        "graph_sha256": bench.sha256(out / "mlir/checked.dump"),
+        "graph_sha256": bench.sha256(
+            out / ("mlir/program.mlir" if compiler else "mlir/checked.dump")
+        ),
+        "executable_sha256": {b: bench.sha256(p) for b, p in binaries.items()},
         "c_sha256": bench.sha256(out / "c/generated.c"),
         "build_ns": builds,
         "bytes": {b: p.stat().st_size for b, p in binaries.items()},
@@ -94,10 +142,11 @@ def measure(name, source, args, data, expected, out):
     }
 
 
-def main(out):
+def main(out, compiler):
     out.mkdir(parents=True)
     report = {
         "version": 1,
+        "driver": "alunan build" if compiler else "stdio.py",
         "revision": bench.output("git", "rev-parse", "HEAD"),
         "host": platform.platform(),
         "cpu": bench.output("sysctl", "-n", "machdep.cpu.brand_string"),
@@ -106,19 +155,40 @@ def main(out):
         "alunan_sha256": bench.sha256(bench.ALUNAN),
         "versions": {
             t: bench.output(t, "--version").splitlines()[:2]
-            for t in ("clang", "mlir-opt", "mlir-translate", "opt", "llc", "llvm-dwarfdump")
+            for t in (
+                ("mlir-translate",)
+                if compiler
+                else (
+                    "clang",
+                    "mlir-opt",
+                    "mlir-translate",
+                    "opt",
+                    "llc",
+                    "llvm-dwarfdump",
+                )
+            )
         },
         "method": "One build per backend, C first. Verify both processes before timing. "
         "Ten alternating pairs, each a fresh process with file stdin. "
         "Require exit 0, exact stdout and empty stderr on every run. "
-        "Build includes checking, linking and MLIR inspection. Uncontrolled filesystem caches.",
+        "Build includes checking and linking. Uncontrolled filesystem caches.",
         "cases": {
-            name: measure(name, source, args, data, expected, out / name)
+            name: measure(name, source, args, data, expected, out / name, compiler)
             for name, source, args, data, expected in workloads()
         },
     }
+    if compiler:
+        report["versions"]["clang"] = bench.output(
+            "xcrun", "clang", "--version"
+        ).splitlines()[:2]
     (out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--compiler", action="store_true", help="compare alunan build backends"
+    )
+    parser.add_argument("out", type=Path)
+    args = parser.parse_args()
+    main(args.out, args.compiler)

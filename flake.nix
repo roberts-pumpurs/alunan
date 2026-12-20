@@ -45,8 +45,17 @@
               llvmPackages.mlir.out
               pkgs.cmake
               pkgs.ninja
+              pkgs.zig
+              pkgs.wasm-tools
+              pkgs.wasmtime
+              pkgs.python3
               pkgs.rustc
               pkgs.cargo
+              # Bridge packages select their pinned tools through rustup which.
+              (pkgs.runCommand "alunan-rustup" { } ''
+                mkdir -p $out/bin
+                ln -s ${pkgs.rustup}/bin/rustup $out/bin/rustup
+              '')
             ];
           };
         }
