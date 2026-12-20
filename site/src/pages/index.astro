@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Alunan programming language</title>
   <meta name="description" content="Alunan is an experimental programming language. Search function signatures for effects, error types, and bounds that the compiler checks.">
-  <link rel="icon" type="image/svg+xml" href="icon.svg">
-  <link rel="stylesheet" href="style.css">
-  <script defer src="site.js"></script>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script is:inline defer src="site.js"></script>
 </head>
 <body id="top">
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -16,11 +16,12 @@
     <symbol id="book" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 4v15c3 0 7 0 10 2 3-2 7-2 10-2V4c-3 0-7 0-10 2v15"/></symbol>
     <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
   </svg>
-  <a class="skip" href="#language">Skip to language examples</a>
+  <a class="skip" href="#rust">Skip to language examples</a>
   <header class="wrap">
     <a class="brand" href="#top"><img src="icon.svg" width="35" height="35" alt="">Alunan</a>
     <nav aria-label="Main">
-      <a href="#language">Language</a>
+      <a href="./docs/">Docs</a>
+      <a href="./docs/rust/">Rust</a>
       <a href="#install">Install</a>
       <a href="https://github.com/roberts-pumpurs/alunan">GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
     </nav>
@@ -30,14 +31,26 @@
       <div class="wrap">
         <p class="label version">v0.1.0 <span>/</span> EXPERIMENTAL</p>
         <h1>Alunan</h1>
-        <p class="intro">A programming language that lets people and agents trace effects and errors with a text search.</p>
+        <p class="intro">A language for writing checked programs alongside Rust. Follow effects, errors and ownership through function signatures.</p>
         <div class="actions">
           <a class="button primary" href="#install"><svg aria-hidden="true"><use href="#download"/></svg>Install Alunan</a>
-          <a class="button" href="https://github.com/roberts-pumpurs/alunan/tree/main/docs/reference"><svg aria-hidden="true"><use href="#book"/></svg>Read the docs</a>
+          <a class="button" href="./docs/"><svg aria-hidden="true"><use href="#book"/></svg>Quickstart</a>
         </div>
       </div>
     </div>
 
+    <section class="wrap block rust" id="rust">
+      <div><p class="label">Rust interoperability</p>
+        <h2>Borrow a Rust value. Pass it back.</h2>
+        <p>Start a checksum in Rust. Let <code>update</code> borrow it, then move it into <code>finish</code>. Alunan rejects a second use of the consumed value.</p>
+        <a href="./docs/rust/">Call Rust from Alunan →</a>
+      </div>
+      <figure><figcaption><a href="https://github.com/roberts-pumpurs/alunan/blob/main/examples/rust-owner/src/main.alu#L4-L9">examples/rust-owner · sum</a></figcaption>
+        <pre is:raw><code><b>let mut</b> state = <em>start</em>(input)?;
+<b>discard</b> <em>update</em>(&amp;mut state, tail);
+<em>finish</em>(<b>move</b> state)</code></pre>
+      </figure>
+    </section>
     <section class="wrap block" id="language" aria-labelledby="language-title">
       <p class="label">The language</p>
       <h2 id="language-title">What can this function do?</h2>
@@ -48,7 +61,7 @@
             <p>Search for <code>needs Output</code> to find functions that can write a line. Remove it here and the compiler rejects the call to <code>Output.line</code>.</p>
             <figure>
               <figcaption><a href="https://github.com/roberts-pumpurs/alunan/blob/main/examples/grep.alu#L106-L113">examples/grep.alu <svg aria-hidden="true"><use href="#external"/></svg></a></figcaption>
-              <pre><code><b>fn</b> <em>report</em>(line: <i>Bytes</i>, pattern: <i>Bytes</i>)
+              <pre is:raw><code><b>fn</b> <em>report</em>(line: <i>Bytes</i>, pattern: <i>Bytes</i>)
     -&gt; <i>Result</i>&lt;<i>Bool</i>, <i>WriteError</i>&gt;
     <b>needs</b> <i>Output</i> {
     <b>if</b> !<em>matches</em>(line, pattern) {
@@ -67,7 +80,7 @@
             <p>The caller has to prove that <code>i</code> is less than the length of <code>bytes</code>. The compiler uses that proof to check <code>bytes[i]</code>.</p>
             <figure>
               <figcaption><a href="https://github.com/roberts-pumpurs/alunan/blob/main/tests/programs/count-bounds.alu">tests/programs/count-bounds.alu <svg aria-hidden="true"><use href="#external"/></svg></a></figcaption>
-              <pre><code><b>type</b> <i>IndexBelow</i>(limit: <i>usize</i>) =
+              <pre is:raw><code><b>type</b> <i>IndexBelow</i>(limit: <i>usize</i>) =
     { i: <i>usize</i> | i &lt; limit };
 
 <b>fn</b> <em>byteAt</em>(
@@ -85,7 +98,7 @@
             <p>The addition can overflow. The lookup can fall outside the slice. Each <code>?</code> returns the specific error to the caller, and <code>LookupError</code> lists both.</p>
             <figure>
               <figcaption><a href="https://github.com/roberts-pumpurs/alunan/blob/main/tests/programs/checked-offsets.alu#L3-L9">tests/programs/checked-offsets.alu <svg aria-hidden="true"><use href="#external"/></svg></a></figcaption>
-              <pre><code><b>type</b> <i>LookupError</i> = <i>Overflow</i> | <i>BoundsError</i>;
+              <pre is:raw><code><b>type</b> <i>LookupError</i> = <i>Overflow</i> | <i>BoundsError</i>;
 
 <b>fn</b> <em>readAt</em>(bytes: <i>Bytes</i>, base: <i>usize</i>, offset: <i>usize</i>)
     -&gt; <i>Result</i>&lt;<i>u8</i>, <i>LookupError</i>&gt; {
@@ -99,12 +112,35 @@
       </div>
     </section>
 
+    <section class="lesson" aria-labelledby="chain">
+      <div class="wrap block">
+        <p class="label">Follow one line of output</p>
+        <h2 id="chain">Who writes the line?</h2>
+        <ol>
+          <li><strong>matches</strong><code>no effects</code><p>Compares bytes. A call to <code>Stdout.line</code> here would fail the check.</p></li>
+          <li><strong>report</strong><code>needs Output</code><p>Calls the matcher. Only a match makes it request a write through <code>Output.line</code>.</p></li>
+          <li><strong>visit</strong><code>needs Stdout</code><p>Chooses the <code>Terminal</code> handler for Output. That handler writes to standard output.</p></li>
+        </ol>
+        <a href="./docs/effect-chain/">Trace the chain to main and try a failing check →</a>
+      </div>
+    </section>
+    <section class="wrap block proof" aria-labelledby="lean">
+      <div><p class="label">Lean proofs</p>
+      <h2 id="lean">What if the pipe breaks?</h2>
+      <p>The effect declaration tells you which service a function can call. A Lean proof checks what <code>report</code> returns for each reply. A failed write must reach the caller as the same error.</p>
+      <a href="./docs/lean/">Read the proof and its assumptions →</a></div>
+      <dl><dt>No match</dt><dd>Ok(false)</dd><dt>Write succeeds</dt><dd>Ok(true)</dd><dt>Pipe breaks</dt><dd>Err(BrokenPipe)</dd></dl>
+    </section>
+
+    <section class="study"><div class="wrap">
+      <a href="./docs/">01 · Quickstart</a><a href="./docs/tutorial/">02 · Build a package</a><a href="./docs/testing/">03 · Write tests</a>
+    </div></section>
     <section id="install" aria-labelledby="install-title">
       <div class="wrap block">
         <p class="label">Experimental · v0.1.0</p>
         <h2 id="install-title">Install Alunan</h2>
         <p>You need an Apple silicon Mac with macOS 27 or later and the Xcode Command Line Tools. To install the tools, run <code>xcode-select --install</code>.</p>
-        <p class="notice">The installer uses the latest macOS archive on <a href="https://github.com/roberts-pumpurs/alunan/releases">GitHub Releases</a>. If none is available, <a href="https://github.com/roberts-pumpurs/alunan/blob/main/CONTRIBUTING.md#build-and-test">build from source</a>.</p>
+        <p class="notice">The installer downloads the latest macOS archive from <a href="https://github.com/roberts-pumpurs/alunan/releases">GitHub Releases</a>. To work on the compiler, <a href="https://github.com/roberts-pumpurs/alunan/blob/main/CONTRIBUTING.md#build-and-test">build from source</a>.</p>
         <div class="command">
           <code id="command">curl -fsSL https://roberts-pumpurs.github.io/alunan/install.sh | sh</code>
           <button type="button" hidden aria-label="Copy install command"><svg aria-hidden="true"><use href="#copy"/></svg>Copy</button>

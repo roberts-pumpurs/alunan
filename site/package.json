@@ -1,0 +1,14 @@
+{
+  "name": "alunan-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "dev": "astro dev"
+  },
+  "dependencies": {
+    "astro": "7.5.2",
+    "github-slugger": "2.0.0",
+    "markdown-it": "15.1.1"
+  }
+}

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - site/**
+      - docs/**
       - scripts/install.sh
       - .github/workflows/pages.yml
   workflow_dispatch:
@@ -25,14 +26,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Stage the installer at the site root
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build the Astro site and documentation
         run: |
-          test -s site/index.html
+          npm ci --prefix site
+          npm run build --prefix site
           python3 -B tests/install.py
-          cp scripts/install.sh site/install.sh
+          cmp scripts/install.sh site/dist/install.sh
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
-          path: site
+          path: site/dist
 
   deploy:
     needs: build

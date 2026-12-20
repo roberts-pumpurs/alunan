@@ -1,0 +1,78 @@
+---
+import { globSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, normalize } from 'node:path';
+import MarkdownIt from 'markdown-it';
+import GithubSlugger from 'github-slugger';
+
+export function getStaticPaths() {
+  const files = globSync('docs/**/*.md', {cwd:'..'}).sort();
+  return files.map(file => ({
+    params: {page: file === "docs/start.md" ? undefined : file.slice(5,-3).replace(/\/README$/, '')},
+    props: {file}
+  }));
+}
+const { file } = Astro.props;
+const root = '/alunan/docs/';
+const repo = 'https://github.com/roberts-pumpurs/alunan/';
+const raw = readFileSync('../'+file, 'utf8');
+const title = raw.match(/^# (.+)/m)?.[1] ?? file;
+const md = new MarkdownIt();
+const slugger = new GithubSlugger();
+const headings = [];
+md.renderer.rules.heading_open = (tokens,i,options,env,self) => {
+  const token = tokens[i];
+  const text = tokens[i+1].children.map(t => t.content).join('');
+  const id = slugger.slug(text);
+  token.attrSet('id',id);
+  if(token.tag === 'h2') headings.push({id,text});
+  return self.renderToken(tokens,i,options);
+};
+function resolve(url) {
+  if (/^(?:[a-z]+:|#|\/)/i.test(url)) return url;
+  const [relative,hash] = url.split('#');
+  const fragment = hash ? '#' + hash : '';
+  const path = normalize(join(dirname(file),relative)).replace(/\/$/,'');
+  const folder = statSync('../'+path,{throwIfNoEntry:false})?.isDirectory();
+  const doc = folder ? path+'/README.md' : path;
+  if(doc.startsWith('docs/') && doc.endsWith('.md') && statSync('../'+doc,{throwIfNoEntry:false})) {
+    if(doc === 'docs/start.md') return root+fragment;
+    return root+doc.slice(5,-3).replace(/\/README$/, '')+'/'+fragment;
+  }
+  return repo+(folder?'tree':'blob')+'/main/'+path+fragment;
+}
+md.renderer.rules.link_open = (tokens,i,options,env,self) => {
+  const t = tokens[i];
+  t.attrSet('href',resolve(t.attrGet('href')));
+  return self.renderToken(tokens,i,options);
+};
+const html = md.render(raw);
+const groups = [
+  ['Start here',[['','Quickstart'],['tutorial','Build a package'],['testing','Write tests'],['rust','Rust interoperability'],['effect-chain','Effect chains'],['lean','Lean proofs']]],
+  ['Language reference',[['reference','Integers and control flow'],['reference/grammar','Grammar'],['reference/types','Types'],['reference/ownership','Ownership'],['reference/errors','Errors'],['reference/effects','Effects and grants'],['reference/modules','Modules'],['reference/concurrency','Workers']]],
+  ['Design',[['host','Host services'],['adr','Decisions'],['roadmap','Roadmap'],['README','Design guide']]]
+];
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{title} · Alunan</title>
+  <link rel="icon" href="/alunan/icon.svg" />
+  <link rel="stylesheet" href="/alunan/docs.css" />
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header><div><a href="/alunan/"><img src="/alunan/icon.svg" alt="" width="34" height="34"/> Alunan</a><a href={root}>Docs</a><a href="/alunan/#install">Install</a><a href={repo}>GitHub ↗</a></div></header>
+<main>
+<nav aria-label="Documentation">
+{groups.map(([group,items])=><section><strong>{group}</strong>{items.map(([path,label])=><a aria-current={(Astro.params.page??'')===path?'page':undefined} href={root+(path?path+'/':'')}>{label}</a>)}</section>)}
+</nav>
+<article id="content">
+<a class="source" href={repo+'blob/main/'+file}>View source ↗</a>
+<div set:html={html}/>
+</article>
+<aside>{headings.length>0 && <strong>On this page</strong>}{headings.map(({id,text})=><a href={'#'+id}>{text}</a>)}</aside>
+</main>
+</body>
+</html>
