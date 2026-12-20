@@ -1,4 +1,10 @@
 use std::net::NetAccept;
+use std::io::ReadError;
+
+pub effect Tasks {
+    fn wait(limit: usize) -> Result<usize, ReadError>;
+    fn resume(slot: usize, budget: usize) -> Bool;
+}
 
 fn advance(slot: usize, limit: usize) -> usize {
     if slot < limit {
@@ -8,22 +14,41 @@ fn advance(slot: usize, limit: usize) -> usize {
     0
 }
 
-// Give each ready connection one turn, rotating the first slot on each poll.
-pub fn serve() -> Int needs NetAccept, Stall, Suspend {
-    let limit = 32;
-    let budget = 64;
+// Give each ready slot one turn, rotating the first slot on each poll.
+pub fn roundRobin(limit: usize, budget: usize) -> Int needs Tasks, Stall {
+    if limit == 0 || budget == 0 { return 2; }
     let mut first = 0;
     loop {
-        let Ok(active) = NetAccept.poll(limit) else { return 0; };
-        if active > 0 {
-            let mut slot = first;
-            let mut remaining = limit;
-            while remaining > 0 {
-                NetAccept.resume(slot, budget);
-                slot = advance(slot, limit);
-                remaining = remaining - 1;
-            }
-            first = advance(first, limit);
+        let active = match Tasks.wait(limit) {
+            Ok(n) => n,
+            Err(_) => { return 2; },
+        };
+        if active == 0 { return 0; }
+        let mut slot = first;
+        let mut remaining = limit;
+        while remaining > 0 {
+            if !Tasks.resume(slot, budget) { return 2; }
+            slot = advance(slot, limit);
+            remaining = remaining - 1;
+        }
+        first = advance(first, limit);
+    }
+}
+
+handler Connections implements Tasks {
+    fn wait(limit: usize) -> Result<usize, ReadError> needs NetAccept, Stall, Suspend {
+        loop {
+            let Ok(active) = NetAccept.poll(limit) else { return Ok(0); };
+            if active > 0 { return Ok(active); }
         }
     }
+
+    fn resume(slot: usize, budget: usize) -> Bool needs NetAccept, Suspend {
+        NetAccept.resume(slot, budget);
+        true
+    }
+}
+
+pub fn serve() -> Int needs NetAccept, Stall, Suspend {
+    handle roundRobin(32, 64) with Connections
 }

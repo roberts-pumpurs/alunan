@@ -1,0 +1,21 @@
+use runtime::{Tasks, roundRobin};
+use std::io::{ReadError, Stdin, Stdout, writeAllWhenReady};
+
+handler Lines implements Tasks {
+    fn wait(limit: usize) -> Result<usize, ReadError> needs Stdin {
+        let mut token = [0u8; 1];
+        Stdin.read(&mut token)
+    }
+
+    fn resume(slot: usize, budget: usize) -> Bool needs Stdout, Stall, Suspend {
+        let bytes = if slot == 0 { b"A" } else { b"B" };
+        match writeAllWhenReady(bytes) {
+            Ok(_) => true,
+            Err(_) => false,
+        }
+    }
+}
+
+fn main() -> Int needs Stdin, Stdout, Stall, Suspend {
+    handle roundRobin(2, 1) with Lines
+}

@@ -17,6 +17,71 @@ ALUNAN_THREADS=all alunan run tests/library/cut-sequence.alu
 
 Expect status 0. The caller cuts `x|y` after the separator. Each worker changes byte zero in its own slice.
 The parent checks for `A|B`. Remove the empty-slice guard and checking fails at `data[0]`.
+## Schedule work without sockets
+
+```alu
+use runtime::{Tasks, roundRobin};
+use std::io::{ReadError, Stdin, Stdout, writeAllWhenReady};
+
+handler Lines implements Tasks {
+    fn wait(limit: usize) -> Result<usize, ReadError> needs Stdin {
+        let mut token = [0u8; 1];
+        Stdin.read(&mut token)
+    }
+
+    fn resume(slot: usize, budget: usize) -> Bool needs Stdout, Stall, Suspend {
+        let bytes = if slot == 0 { b"A" } else { b"B" };
+        match writeAllWhenReady(bytes) {
+            Ok(_) => true,
+            Err(_) => false,
+        }
+    }
+}
+
+fn main() -> Int needs Stdin, Stdout, Stall, Suspend {
+    handle roundRobin(2, 1) with Lines
+}
+```
+
+Use a compiler built from the same checkout as the [streams package](../../examples/runtime/tests/streams/src/main.alu).
+
+```sh
+cd examples/runtime/tests/streams
+alunan explain --host --locked
+alunan build --locked -o streams
+printf xyz | ./streams
+```
+
+Expect `ABBAAB`. Each byte starts a round. Slot 0 writes A and slot 1
+writes B. The first slot rotates, so the rounds print AB, BA, AB.
+EOF ends the loop. The host report lists only `Stdin.read` and
+`Stdout.writeWhenReady` as bindings.
+
+[roundRobin](../../examples/runtime/src/lib.alu) needs `Tasks, Stall`.
+The handler supplies `Tasks` and brings its own effects to the call.
+Remove `Suspend` from `main` and run `alunan check --locked` to see why
+the handler's write matters.
+
+### Implement a task source
+
+| Operation | Contract |
+| --- | --- |
+| `Tasks.wait(limit)` | Wait for work. Return a positive count to start a round, zero to finish or an error to stop with status 2. |
+| `Tasks.resume(slot, budget)` | Give a ready slot up to its budget of work. Skip idle slots. Return true to continue or false to stop with status 2. |
+
+The scheduler visits every slot from 0 through `limit - 1` once per
+round, even when only one is ready. Both arguments to `roundRobin` must
+be positive. A handler owns its pending work and decides how to wait.
+A blocking read in this example holds the calling thread. Declaring
+`Suspend` alone cannot interrupt it.
+
+Rust's [futures design](https://rust-lang.github.io/rfcs/2592-futures.html)
+leaves executor choice open. A pending future arranges a
+[wakeup](https://doc.rust-lang.org/std/task/struct.Waker.html) to request
+another poll. Here the handler waits for a batch of work. There is no
+per-task wake handle. Scanning every slot keeps the interface small
+but costs a full pass even for a sparse set of ready tasks.
+
 ## Choose a TCP scheduler
 
 ```alu
@@ -34,9 +99,7 @@ The first argument selects which ready connection runs next. The second
 handles one borrowed stream. When a read blocks, the driver can resume
 another connection on the same thread.
 
-`Suspend` tells callers that a call may yield. The driver schedules TCP
-connections through `NetAccept.poll` and `NetAccept.resume`. Declaring
-`Suspend` on a new effect does not enroll it in that scheduler.
+`Suspend` tells callers that a call may yield. The TCP handler waits and resumes through `NetAccept.poll` and `NetAccept.resume`. The same roundRobin function drives both examples.
 See [what can yield](../system-effects.md#what-can-yield).
 
 The [WebSocket server](../../examples/websocket/src/bin/server.alu) also

@@ -126,6 +126,6 @@ the connection handler's requirements `E` up to the caller. The compiler
 limits the driver to `NetAccept`, `Stall` and `Suspend`. The HTTP handler
 adds `NetReceive` and `NetSend`.
 
-The driver's scheduling operations belong to `NetAccept`. A new effect that declares `Suspend`
-still needs an implementation that knows how to wait and resume.
+The TCP handler uses `NetAccept`. The [same scheduler with a stream handler](reference/concurrency.md#schedule-work-without-sockets)
+uses only stdin and stdout. The handler supplies the waiting and resumption operations.
 See [how to replace the driver](../examples/runtime/README.md).

@@ -1,4 +1,14 @@
-# Schedule TCP connections in Alunan
+# Schedule work in Alunan
+
+```alu
+handle roundRobin(2, 1) with Lines
+```
+
+The [streams package](tests/streams/src/main.alu) supplies work from stdin.
+The [TCP adapter](src/lib.alu) uses the same loop with 32 slots and a
+budget of 64. See the [handler contract](../../docs/reference/concurrency.md#implement-a-task-source).
+
+## Serve TCP connections
 
 Add the package to a sibling server's `alunan.toml`.
 
@@ -31,7 +41,7 @@ connections, gives each ready slot one turn per round and rotates the
 first slot. A turn has a budget of 64 I/O operations. A blocked read
 can yield earlier. CPU work between I/O calls runs uninterrupted.
 
-To serve one peer at a time, change `limit` to 1. To replace the scheduler,
+To serve one peer at a time, call `roundRobin(1, 64)` in `serve`. To replace the scheduler,
 pass your own named function in place of `serve`. The driver and connection
 handler must both be free of captures. The driver may use only `NetAccept`,
 `Stall` and `Suspend`. The handler declares its own effects.

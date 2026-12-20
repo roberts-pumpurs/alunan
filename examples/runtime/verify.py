@@ -74,10 +74,41 @@ def exercise(binary, once):
                 server.kill()
 
 
+def streams(compiler, runtime):
+    app = runtime / "tests/streams"
+    source = app / "src/main.alu"
+    source.parent.mkdir(parents=True)
+    for name in ("src/main.alu", "alunan.toml", "alunan.lock"):
+        shutil.copy(PACKAGE / "tests/streams" / name, app / name)
+
+    def cli(*args, check=True):
+        return subprocess.run([compiler, *args], cwd=app, capture_output=True,
+                              text=True, check=check, timeout=60)
+
+    report = cli("explain", "--host", "--locked").stdout
+    bindings = {line.split()[1] for line in report.splitlines() if line.startswith("binding ")}
+    assert bindings == {"Stdin.read", "Stdout.writeWhenReady"}, report
+    binary = app / "streams"
+    cli("build", "--locked", "-o", binary)
+    for data, expected in [(b"", b""), (b"x", b"AB"), (b"xyz", b"ABBAAB")]:
+        result = subprocess.run([binary], env={}, input=data, capture_output=True,
+                                timeout=5, check=True)
+        assert (result.stdout, result.stderr) == (expected, b""), result
+
+    # Only the handler introduces suspension. Its caller must acknowledge it.
+    original = source.read_text()
+    source.write_text(original.replace("needs Stdin, Stdout, Stall, Suspend",
+                                       "needs Stdin, Stdout, Stall"))
+    denied = cli("check", "--locked", check=False)
+    assert denied.returncode == 2 and "Suspend" in denied.stderr, denied
+    print("Stream turns rotated, EOF stopped the driver, missing Suspend rejected.")
+
+
 def verify(compiler, work):
     runtime = work / "runtime"
     shutil.copytree(PACKAGE / "src", runtime / "src")
     shutil.copy(PACKAGE / "alunan.toml", runtime)
+    streams(compiler, runtime)
     app = work / "echo"
     (app / "src").mkdir(parents=True)
     (app / "src/main.alu").write_text(CALLER)
