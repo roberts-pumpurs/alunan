@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-mlir | dump-llvm | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [--backend c|mlir|llvm] [-o OUTPUT] [--trace] [-- ARGS...]
+const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-mlir | dump-llvm | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
        alunan fmt [--check] [FILE | --workspace | -p PACKAGE | --package PACKAGE]
        alunan check --suspension-sites FILE
        alunan doc --help | MODULE_OR_ITEM | --locked PACKAGE_PATH
@@ -268,10 +268,15 @@ impl Checked {
         let target = targets::current().name;
         let program = &self.program;
         let trace = opts.trace;
-        let lowering = match opts.backend {
-            Some(Codegen::Mlir) => Some(native::llvm::Lowering::Mlir(&self.sources)),
-            Some(Codegen::Llvm) => Some(native::llvm::Lowering::Direct),
-            None | Some(Codegen::C) => None,
+        let default = if targets::current().backend.uses_mlir() {
+            Codegen::Mlir
+        } else {
+            Codegen::C
+        };
+        let lowering = match opts.backend.unwrap_or(default) {
+            Codegen::Mlir => Some(native::llvm::Lowering::Mlir(&self.sources)),
+            Codegen::Llvm => Some(native::llvm::Lowering::Direct),
+            Codegen::C => None,
         };
         let pending = if let Some(lowering) = lowering {
             native::llvm::link(
@@ -574,7 +579,7 @@ pub fn command() -> Result<u8, String> {
         (cmd, args, None)
     };
     if cmd == "targets" && args.is_empty() {
-        output(&targets::list())?;
+        output(&targets::list()?)?;
         return Ok(0);
     }
     if !matches!(
