@@ -1,3 +1,4 @@
+mod emitc;
 mod entry;
 mod frames;
 
@@ -221,11 +222,22 @@ fn provider(p: Provider) -> String {
     }
 }
 
-fn binding(id: LocalId, captures: usize) -> String {
-    if (id.into_raw().into_u32() as usize) < captures {
-        format!("(*env->{})", local(id))
-    } else {
-        local(id)
+#[derive(Clone, Copy)]
+struct Locals {
+    captures: usize,
+    mlir: bool,
+}
+
+impl Locals {
+    fn name(self, id: LocalId) -> String {
+        if (id.into_raw().into_u32() as usize) < self.captures {
+            format!("(*env->{})", local(id))
+        } else if self.mlir {
+            // EmitC reserves v1, v2, ... for its own temporaries.
+            format!("alu_{}", local(id))
+        } else {
+            local(id)
+        }
     }
 }
 
@@ -346,12 +358,12 @@ fn success_payload(result: &str, dest: Ty, enums: &RecordEnums) -> String {
 fn statement(
     inst: &Instruction,
     body: &Body,
-    captures: usize,
+    names: Locals,
     aliases: &crate::aliases::Aliases,
     enums: &RecordEnums,
 ) -> String {
     let ty = |t| enums.ty(t);
-    let local = |id| binding(id, captures);
+    let local = |id| names.name(id);
     let scalar_bits = |id: LocalId| {
         if body.locals[id].0 == Ty::Float {
             format!("float_bits({})", local(id))
@@ -1115,8 +1127,26 @@ fn statement(
     format!("{dst} = {expr};")
 }
 
-fn exit(e: &Exit, result: Ty, captures: usize, body: &Body, enums: &RecordEnums) -> String {
-    let local = |id| binding(id, captures);
+fn propagated(body: &Body, result: LocalId, dest: LocalId, x: &str, enums: &RecordEnums) -> String {
+    if body.locals[result].0.rust_owner().is_some() {
+        format!("{x}.owner")
+    } else if body.locals[result].0.text_result() {
+        format!("{x}.text")
+    } else if body.locals[result].0.file_result() {
+        format!("{x}.file")
+    } else if body.locals[result].0.record_result() {
+        format!("{x}.record")
+    } else if body.locals[result].0.buffer_result() {
+        format!("&{x}.buffer")
+    } else if body.locals[result].0.nested_result() {
+        format!("{x}.inner")
+    } else {
+        success_payload(x, body.locals[dest].0, enums)
+    }
+}
+
+fn exit(e: &Exit, result: Ty, names: Locals, body: &Body, enums: &RecordEnums) -> String {
+    let local = |id| names.name(id);
     match *e {
         Exit::Diverge => ";".into(),
         Exit::Return(Some(x)) if matches!(result, Ty::Buffer(_)) => {
@@ -1142,21 +1172,7 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body, enums: &RecordEnums)
             failure,
         } => {
             let x = local(result);
-            let payload = if body.locals[result].0.rust_owner().is_some() {
-                format!("{x}.owner")
-            } else if body.locals[result].0.text_result() {
-                format!("{x}.text")
-            } else if body.locals[result].0.file_result() {
-                format!("{x}.file")
-            } else if body.locals[result].0.record_result() {
-                format!("{x}.record")
-            } else if body.locals[result].0.buffer_result() {
-                format!("&{x}.buffer")
-            } else if body.locals[result].0.nested_result() {
-                format!("{x}.inner")
-            } else {
-                success_payload(&x, body.locals[dest].0, enums)
-            };
+            let payload = propagated(body, result, dest, &x, enums);
             format!(
                 "if ({x}.error != OK) goto {}; {} = {payload}; goto {};",
                 label(failure),
@@ -1284,7 +1300,7 @@ fn adapter(i: usize, bound: usize) -> String {
     }
 }
 
-fn installations(c: &mut String, body: &Body, captures: usize, program: &Program) {
+fn installations(c: &mut String, body: &Body, names: Locals, program: &Program) {
     for (slot, installer) in body.installations.iter().enumerate() {
         let mut methods = Vec::new();
         for call in &installer.methods {
@@ -1303,7 +1319,7 @@ fn installations(c: &mut String, body: &Body, captures: usize, program: &Program
                     } else {
                         ""
                     };
-                    format!("&{}{field}", binding(id, captures))
+                    format!("&{}{field}", names.name(id))
                 })
                 .collect::<Vec<_>>();
             fields.extend(call.providers.iter().copied().map(provider));
@@ -1351,6 +1367,47 @@ pub fn outbound_slots(program: &Program, entry: usize) -> OutboundSlots {
 }
 
 pub fn emit(program: &Program, source: &str) -> Result<String, String> {
+    generate(program, source, None)
+}
+
+pub struct Mlir {
+    pub module: String,
+    runtime: String,
+}
+
+impl Mlir {
+    pub fn translate(mut self) -> Result<String, String> {
+        self.runtime.push_str("#include <stdbool.h>\n");
+        self.runtime.push_str(&emitc::translate(&self.module)?);
+        Ok(self.runtime)
+    }
+}
+
+pub fn mlir(program: &Program, source: &str) -> Result<Mlir, String> {
+    let mut module = String::from("module {\n");
+    let runtime = generate(program, source, Some(&mut module))?;
+    module.push_str("}\n");
+    Ok(Mlir { module, runtime })
+}
+
+fn host_adapter(sig: &Signature, program: &Program) -> bool {
+    let visibility = &program.aliases.visibility;
+    crate::host::line(sig, visibility)
+        || (visibility.toolchain(&sig.span)
+            && matches!(
+                sig.name.as_str(),
+                crate::host::CONNECTION_RESULTS
+                    | crate::host::RESOLVED_RESULTS
+                    | crate::host::SERVE
+                    | crate::host::PARALLEL
+            ))
+}
+
+fn generate(
+    program: &Program,
+    source: &str,
+    mut module: Option<&mut String>,
+) -> Result<String, String> {
     let entry = program.command.ok_or(crate::compiler::ENTRY_ERROR)?;
     let used = crate::host::reachable(program, entry)
         .into_iter()
@@ -1903,14 +1960,17 @@ static {result} alu_rust_{index}({view}) {{
             )
             .unwrap();
         }
-        writeln!(
-            c,
-            "\n// {} at line {}\n{} {{",
-            sig.name,
-            line(&sig.span),
-            prototype(&program.signatures[i], i, methods.contains(&i), &enums)
-        )
-        .unwrap();
+        if module.is_none() || host_adapter(sig, program) {
+            writeln!(
+                c,
+                "\n// {} at line {}\n{} {{",
+                sig.name,
+                line(&sig.span),
+                prototype(&program.signatures[i], i, methods.contains(&i), &enums)
+            )
+            .unwrap();
+        }
+        let declarations = c.len();
         if connection {
             let slot = services(sig).count() - 1;
             let (action, peers) = if sig.name == crate::host::RESOLVED_RESULTS {
@@ -1935,6 +1995,11 @@ static {result} alu_rust_{index}({view}) {{
             c.push_str("}\n");
             continue;
         }
+        let names = Locals {
+            captures: sig.captures.len(),
+            mlir: module.is_some(),
+        };
+        let local = |id| names.name(id);
         if crate::host::trusted(sig, &program.aliases.visibility) {
             let slot = services(sig).count() - 1;
             if sig.name == crate::host::PARALLEL {
@@ -1957,7 +2022,7 @@ static {result} alu_rust_{index}({view}) {{
             )
             .unwrap();
             if sig.name == crate::host::CUT {
-                c.push_str("    job.cuts = v1;\n");
+                writeln!(c, "    job.cuts = {};", local(LocalId::from_raw(1.into()))).unwrap();
             }
             writeln!(c, "    s{slot}.ctx0 = &job; s{slot}.op0 = {action};").unwrap();
         }
@@ -1974,7 +2039,7 @@ static {result} alu_rust_{index}({view}) {{
                     c,
                     "    Buffer *{} = &{}.buffer;",
                     local(id),
-                    binding(result, captures)
+                    names.name(result)
                 )
                 .unwrap();
             } else if l.0 != Ty::Never {
@@ -2014,7 +2079,19 @@ static {result} alu_rust_{index}({view}) {{
         if frame {
             writeln!(c, "    next_frame = frame + {offset};").unwrap();
         }
-        installations(&mut c, body, captures, program);
+        installations(&mut c, body, names, program);
+        if let Some(ir) = module.as_deref_mut() {
+            let setup = c.split_off(declarations);
+            emitc::Function {
+                body,
+                names,
+                enums: &enums,
+                program,
+                frame,
+            }
+            .write(ir, i, methods.contains(&i), &setup, &line);
+            continue;
+        }
         writeln!(c, "    goto {};", label(body.entry)).unwrap();
         for (id, block) in body.blocks.iter() {
             writeln!(c, "{}:", label(id)).unwrap();
@@ -2029,7 +2106,7 @@ static {result} alu_rust_{index}({view}) {{
                 writeln!(
                     c,
                     "    {} // line {}",
-                    statement(inst, body, captures, &program.aliases, &enums),
+                    statement(inst, body, names, &program.aliases, &enums),
                     line(&body.sites[inst.site])
                 )
                 .unwrap();
@@ -2043,7 +2120,7 @@ static {result} alu_rust_{index}({view}) {{
             writeln!(
                 c,
                 "    {} // line {}",
-                exit(&block.exit, sig.result, captures, body, &enums),
+                exit(&block.exit, sig.result, names, body, &enums),
                 line(&body.sites[block.site])
             )
             .unwrap();

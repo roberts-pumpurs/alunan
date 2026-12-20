@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
+const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-mlir | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [--backend c|mlir] [-o OUTPUT] [--trace] [-- ARGS...]
        alunan fmt [--check] [FILE | --workspace | -p PACKAGE | --package PACKAGE]
        alunan check --suspension-sites FILE
        alunan doc --help | MODULE_OR_ITEM | --locked PACKAGE_PATH
@@ -61,6 +61,12 @@ fn doc_roots(graph: &Graph, path: &str) -> Result<Vec<Root>, String> {
     Ok(roots)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Codegen {
+    C,
+    Mlir,
+}
+
 #[derive(Default)]
 struct Options {
     file: Option<PathBuf>,
@@ -75,6 +81,7 @@ struct Options {
     machine: bool,
     target: Option<String>,
     trace: bool,
+    backend: Option<Codegen>,
     suspension_sites: bool,
     locked: bool,
     host: bool,
@@ -88,6 +95,13 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
     while let Some(arg) = iter.next() {
         let flag = arg.to_str().ok_or(USAGE)?;
         match flag {
+            "--backend" if matches!(cmd, "build" | "run") && opts.backend.is_none() => {
+                opts.backend = Some(match iter.next().and_then(|v| v.to_str()) {
+                    Some("mlir") => Codegen::Mlir,
+                    Some("c") => Codegen::C,
+                    _ => return Err("expected --backend c or mlir".into()),
+                });
+            }
             "--filter" if cmd == "test" && opts.filter.is_none() => {
                 let text = iter.next().and_then(|s| s.to_str()).ok_or(USAGE)?;
                 if text.is_empty() || text.starts_with('-') {
@@ -134,7 +148,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
                     && iter
                         .as_slice()
                         .first()
-                        .is_none_or(|a| a != "--target" && a != "--")
+                        .is_none_or(|a| a != "--target" && a != "--backend" && a != "--")
                 {
                     opts.args.extend(iter.cloned());
                     break;
@@ -248,10 +262,18 @@ fn check(
 }
 
 impl Checked {
-    fn link(&self, exe: &Path, trace: bool) -> Result<(), String> {
+    fn link(&self, exe: &Path, opts: &Options) -> Result<(), String> {
         let target = targets::current().name;
         let program = &self.program;
-        let c = native::emit(program, &self.sources.text)?;
+        let trace = opts.trace;
+        let c = if opts.backend == Some(Codegen::Mlir) {
+            if trace {
+                eprintln!("mlir-translate --mlir-to-cpp --declare-variables-at-top");
+            }
+            native::mlir(program, &self.sources.text)?.translate()?
+        } else {
+            native::emit(program, &self.sources.text)?
+        };
         let pending = distribution::build_program(
             &c,
             exe,
@@ -449,7 +471,7 @@ fn build(
         if exe.try_exists().map_err(|e| e.to_string())? {
             return Err(format!("duplicate build output {}", out.display()));
         }
-        unit.link(&exe, opts.trace)?;
+        unit.link(&exe, opts)?;
         pending.push((exe, out));
     }
     // A later backend or import check must never leave a mixed set of binaries.
@@ -553,6 +575,7 @@ pub fn command() -> Result<u8, String> {
             | "build"
             | "run"
             | "dump-c"
+            | "dump-mlir"
             | "dump-ir"
             | "dump-lean"
             | "prove-lean"
@@ -794,7 +817,7 @@ pub fn command() -> Result<u8, String> {
                         targets::NATIVE
                     ));
                 }
-                if bridge.is_some() || crate::host::native(program) {
+                if opts.backend.is_some() || bridge.is_some() || crate::host::native(program) {
                     use std::os::unix::process::CommandExt;
                     let exe = executable()?;
                     // Keep the command's PID and signal disposition. No
@@ -846,6 +869,7 @@ pub fn command() -> Result<u8, String> {
                 ))?;
                 output(&program.dump(&sources.text))?;
             }
+            "dump-mlir" => output(&native::mlir(program, &sources.text)?.module)?,
             "dump-c" => output(&native::emit(program, &sources.text)?)?,
             _ => unreachable!(),
         }
