@@ -12,6 +12,8 @@ impl Module {
             "Stderr_write" => "stderr_write",
             "Stdout_writeWhenReady"
             | "Stderr_writeWhenReady"
+            | "Threads_post"
+            | "Threads_receiveWord"
             | "Threads_count"
             | "Threads_stopping" => name,
             _ => return name.to_owned(),

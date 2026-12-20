@@ -427,6 +427,9 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
     }
     let mut driver_ops = BTreeMap::new();
     let mut drivers = BTreeSet::new();
+    let mut inbox_ops = BTreeMap::new();
+    let mut workers = BTreeSet::new();
+    let mut visitors = BTreeSet::new();
     for (index, (sig, body)) in program.signatures.iter().zip(&program.bodies).enumerate() {
         for installation in &body.installations {
             let service = &program.interfaces[installation.service];
@@ -443,6 +446,12 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
             if let Op::Call(Target::Operation { service, slot, .. }, ..) = &inst.op {
                 let svc = &program.interfaces[*service];
+                if svc.name == "zzAluHostThreads"
+                    && visibility.toolchain(&svc.operations[0].span)
+                    && matches!(svc.operations[*slot].name.as_str(), "post" | "receiveWord")
+                {
+                    inbox_ops.entry(index).or_insert(inst.site);
+                }
                 if svc.name == "zzAluHostNetAccept"
                     && visibility.toolchain(&svc.operations[0].span)
                     && matches!(
@@ -640,7 +649,13 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                     "workers and concurrent connections require an unbound callback",
                 ));
             }
+            if target.name == PARALLEL {
+                workers.insert((index, *slot));
+            }
             let entry = body.installations[*slot].methods[0].function;
+            if serving {
+                visitors.insert(entry);
+            }
             let mut pending = vec![entry];
             let mut visited = BTreeSet::new();
             while let Some(i) = pending.pop() {
@@ -702,11 +717,38 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
             }
         }
     }
-    // A package can export its driver. At an executable root every path
-    // to poll or resume must go through the first callback of withConnections.
-    if !driver_ops.is_empty()
-        && let Some(main) = program.command
-    {
+    // A blocking inbox wait in a connection would stall its sibling streams.
+    if !inbox_ops.is_empty() {
+        for i in Calls::walk(program, visitors).order {
+            if let Some(wait) = requests(program, i)
+                .into_iter()
+                .find(|r| r.service == "Threads" && r.method == Some("receiveWord"))
+            {
+                return Err(crate::diagnostic::Error::new(
+                    wait.site.clone(),
+                    "a connection callback cannot block its worker on an inbox",
+                ));
+            }
+        }
+    }
+    // Libraries may export callbacks. Check every path from a command root,
+    // cutting only the callback edges that establish the required scope.
+    for (ops, entries, message) in [
+        (
+            driver_ops,
+            drivers,
+            "NetAccept.poll, ready and resume require a withConnections driver",
+        ),
+        (
+            inbox_ops,
+            workers,
+            "Threads.post and receiveWord require a parallel worker",
+        ),
+    ] {
+        let Some(main) = program.command else { break };
+        if ops.is_empty() {
+            continue;
+        }
         let mut pending = vec![main];
         let mut visited = BTreeSet::new();
         while let Some(i) = pending.pop() {
@@ -714,14 +756,14 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 continue;
             }
             let body = &program.bodies[i];
-            if let Some(&site) = driver_ops.get(&i) {
+            if let Some(&site) = ops.get(&i) {
                 return Err(crate::diagnostic::Error::new(
                     body.sites[site].clone(),
-                    "NetAccept.poll, ready and resume require a withConnections driver",
+                    message,
                 ));
             }
             pending.extend(
-                body.callees_with_installations(|slot| !drivers.contains(&(i, slot)))
+                body.callees_with_installations(|slot| !entries.contains(&(i, slot)))
                     .map(|(f, _)| f),
             );
         }

@@ -1,0 +1,6 @@
+[package]
+name = "worker_notify"
+version = "0.1.0"
+
+[dependencies]
+runtime = { path = "../runtime" }

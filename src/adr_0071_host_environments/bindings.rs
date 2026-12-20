@@ -48,6 +48,8 @@ const NATIVE: &[Binding] = bindings! {
     Threads.partitionOnWorkers => partition_workers in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
     Threads.cutOnWorkers => cut_workers in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
     Threads.parallel => run_parallel in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
+    Threads.post => Threads_post in "adr_0071_host_environments/native.c", "scoped worker inbox";
+    Threads.receiveWord => Threads_receiveWord in "adr_0071_host_environments/native.c", "scoped worker inbox";
     Threads.count => Threads_count in "adr_0071_host_environments/native.c", "available CPUs";
     Threads.stopping => Threads_stopping in "adr_0071_host_environments/native.c", "shutdown flag";
     NetAccept.poll => NetAccept_poll in "adr_0071_host_environments/network.c", "active connection scope";

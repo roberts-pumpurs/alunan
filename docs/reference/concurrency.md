@@ -106,6 +106,42 @@ illustrates why a busy task needs a budget even when its I/O never blocks.
 The TCP provider enforces the I/O budget. Custom handlers must honor
 their own budgets. CPU loops run until they return or yield.
 
+## Wake another worker
+
+```alu
+use worker_notify::{token, notify};
+
+fn signal(target: usize) -> Int needs Threads {
+    let Ok(ticket) = token(target, 1, 1) else { return 7; };
+    if !notify(move ticket) { return 7; }
+    0
+}
+```
+
+The [broadcast example](../../examples/broadcast/src/main.alu) calls this
+pattern inside `parallel`. The receiver registers slot 1, generation 1.
+Its `Tasks.wait` decides which incoming words turn into local wakes.
+
+```alu
+let word = receive();
+if deliver(disabled, word, tasks) || deliver(enabled, word, tasks) {
+    return Ok(1);
+}
+```
+
+The [package](../../examples/worker-notify/README.md) implements addressing,
+filtering and retirement in Alunan. Retiring a registration cancels queued
+turns. Use a fresh generation before reusing its slot. A running task must
+still cooperate with cancellation.
+
+The host supplies two operations under the existing threads grant.
+`Threads.post` refuses zero, a full inbox, an unknown or finished worker,
+or a stopping group. `Threads.receiveWord` can suspend the whole worker.
+It normally waits up to 50 ms and returns zero if no word arrives.
+Check `Threads.stopping()` between waits. A post signals the inbox wait
+only. It cannot interrupt a socket poll. The compiler rejects inbox calls
+outside a parallel worker and rejects inbox waits in connection callbacks.
+
 ## Choose a TCP scheduler
 
 ```alu

@@ -254,7 +254,62 @@ typedef struct {
   size_t index, count;
   Gate *gate;
   intptr_t status;
+  size_t word;
+  pthread_cond_t *waiting;
+  _Bool finished;
 } Job;
+static _Thread_local Job *local_job;
+
+// All jobs stay allocated until the last join. The gate serializes delivery,
+// registration and retirement. Only the receiver removes a word.
+static _Bool Threads_post(void *ctx, size_t worker, size_t word) {
+  Job *self = local_job;
+  if (!self || worker >= self->count || !word)
+    return 0;
+  Job *dest = self - self->index + worker;
+  if (pthread_mutex_lock(&self->gate->lock))
+    abort();
+  _Bool accepted = !atomic_load(&stopping) && !dest->finished && !dest->word;
+  if (accepted) {
+    dest->word = word;
+    if (dest->waiting && pthread_cond_signal(dest->waiting))
+      abort();
+  }
+  if (pthread_mutex_unlock(&self->gate->lock))
+    abort();
+  return accepted;
+}
+
+static size_t Threads_receiveWord(void *ctx) {
+  Job *self = local_job;
+  if (!self)
+    return 0;
+  struct timespec until;
+  if (clock_gettime(CLOCK_REALTIME, &until))
+    return 0;
+  until.tv_nsec += 50000000;
+  if (until.tv_nsec >= 1000000000) {
+    until.tv_nsec -= 1000000000;
+    until.tv_sec++;
+  }
+  pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+  if (pthread_mutex_lock(&self->gate->lock))
+    abort();
+  self->waiting = &changed;
+  while (!self->word && !atomic_load(&stopping)) {
+    int err = pthread_cond_timedwait(&changed, &self->gate->lock, &until);
+    if (err == ETIMEDOUT)
+      break;
+    if (err)
+      abort();
+  }
+  self->waiting = NULL;
+  size_t word = self->word;
+  self->word = 0;
+  if (pthread_mutex_unlock(&self->gate->lock) || pthread_cond_destroy(&changed))
+    abort();
+  return word;
+}
 static void *run_job(void *ptr) {
   Job *job = ptr;
   if (pthread_mutex_lock(&job->gate->lock))
@@ -263,7 +318,14 @@ static void *run_job(void *ptr) {
   if (pthread_mutex_unlock(&job->gate->lock))
     abort();
   if (ready) {
+    local_job = job;
     job->status = job->invoke(job->context, job->index, job->count);
+    local_job = NULL;
+    if (pthread_mutex_lock(&job->gate->lock))
+      abort();
+    job->finished = 1;
+    if (pthread_mutex_unlock(&job->gate->lock))
+      abort();
     if (job->status)
       atomic_store(&stopping, 1);
   }

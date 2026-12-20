@@ -1,0 +1,37 @@
+use std::thread::Threads;
+use runtime::{Wakes, wake, cancel};
+
+pub struct Token implements Copy { worker: usize, word: usize }
+pub struct Registration { slot: usize, expected: usize }
+pub enum Invalid { Range }
+
+pub fn token(worker: usize, slot: usize, generation: usize) -> Result<Token, Invalid> {
+    if slot >= 32 || generation == 0 || generation > 65535 { return Err(Invalid.Range); }
+    Ok(Token { worker, word: generation * 32 + slot })
+}
+
+pub fn register(ticket: Token) -> Registration {
+    Registration { slot: ticket.word % 32, expected: ticket.word }
+}
+
+pub fn notify(ticket: Token) -> Bool needs Threads {
+    Threads.post(ticket.worker, ticket.word)
+}
+
+pub fn receive() -> usize needs Threads, Suspend {
+    Threads.receiveWord()
+}
+
+fn accepts(expected: usize, word: usize) -> Bool {
+    word != 0 && word == expected
+}
+
+pub fn deliver(reg: &Registration, word: usize, tasks: &mut Wakes) -> Bool {
+    accepts(reg.expected, word) && wake(tasks, reg.slot)
+}
+
+pub fn retire(reg: &mut Registration, tasks: &mut Wakes) -> Unit {
+    if reg.expected == 0 { return (); }
+    cancel(tasks, reg.slot);
+    reg.expected = 0;
+}

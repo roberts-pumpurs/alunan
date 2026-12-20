@@ -1,0 +1,75 @@
+use std::thread::{Threads, parallel};
+use std::io::ReadError;
+use runtime::{Tasks, Wakes, hasWork, roundRobin};
+use worker_notify::{token, register, notify, receive, deliver, retire};
+
+handler Check(step: &mut usize) implements Tasks {
+    fn wait(tasks: &mut Wakes) -> Result<usize, ReadError> needs Threads, Suspend {
+        if step == 1 { return Ok(0); }
+        let Ok(first) = token(1, 31, 1) else { return Err(ReadError.BindingError); };
+        let Ok(second) = token(1, 31, 65535) else { return Err(ReadError.BindingError); };
+        let mut old = register(move first);
+        let fresh = register(move second);
+        let mut ticks = 0;
+        while ticks < 100 {
+            let word = receive();
+            if word != 0 {
+                if word != 63 || !deliver(&old, word, tasks) { return Err(ReadError.BindingError); }
+                retire(&mut old, tasks);
+                if hasWork(tasks) || deliver(&old, word, tasks) || deliver(&fresh, word, tasks) {
+                    return Err(ReadError.BindingError);
+                }
+                if !Threads.post(0, 1) { return Err(ReadError.BindingError); }
+                let mut retries = 0;
+                while retries < 100 {
+                    let next = receive();
+                    if next != 0 {
+                        if next != 2097151 || !deliver(&fresh, next, tasks) { return Err(ReadError.BindingError); }
+                        return Ok(1);
+                    }
+                    retries += 1;
+                }
+                return Err(ReadError.BindingError);
+            }
+            ticks += 1;
+        }
+        Err(ReadError.BindingError)
+    }
+
+    fn resume(slot: usize, budget: usize, tasks: &mut Wakes) -> Bool {
+        if step != 0 || slot != 31 { return false; }
+        step += 1;
+        true
+    }
+}
+
+fn sender(total: usize) -> Int needs Threads, Suspend {
+    if Threads.post(total, 1) || Threads.post(0, 0) { return 3; }
+    if !Threads.post(0, 12) || Threads.post(0, 13) || receive() != 12 { return 4; }
+    let Ok(first) = token(1, 31, 1) else { return 5; };
+    let Ok(second) = token(1, 31, 65535) else { return 6; };
+    if !notify(move first) { return 7; }
+    let mut ticks = 0;
+    while ticks < 100 {
+        if Threads.stopping() { return 0; }
+        if receive() == 1 {
+            if notify(move second) { return 0; }
+            return 8;
+        }
+        ticks += 1;
+    }
+    9
+}
+
+fn worker(index: usize, total: usize) -> Int needs Threads, Stall, Suspend {
+    if index == 0 { return sender(total); }
+    if index != 1 { return 0; }
+    let mut step = 0;
+    let status = handle roundRobin(32, 1) with Check(&mut step);
+    if step != 1 { return 10; }
+    status
+}
+
+fn main() -> Int needs Threads, Stall, Suspend {
+    parallel(worker)
+}

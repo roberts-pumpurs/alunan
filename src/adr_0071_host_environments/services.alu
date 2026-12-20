@@ -40,6 +40,8 @@ effect zzAluHostNetClose {
     fn close(stream: &zzAluHostTcpStream) -> Bool;
 }
 effect zzAluHostThreads {
+    fn post(worker: usize, word: usize) -> Bool;
+    fn receiveWord() -> usize needs Suspend;
     fn count() -> usize;
     fn stopping() -> Bool;
 }

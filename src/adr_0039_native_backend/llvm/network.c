@@ -231,6 +231,14 @@ void alu_net_Threads_stopping(uint64_t *out, void *ctx) {
   *out = Threads_stopping(ctx);
 }
 
+void alu_net_Threads_post(uint64_t *out, void *ctx, uint64_t *worker, uint64_t *word) {
+  *out = Threads_post(ctx, *worker, *word);
+}
+
+void alu_net_Threads_receiveWord(uint64_t *out, void *ctx) {
+  *out = Threads_receiveWord(ctx);
+}
+
 void alu_net_Threads_count(uint64_t *out, void *ctx) {
   *out = Threads_count(ctx);
 }

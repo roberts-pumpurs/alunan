@@ -205,6 +205,14 @@ void alu_Spawn_capturePair(uint64_t *out, void *ctx,
   memcpy(out, &r, sizeof r);
 }
 
+void alu_Threads_post(uint64_t *out, void *ctx, uint64_t *worker, uint64_t *word) {
+  *out = Threads_post(ctx, *worker, *word);
+}
+
+void alu_Threads_receiveWord(uint64_t *out, void *ctx) {
+  *out = Threads_receiveWord(ctx);
+}
+
 void alu_Threads_count(uint64_t *out, void *ctx) { *out = Threads_count(ctx); }
 void alu_Threads_stopping(uint64_t *out, void *ctx) { *out = Threads_stopping(ctx); }
 

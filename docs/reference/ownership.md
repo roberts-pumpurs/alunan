@@ -115,6 +115,28 @@ Expect `full` and exit 1. [Swap the two releases](../../tests/conformance/owners
 The [native probe](../../tests/native_arena.c) checks both request sizes,
 each released address and its arena, and one reset with no live blocks.
 
+## When cleanup can fail
+
+```alu
+fn session(stream: &TcpStream) -> Outcome needs NetReceive, NetSend, Stall, Suspend {
+    let work = fetch(stream);
+    let cleanup = quit(stream);
+    match finish(move work, move cleanup) {
+        Ok(flag) => match flag { Flag.On => Outcome.On, Flag.Off => Outcome.Off, },
+        Err(FinishError.Work(_)) => Outcome.FetchFailed,
+        Err(FinishError.Cleanup(_, _)) => Outcome.QuitFailed,
+        Err(FinishError.Both(_, _)) => Outcome.BothFailed,
+    }
+}
+```
+
+In the [broadcast client](../../examples/broadcast/src/main.alu), using
+`fetch(stream)?` would skip the protocol's QUIT exchange on failure.
+Save both results and combine them with `finish`. Both calls can suspend,
+so the signature shows `Suspend`. The surrounding `withConnection` then
+closes the socket. If close fails, its cleanup error still carries the
+session outcome. No destructor needs to start a task.
+
 ## Run the cases
 
 ```sh

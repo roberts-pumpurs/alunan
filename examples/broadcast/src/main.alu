@@ -1,0 +1,114 @@
+use std::thread::{Threads, parallel};
+use std::io::{ReadError, Stdout, writeAll};
+use std::net::{TcpStream, NetConnect, NetClose, NetReceive, NetSend, sendAllBefore, withConnection};
+use runtime::{Tasks, Wakes, roundRobin};
+use worker_notify::{Registration, token, register, notify, receive, deliver};
+
+enum Flag { Off, On }
+enum Work { Fetch }
+enum Cleanup { Quit }
+
+fn exchange(stream: &TcpStream, message: Bytes) -> Result<u8, Work>
+    needs NetReceive, NetSend, Stall, Suspend {
+    let Ok(write) = NetSend.deadline(stream, 1000u32) else { return Err(Work.Fetch); };
+    match sendAllBefore(stream, &write, message) {
+        Ok(_) => {}, Err(_) => { return Err(Work.Fetch); },
+    };
+    let Ok(read) = NetReceive.deadline(stream, 1000u32) else { return Err(Work.Fetch); };
+    let mut reply = [0u8; 1];
+    let Ok(n) = NetReceive.readBefore(stream, &read, &mut reply) else { return Err(Work.Fetch); };
+    if n != 1 { return Err(Work.Fetch); }
+    Ok(reply[0])
+}
+
+fn fetch(stream: &TcpStream) -> Result<Flag, Work> needs NetReceive, NetSend, Stall, Suspend {
+    let value = exchange(stream, b"GET enabled\n")?;
+    if value == b'1' { return Ok(Flag.On); }
+    if value == b'0' { return Ok(Flag.Off); }
+    Err(Work.Fetch)
+}
+
+fn quit(stream: &TcpStream) -> Result<Unit, Cleanup> needs NetReceive, NetSend, Stall, Suspend {
+    let Ok(ack) = exchange(stream, b"QUIT\n") else { return Err(Cleanup.Quit); };
+    if ack != b'+' { return Err(Cleanup.Quit); }
+    Ok(())
+}
+
+enum Outcome { Off, On, FetchFailed, QuitFailed, BothFailed }
+
+fn session(stream: &TcpStream) -> Outcome needs NetReceive, NetSend, Stall, Suspend {
+    let work = fetch(stream);
+    let cleanup = quit(stream);
+    match finish(move work, move cleanup) {
+        Ok(flag) => match flag { Flag.On => Outcome.On, Flag.Off => Outcome.Off, },
+        Err(FinishError.Work(_)) => Outcome.FetchFailed,
+        Err(FinishError.Cleanup(_, _)) => Outcome.QuitFailed,
+        Err(FinishError.Both(_, _)) => Outcome.BothFailed,
+    }
+}
+
+fn publish(total: usize) -> Int needs Threads, NetConnect, NetClose, NetReceive, NetSend, Stall, Suspend {
+    let result = match withConnection(session) {
+        Ok(status) => status,
+        Err(FinishError.Cleanup(status, _)) => {
+            return match status {
+                Outcome.FetchFailed => 11,
+                Outcome.QuitFailed => 12,
+                Outcome.BothFailed => 13,
+                Outcome.On => 10, Outcome.Off => 10,
+            };
+        },
+        Err(_) => { return 3; },
+    };
+    let slot = match result {
+        Outcome.On => 1,
+        Outcome.Off => 0,
+        Outcome.FetchFailed => { return 4; },
+        Outcome.QuitFailed => { return 5; },
+        Outcome.BothFailed => { return 6; },
+    };
+    let mut target = 1;
+    while target < total {
+        let Ok(ticket) = token(target, slot, 1) else { return 7; };
+        if !notify(move ticket) { return 7; }
+        target += 1;
+    }
+    0
+}
+
+handler Subscriber(disabled: &Registration, enabled: &Registration, done: &mut usize) implements Tasks {
+    fn wait(tasks: &mut Wakes) -> Result<usize, ReadError> needs Threads, Suspend {
+        if done == 1 { return Ok(0); }
+        let mut ticks = 0;
+        while ticks < 100 {
+            if Threads.stopping() { return Ok(0); }
+            let word = receive();
+            if deliver(disabled, word, tasks) || deliver(enabled, word, tasks) { return Ok(1); }
+            ticks += 1;
+        }
+        Err(ReadError.BindingError)
+    }
+
+    fn resume(slot: usize, budget: usize, tasks: &mut Wakes) -> Bool needs Stdout, Stall {
+        if done != 0 { return false; }
+        done += 1;
+        let message = if slot == 1 { b"enabled\n" } else { b"disabled\n" };
+        match writeAll(message) { Ok(_) => true, Err(_) => false, }
+    }
+}
+
+fn worker(index: usize, total: usize) -> Int
+    needs Threads, Stdout, NetConnect, NetClose, NetReceive, NetSend, Stall, Suspend {
+    if total < 2 { return 8; }
+    if index == 0 { return publish(total); }
+    let Ok(off) = token(index, 0, 1) else { return 7; };
+    let Ok(on) = token(index, 1, 1) else { return 7; };
+    let disabled = register(move off);
+    let enabled = register(move on);
+    let mut done = 0;
+    handle roundRobin(2, 1) with Subscriber(&disabled, &enabled, &mut done)
+}
+
+fn main() -> Int needs Threads, Stdout, NetConnect, NetClose, NetReceive, NetSend, Stall, Suspend {
+    parallel(worker)
+}

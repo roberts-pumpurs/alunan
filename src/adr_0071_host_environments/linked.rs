@@ -345,6 +345,22 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                     }
                 }
                 "Threads" => {
+                    match request.method {
+                        Some("post") => {
+                            names.insert("pthread_cond_signal");
+                        }
+                        Some("receiveWord") => {
+                            names.extend([
+                                "pthread_cond_timedwait",
+                                "pthread_cond_destroy",
+                                "clock_gettime",
+                            ]);
+                        }
+                        _ => {}
+                    }
+                    if matches!(request.method, Some("post" | "receiveWord")) {
+                        names.extend(["pthread_mutex_lock", "pthread_mutex_unlock"]);
+                    }
                     if matches!(request.method, Some("count" | "parallel")) {
                         if darwin {
                             names.insert("sysconf");

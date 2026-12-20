@@ -1,0 +1,7 @@
+[package]
+name = "receiver"
+version = "0.1.0"
+
+[dependencies]
+worker_notify = { path = "../.." }
+runtime = { path = "../../../runtime" }
