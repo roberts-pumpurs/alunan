@@ -45,6 +45,10 @@ The digest's `wrappingAdd` uses ordinary addition and a width mask for
 narrow values. Overflow with an incorrect flag produces a poison value
 under the [LLVM rules](https://releases.llvm.org/21.1.0/docs/LangRef.html#add-instruction).
 
+[Which Alunan proofs can MLIR use?](type-information.md) follows these
+facts through LLVM 21.1.8 and explains when aliasing, alignment and
+arithmetic attributes would be unsafe.
+
 ## Runtime and build cost
 
 Each stream program processed 8 MiB with 256 matching lines. The harness

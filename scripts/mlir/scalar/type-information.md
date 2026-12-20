@@ -6,7 +6,8 @@ Return an `i1`. Keep the early return for a longer pattern so the
 subtraction is defined. The loop tests `start <= line.len() - pattern.len()`
 and `i < pattern.len()` prove that `start + i` fits and both loads are in range.
 The [C backend](../../../src/adr_0039_native_backend/mod.rs) emits direct
-indexing. [stdio.py](stdio.py) adds a branch to `abort` for each index.
+indexing. [stdio.py](stdio.py) removed its repeated index checks in
+`a38f26df`. See the [paired measurements](README.md#runtime-and-build-cost).
 
 ## What survives checking?
 
@@ -19,8 +20,8 @@ still prints types, operations, control flow, captures, and locations.
 The [header check](../checked_ir.py) verifies the declared target and
 format version. It cannot establish that the graph passed checking.
 
-For `stdio.build`, use the successful compiler invocation as the trust
-boundary. Omit redundant guards for the exact `Index`, `Store`, and `Slice`
+`stdio.build` trusts the successful compiler invocation for this build.
+It omits redundant guards for the exact `Index`, `Store`, and `Slice`
 operations the [checker](../../../src/adr_0061_constraint_checking.rs)
 accepted. Fallible operations such as `GetByte` still need their error path.
 For supplied text, retain guards or reject unsupported proofs. [lower.py](lower.py)
@@ -40,7 +41,7 @@ and handler captures. Follow `lower.py`'s `block_arguments` and `components`
 for loop variables and views. Keep [stdio.c](stdio.c)'s pointer ABI and
 three-word `Outcome` at the runtime boundary.
 
-| Checked type on arm64 macOS | Internal representation |
+| Checked type on arm64 macOS | Proposed internal representation |
 | --- | --- |
 | `Bool`, `u8`, `u32`, `u64` | `i1`, `i8`, `i32`, `i64`. Zero-extend on widening and truncate for `lowByte`. |
 | `Int`, `usize` | Both use `i64`. Choose signed and unsigned comparisons respectively. |
