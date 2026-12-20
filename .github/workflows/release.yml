@@ -1,0 +1,42 @@
+name: Verify release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: SHA-256 printed by scripts/ci-release.sh on the release Mac
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.ref_type == 'tag' && github.repository == 'roberts-pumpurs/alunan'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # GitHub only shows draft releases to callers with push access.
+    permissions:
+      contents: write
+    env:
+      ARCHIVE: alunan-arm64-macos.tar.gz
+      SHA256: ${{ inputs.sha256 }}
+    steps:
+      - name: Require a version tag and the local archive digest
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+      - name: Download the two draft assets
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --json isDraft,assets |
+            jq -e --arg archive "$ARCHIVE" '
+              .isDraft and ([.assets[].name] | sort == [$archive, $archive + ".sha256"])'
+          gh release download "$GITHUB_REF_NAME" -p "$ARCHIVE" -p "$ARCHIVE.sha256"
+      - name: Match the archive and checksum to the local build
+        run: |
+          printf '%s  %s\n' "$SHA256" "$ARCHIVE" > expected
+          cmp expected "$ARCHIVE.sha256"
+          sha256sum -c expected
