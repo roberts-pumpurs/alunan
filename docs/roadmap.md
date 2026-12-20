@@ -1,5 +1,15 @@
 # Alunan implementation roadmap
 
+```alu
+fn byteAt(bytes: Bytes, i: IndexBelow(bytes.len())) -> u8 {
+    bytes[i]
+}
+```
+
+Trace a [checked index](../tests/programs/count-bounds.alu) through the
+[language rules](reference/types.md) and [native lowering](adr/1308-alunan-mlir.md).
+Run `alunan dump-mlir tests/programs/count-bounds.alu` to see the generated operations.
+
 The [original audit](language-completeness.md#original-audit) describes
 `f0d94d7`. Its single-threaded verdict predates packages and native
 workers. Use [current evidence](language-completeness.md#current-implementation)

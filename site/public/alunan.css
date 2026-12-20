@@ -1,0 +1,8 @@
+.alu-keyword { color:#ffa090 }
+.alu-effect { color:#ffd080; font-weight:600 }
+.alu-type { color:#8ce7c3 }
+.alu-call { color:#87d8ff }
+.alu-literal { color:#d5ec99 }
+.alu-number { color:#dcb4ff }
+.alu-operator { color:#b6caff }
+.alu-comment { color:#a0b7ce; font-style:italic }

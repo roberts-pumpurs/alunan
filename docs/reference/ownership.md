@@ -1,103 +1,110 @@
 # Moves, loans and cleanup
 
-This chapter of the [Alunan language reference v1](README.md) covers
-ownership of local values and storage. The compiler remains experimental.
-[ADR 1201](../adr/1201-ownership-conformance.md) traces the checks.
+```alu
+use core::bytes::{copyBytes, equal};
+
+struct Label { text: Bytes }
+
+fn main() -> Int {
+    let mut buf = [b'a'; 2];
+    let label = Label { text: &buf[0..1] };
+    let saved = move label;
+    copyBytes(b"b", &mut buf[1..2]);
+    if !equal(saved.text, b"a") { return 1; }
+    copyBytes(b"c", &mut buf[0..1]);
+    if equal(&buf[0..2], b"cb") { 0 } else { 2 }
+}
+```
+
+Save as `label.alu` and run `alunan run label.alu`. Expect exit 0.
+Widen the first write to `&mut buf[0..2]`. It now overlaps the byte that `saved.text` still needs.
 
 ## Check the store index
 
-Check the [growth caller](../../examples/store-index/tests/growth/src/main.alu)
-from the repository root with `alunan` on your path.
+```alu
+let Ok(entries) = rebuild(data, &mut index, alloc) else {
+    if index.end == 0 { return 3; }
+    return 1;
+};
+defer Sequence.free(move entries, alloc);
+```
+
+Check the [growth caller](../../examples/store-index/tests/growth/src/main.alu) from the repository root.
 
 ```sh
 (cd examples/store-index/tests/growth && alunan check --locked)
 ```
 
-Expect status 0 and no output. In [`rebuild`](../../examples/store-index/src/lib.alu),
-[`put`](../../examples/ordered-bytes/src/lib.alu) borrows the sequence
-with `&mut entries` and takes the new record with `move entry`.
-The [index builder](../adr/0630-store-index.md) frees the sequence if
-insertion fails. On success it returns the sequence to `exercise`
-with `Ok(move entries)`.
+[`rebuild`](../../examples/store-index/src/lib.alu) lends `&mut entries` to [`put`](../../examples/ordered-bytes/src/lib.alu) and transfers `move entry`.
+The [builder](../adr/0630-store-index.md) frees the sequence on failure. On success the caller owns it.
 
 ## Moves
 
-A [move](../adr/0013-moves-and-copies.md) transfers an existing value
-to a new binding, a parameter or a result. The old binding can no longer
-supply that value. After a branch, a read must be valid on every path
-that reaches it. A fresh value such as `Sequence.empty()` has no previous
-owner to name with `move`.
+```alu
+struct Label implements Copy { text: Bytes }
+```
 
-Structs require an explicit transfer. A struct that declares
-`implements Copy` also permits `copy`, which leaves the original
-binding usable. Copying a view copies the reference to the same storage.
+Change the declaration above and replace `move label` with `copy label`.
+Now you can read both labels before the second write. Both views still point at the same bytes.
 
-| [Case](../../tests/conformance/ownership/moves.py) | Accepted | Rejected edit and primary span |
-| --- | --- | --- |
-| `LABEL` | `let saved = move label;` then read `saved.text`. | Omit `move` and the error covers `label`. Read the old binding instead and it covers `label.text`. |
-| `copied` | Declare `Label implements Copy` and read both labels after `copy label`. | Without the declaration, the error covers `copy label`. |
-| `BRANCH` | The path that calls `take(move item)` returns before the field read. | Remove that return and the error covers `item.value`. |
+| [Try these edits](../../tests/conformance/ownership/moves.py) | Result |
+| --- | --- |
+| Use `label` after [`move label`](../adr/0013-moves-and-copies.md). | The old binding no longer owns the value. |
+| Omit `move` and `copy`. | Structs require explicit transfer. A fresh value like `Sequence.empty()` has no previous owner. |
+| Move a value in one branch and read it after the branches join. | Every path reaching the read must still own the value. Return early from the branch that moves it. |
 
-For an [owned resource](../adr/0014-explicit-cleanup.md), the move also
-transfers responsibility for cleanup. Each normal exit must account for
-the resource exactly once. Release it or transfer it to another owner.
-An early return through `?` counts as an exit.
+Moving an [owned resource](../adr/0014-explicit-cleanup.md) transfers cleanup responsibility. Each normal exit, including `?`, must release or transfer it exactly once.
 
 ## Loans and last use
 
-A [borrow](../adr/0012-ownership.md) lends access and leaves the owner
-responsible for cleanup. Several shared loans can overlap. A mutable
-loan needs exclusive access to the borrowed storage. A view keeps its
-loan live through the last use of the view or a view derived from it
-on each path. The owner can reuse the storage after that use, even
-in the same block.
+```alu
+let Ok(last) = entryAt(&index, entries.items(), 4) else { return 1; };
+let Ok(middle) = lookup(&index, entries.items(), data, b"c") else { return 1; };
+```
 
-In `exercise`, [`entries.items()`](../adr/0380-typed-sequences.md)
-lends the initialized records to `entryAt` and `lookup`. Both calls
-return records of offsets. Reading `last.keyStart` and `middle.keyStart`
-uses the returned records. Neither read needs the sequence.
+[`entries.items()`](../adr/0380-typed-sequences.md) lends the initialized records. The returned offsets need no further access to `entries`.
 
-The [loan cases](../../tests/conformance/ownership/moves.py) check
-[disjoint byte ranges](../adr/0055-disjoint-borrows.md) and
-[uses across calls](../adr/0060-loan-analysis.md).
+Shared [borrows](../adr/0012-ownership.md) can overlap. A mutable borrow needs exclusive access.
+Each loan lasts through the last use of any derived view on that path.
+This permits the [disjoint writes](../adr/0055-disjoint-borrows.md) in `label.alu`.
 
-| Case | Accepted | Rejected edit and primary span |
-| --- | --- | --- |
-| `LABEL` | Borrow `&buf[0..1]`, write to `&mut buf[1..2]`, read `saved.text`, then write to `buf[0]`. Both engines check `a` then `cb` in memory. Changing the second write to `x` produces status 2. | Widen the first write to `&mut buf[0..2]`. The error covers that argument. |
-| `copied` | Read both views before the second write. Both engines check `a`, `a`, then `cb` in memory. | Read `label.text` after the second write. The error covers `&mut buf[0..1]`. |
-| [Growth caller](../../examples/store-index/tests/growth/src/main.alu) | Write `log[0]` after the second `exercise` call. | Move the write before `exercise(data, alloc)`. The error covers `log[0]` and points to the call and `&log[0..n]`. |
+Try moving the [growth caller's](../../examples/store-index/tests/growth/src/main.alu) write to `log[0]` before `exercise(data, alloc)`.
+The [loan checker](../adr/0060-loan-analysis.md) points to the call and `&log[0..n]`.
+See the [loan cases](../../tests/conformance/ownership/moves.py).
 
 ## Deferred cleanup
 
-[`defer`](../adr/0052-defer.md) reserves the binding's final move
-for an infallible release. The owner remains available for borrows
-until the release runs. A second move cannot cancel the reservation.
-On exit, evaluate the result, run the releases, then deliver the result.
-Only declarations reached on that path count. Run them in reverse
-declaration order within each scope, starting with the innermost scope
-that control leaves.
+```alu
+let first = String.concat(&["A"], alloc)?;
+errdefer String.free(move first, alloc);
+let second = String.concat(&[text], alloc)?;
+Ok((move first, move second))
+```
 
-[`errdefer`](../adr/0051-error-cleanup.md) schedules a release on error.
-On a successful return the owner must still release or transfer the resource.
+[`errdefer`](../adr/0051-error-cleanup.md) frees `first` if the second allocation fails.
+On success both strings move to the caller.
 
-| [Checked edits](../../tests/conformance/ownership/moves.py) | Accepted | Rejected edit and primary span |
-| --- | --- | --- |
-| [Growth caller](../../examples/store-index/tests/growth/src/main.alu) | `defer Sequence.free(move entries, alloc)` permits both lookups. Both engines exit 0 without output. | Omit `move` and the error covers `entries`. Omit only `defer` and the immediate free invalidates the first `entries.items()`. |
-| [Competing move](../../tests/programs/deferred-owner-moved.alu) | Return `Unit` after scheduling `release`. | Return `move message` instead. The error covers the return value and points back to `release(move message, alloc)`. |
-| [Missing release](../../tests/programs/errdefer-leak.alu) | `defer` covers both the allocation error and success. | With `errdefer` alone, the error covers `Ok(())` and points to `Buffer.empty()`. |
+```alu
+let (first, second) = acquire(text, alloc)?;
+defer String.free(move first, alloc);
+defer String.free(move second, alloc);
+```
+
+[`defer`](../adr/0052-defer.md) reserves the final move for an infallible release. You can still borrow the value.
+The function evaluates its result, runs reached releases in reverse order starting with the innermost scope, then delivers the result.
+
+* [Remove `defer`](../../tests/conformance/ownership/moves.py) from the sequence example. The immediate free invalidates `entries.items()`.
+* [Move a reserved owner](../../tests/programs/deferred-owner-moved.alu) and the checker points back to its release.
+* [Use only `errdefer`](../../tests/programs/errdefer-leak.alu) and a successful exit must still account for the owner.
 
 ### Which strings does each exit release?
 
-In [cleanup.alu](../../tests/conformance/ownership/cleanup.alu), `acquire`
-allocates `"A"` in a two-byte arena. If the second string fits, the pair
-moves to `show`. Both releases run on either return from `show`.
-When `"BB"` fails to fit, `?` leaves `acquire` through its `errdefer`.
-Control never reaches either declaration in `show`.
+```sh
+alunan run tests/conformance/ownership/cleanup.alu too long
+```
 
-The [mutation](../../tests/conformance/ownership/cleanup.py) swaps the two
-declarations in `show`. The table numbers allocations in request order.
-The interpreter and native executable must produce the same bytes and
-status for both versions. All runs require empty stderr.
+[The arena](../../tests/conformance/ownership/cleanup.alu) fits `"A"` and `"B"`. Two arguments select `"BB"` instead.
+Expect `full` and exit 1. [Swap the two releases](../../tests/conformance/ownership/cleanup.py) to change their order without changing output.
 
 | Arguments | Path | Status | Stdout | Native releases | Native releases after swap |
 | --- | --- | ---: | --- | --- | --- |
@@ -110,29 +117,16 @@ each released address and its arena, and one reset with no live blocks.
 
 ## Run the cases
 
-Set `ALUNAN` to an absolute compiler path. Run the
-[ownership suite](../../tests/conformance/ownership/run.py) with Python 3
-on a 64-bit host with the [native build tools](../../tests/conformance/README.md).
-
 ```sh
-ALUNAN="$PWD/target/debug/alunan" python3 -B tests/conformance/ownership/run.py
+ALUNAN="$(command -v alunan)" python3 -B tests/conformance/ownership/run.py
 ```
 
-The runner keeps the package copies, home directory, caches and binaries
-in temporary directories. Each command has a 120-second limit.
-For a rejected program, `check --json` must exit 1 and locate the error
-in the original UTF-8 bytes. [Version 1](../adr/0700-check-diagnostics.md)
-counts from zero and excludes the end offset. The cases compare primary
-and related labels. The expected messages describe this compiler version.
+Run the [suite](../../tests/conformance/ownership/run.py) on a 64-bit host with [native tools](../../tests/conformance/README.md).
+Rejected edits must exit 1 under `check --json` with exact [UTF-8 ranges](../adr/0700-check-diagnostics.md).
 
 ## Coverage limits
 
-The interpreter command exposes no allocator events. Its output alone
-cannot distinguish the swapped releases. The [interpreter allocator tests](../../src/adr_0004_allocation/tests.rs)
-use a counting allocator for [a separate pair of buffers](../../tests/programs/buffer-pair.alu).
-Search for `buffer_pair_releases_in_reverse_order_at_the_current_owner`.
+The interpreter exposes no release trace here. Its [allocator tests](../../src/adr_0004_allocation/tests.rs) count releases for [another pair](../../tests/programs/buffer-pair.alu).
+These cases cover normal host exits, including returned errors. They omit aborts, cancellation, foreign destructors, WASI and boards.
 
-The suite covers normal host exits, including returned errors.
-It does not exercise process abort, task cancellation, foreign destructors,
-WASI or board targets. See the [ownership checks](../ownership-correctness.md)
-for separate tests of loops, field loans and allocator reuse.
+[Language reference](README.md) · [Ownership checks](../ownership-correctness.md) · [ADR 1201](../adr/1201-ownership-conformance.md)

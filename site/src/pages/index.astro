@@ -1,3 +1,53 @@
+---
+import Snippet from '../Snippet.astro';
+const examples = [
+  {
+    id: 'allocation', title: 'Allocation is an effect',
+    copy: 'Alloc<A> lets the buffer grow. Free<A> lets the function release its storage. On an error, errdefer frees the buffer. On success, move gives it to the caller.',
+    file: 'tests/programs/owned-result.alu', ranges: [[4,13]]
+  },
+  {
+    id: 'cleanup', title: 'Cleanup on every exit',
+    copy: 'The caller owns the buffer. The deferred cleanup runs on success and on a write error.',
+    file: 'tests/programs/owned-result.alu', ranges: [[15,21]]
+  },
+  {
+    id: 'effects', title: 'Request a service',
+    copy: 'Only a matching line triggers a write. The signature still declares Output because the checker considers both paths.',
+    file: 'examples/grep.alu', ranges: [[106,113]]
+  },
+  {
+    id: 'handlers', title: 'Swap the handler',
+    copy: 'Terminal writes to stdout. BrokenPipe returns an error without touching the terminal. Change the handler in visit to try the failure path.',
+    file: 'examples/line.alu', ranges: [[8,22]]
+  },
+  {
+    id: 'bounds', title: 'Checked bounds',
+    copy: 'The caller must prove that the index is below the length of this particular slice. The function can then read the byte directly.',
+    file: 'tests/programs/count-bounds.alu', ranges: [[4,4],[16,18]]
+  },
+  {
+    id: 'errors', title: 'Typed errors',
+    copy: 'The addition can overflow. The lookup can fall outside the slice. The caller receives the error from whichever step fails.',
+    file: 'tests/programs/checked-offsets.alu', ranges: [[3,9]]
+  },
+  {
+    id: 'review', title: 'Forbid allocation in Rust',
+    copy: 'This checksum rules out allocation and waiting. The compiler checks the Rust implementation against a review record before accepting the promise.',
+    file: 'examples/rust-checksum/src/bin/reviewed.alu', ranges: [[1,5]]
+  },
+  {
+    id: 'fold', title: 'Generic callbacks',
+    copy: 'The caller supplies a step function. The Copy bound lets fold pass each item by value while the caller keeps the slice.',
+    file: 'tests/packages/generic-fold/fold/src/lib.alu', ranges: [[1,9]]
+  },
+  {
+    id: 'tests', title: 'Test the failure path',
+    copy: 'Three bytes cannot hold a four-byte Base64 block. This test checks the error and verifies that the encoder left every byte untouched.',
+    file: 'examples/base64/tests/encode.alu', ranges: [[24,30]]
+  }
+];
+---
 <!doctype html>
 <html lang="en">
 <head>
@@ -7,6 +57,7 @@
   <meta name="description" content="Alunan is an experimental programming language. Search function signatures for effects, error types, and bounds that the compiler checks.">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./alunan.css">
   <script is:inline defer src="site.js"></script>
 </head>
 <body id="top">
@@ -42,73 +93,24 @@
     <section class="wrap block rust" id="rust">
       <div><p class="label">Rust interoperability</p>
         <h2>Borrow a Rust value. Pass it back.</h2>
-        <p>Start a checksum in Rust. Let <code>update</code> borrow it, then move it into <code>finish</code>. Alunan rejects a second use of the consumed value.</p>
+        <p>Import <code>start</code> from the Rust crate <code>digest</code>. It returns a checksum that <code>update</code> can borrow. Once <code>finish</code> takes ownership, Alunan rejects a second use.</p>
         <a href="./docs/rust/">Call Rust from Alunan →</a>
       </div>
-      <figure><figcaption><a href="https://github.com/roberts-pumpurs/alunan/blob/main/examples/rust-owner/src/main.alu#L4-L9">examples/rust-owner · sum</a></figcaption>
-        <pre is:raw><code><b>let mut</b> state = <em>start</em>(input)?;
-<b>discard</b> <em>update</em>(&amp;mut state, tail);
-<em>finish</em>(<b>move</b> state)</code></pre>
-      </figure>
+      <Snippet file="examples/rust-owner/src/main.alu" ranges={[[1,2],[4,9]]} />
     </section>
     <section class="wrap block" id="language" aria-labelledby="language-title">
       <p class="label">The language</p>
       <h2 id="language-title">What can this function do?</h2>
-      <div class="examples">
-        <article>
-          <h3>Explicit effects</h3>
-          <div class="example" id="effects">
-            <p>Search for <code>needs Output</code> to find functions that can write a line. Remove it here and the compiler rejects the call to <code>Output.line</code>.</p>
-            <figure>
-              <figcaption><a href="https://github.com/roberts-pumpurs/alunan/blob/main/examples/grep.alu#L106-L113">examples/grep.alu <svg aria-hidden="true"><use href="#external"/></svg></a></figcaption>
-              <pre is:raw><code><b>fn</b> <em>report</em>(line: <i>Bytes</i>, pattern: <i>Bytes</i>)
-    -&gt; <i>Result</i>&lt;<i>Bool</i>, <i>WriteError</i>&gt;
-    <b>needs</b> <i>Output</i> {
-    <b>if</b> !<em>matches</em>(line, pattern) {
-        <b>return</b> <em>Ok</em>(<b>false</b>);
-    }
-
-    <i>Output</i>.<em>line</em>(line)?;
-    <em>Ok</em>(<b>true</b>)
-}</code></pre>
-            </figure>
-          </div>
-        </article>
-        <article>
-          <h3>Checked bounds</h3>
-          <div class="example" id="bounds">
-            <p>The caller has to prove that <code>i</code> is less than the length of <code>bytes</code>. The compiler uses that proof to check <code>bytes[i]</code>.</p>
-            <figure>
-              <figcaption><a href="https://github.com/roberts-pumpurs/alunan/blob/main/tests/programs/count-bounds.alu">tests/programs/count-bounds.alu <svg aria-hidden="true"><use href="#external"/></svg></a></figcaption>
-              <pre is:raw><code><b>type</b> <i>IndexBelow</i>(limit: <i>usize</i>) =
-    { i: <i>usize</i> | i &lt; limit };
-
-<b>fn</b> <em>byteAt</em>(
-    bytes: <i>Bytes</i>,
-    i: <i>IndexBelow</i>(bytes.<em>len</em>())
-) -&gt; <i>u8</i> {
-    bytes[i]
-}</code></pre>
-            </figure>
-          </div>
-        </article>
-        <article>
-          <h3>Typed errors</h3>
-          <div class="example" id="errors">
-            <p>The addition can overflow. The lookup can fall outside the slice. Each <code>?</code> returns the specific error to the caller, and <code>LookupError</code> lists both.</p>
-            <figure>
-              <figcaption><a href="https://github.com/roberts-pumpurs/alunan/blob/main/tests/programs/checked-offsets.alu#L3-L9">tests/programs/checked-offsets.alu <svg aria-hidden="true"><use href="#external"/></svg></a></figcaption>
-              <pre is:raw><code><b>type</b> <i>LookupError</i> = <i>Overflow</i> | <i>BoundsError</i>;
-
-<b>fn</b> <em>readAt</em>(bytes: <i>Bytes</i>, base: <i>usize</i>, offset: <i>usize</i>)
-    -&gt; <i>Result</i>&lt;<i>u8</i>, <i>LookupError</i>&gt; {
-    <b>let</b> i = <em>checkedAdd</em>(base, offset)?;
-    <b>let</b> byte = <em>getByte</em>(bytes, i)?;
-    <em>Ok</em>(byte)
-}</code></pre>
-            </figure>
-          </div>
-        </article>
+      <div class="examples" style={`--rows: ${examples.length + 1}`}>
+        {examples.map(({id,title,copy,file,ranges}) => (
+          <article>
+            <h3>{title}</h3>
+            <div class="example" id={id}>
+              <p>{copy}</p>
+              <Snippet file={file} ranges={ranges} />
+            </div>
+          </article>
+        ))}
       </div>
     </section>
 

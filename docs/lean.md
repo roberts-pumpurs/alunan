@@ -1,10 +1,15 @@
 # Prove what happens after a write
 
-[Effects](effect-chain.md) tell us that `report` may ask to write a line. Can it claim success after the handler returns `BrokenPipe`? The [Lean theorem](../verification/Report.lean) checks that question against the control flow exported by the compiler.
+```alunan
+Output.line(line)?;
+Ok(true)
+```
+
+Can [report](../examples/line.alu) return success after a broken pipe? The [effect declaration](effect-chain.md) allows a write. The [Lean proof](../verification/Report.lean) checks what happens next.
 
 ## Inspect the checked program
 
-Run this from the checkout root. The dump command emits Lean source. Running the Lean checker is a separate step.
+Export Lean source from the repository root.
 
 ```sh
 alunan dump-lean examples/line.alu --item report \
@@ -15,7 +20,15 @@ Each `--assume` replaces a call with a parameter. Follow the error edge of `.pro
 
 ## Read the contract
 
-The [specification](../verification/ReportSpec.lean) asks about both the result and the sequence of requests. The theorem covers every representable line and pattern under the two assumptions.
+```lean
+theorem reportContract : Report.contract program := by
+  intro line pattern hit reply hl hp
+  have params : program.root.params = [.bytes, .bytes] := rfl
+  cases hit <;> cases reply <;>
+    simp [Program.run, checked, Program.entry, params, hl, hp, guard] <;> rfl
+```
+
+Each case of the [contract](../verification/ReportSpec.lean) checks both the requests and the result for every representable line and pattern.
 
 | Match | Handler reply | Output requests | Result |
 | --- | --- | --- | --- |
@@ -23,11 +36,11 @@ The [specification](../verification/ReportSpec.lean) asks about both the result 
 | Yes | Success | One, with the entire line | `Ok(true)` |
 | Yes | Error | One, with the entire line | The same error |
 
-The proof splits on the match and reply, then evaluates the exported branches. A success reply does not guarantee terminal delivery. A handler can accept the bytes and discard them. [Concrete handler proofs](../verification/Installed.lean) and the [matcher proof](adr/0137-matcher-totality.md) address separate parts of the example.
+A handler can discard the bytes and still reply with success. See the [concrete handlers](../verification/Installed.lean) and the [matcher proof](adr/0137-matcher-totality.md).
 
 ## Check the theorem locally
 
-Use Lean 4.36.0 and the installed Alunan compiler. From the repository root, copy the model and proof into a temporary directory, generate the subject from the current program and check all four modules.
+Run from the checkout root with Lean 4.36.0 and Alunan on your path.
 
 ```sh
 proof=$(mktemp -d)
@@ -43,10 +56,18 @@ alunan dump-lean examples/line.alu --item report --assume matches --assume Outpu
 )
 ```
 
-A successful run ends with status 0. Open `Report.lean` in the temporary directory and look for `reportContract`. Its cases cover the matcher result and the reply. The subject came from the exact program you exported.
+Expect exit status 0. This checks the exported program under the two assumptions. LLVM and native I/O remain outside this proof.
 
 ## When two checksums agree
 
-Swap two bytes and add them again. The sum stays the same, even if a stale slice sends Rust the old bytes. The [checksum reuse proof](adr/0204-checksum-reuse.md) also checks the order of the bytes presented on the second call. Mapping the model's allocation token to a native address remains an assumption.
+```alunan
+let first = &bytes[0..2];
+let before = checksum(first);
+bytes[0] = b;
+bytes[1] = a;
+before == checksum(&bytes[0..2])
+```
 
-Read [the Rust example](rust.md) to trace the loan, [the report decision](adr/0136-lean-requests.md) to inspect request traces, and [the Lean test driver](../tests/lean.py) for mutation checks. These results cover specific exported programs. They do not prove the entire compiler, LLVM or the operating system correct.
+In [swapSum](../examples/rust-checksum/src/bin/reviewed.alu), 23 + 45 and 45 + 23 both give 68. A stale slice could return the right sum. The [reuse proof](adr/0204-checksum-reuse.md) also checks the order of bytes sent to Rust. Mapping the model's allocation token to a native address remains an assumption.
+
+See the [Rust example](rust.md), [request traces](adr/0136-lean-requests.md) and [Lean mutation tests](../tests/lean.py).

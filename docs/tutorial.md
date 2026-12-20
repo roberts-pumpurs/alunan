@@ -1,6 +1,12 @@
 # Build a byte classifier
 
-Write a library that recognizes a comment when the first byte is `#`. A blank line is valid input. The first challenge is reading byte zero safely.
+```alunan
+pub fn isComment(line: Bytes) -> Bool {
+    line.len() > 0 && line[0] == b'#'
+}
+```
+
+This function accepts `b"# heading"` and rejects `b""`. Try removing the length check to see why it matters.
 
 ## Create the package
 
@@ -9,7 +15,7 @@ mkdir -p comments/src comments/tests
 cd comments
 ```
 
-Save the manifest as `alunan.toml`.
+Save the function in `src/lib.alu` and this manifest in `alunan.toml`.
 
 ```toml
 [package]
@@ -17,9 +23,11 @@ name = "comments"
 version = "0.1.0"
 ```
 
+Run `alunan check`. Keep the generated `alunan.lock` with the source.
+
 ## Let the compiler find the missing case
 
-Save this first attempt as `src/lib.alu`.
+Replace the function with this version and run `alunan check --locked`.
 
 ```alunan
 pub fn isComment(line: Bytes) -> Bool {
@@ -27,27 +35,28 @@ pub fn isComment(line: Bytes) -> Bool {
 }
 ```
 
-Run `alunan check`. The index needs a proof that the slice contains at least one byte. A `Bytes` parameter alone permits an empty slice.
+```text
+error: cannot prove the byte index is below the slice length
+```
+
+An empty slice has no byte zero.
 
 ## Guard the read
 
-Replace the function with this version.
+Restore the original expression.
 
 ```alunan
-pub fn isComment(line: Bytes) -> Bool {
-    line.len() > 0 && line[0] == b'#'
-}
+line.len() > 0 && line[0] == b'#'
 ```
 
-The right side of `&&` runs only when the left side is true. That fact is available at the read. The function borrows the line and needs no allocator or I/O service.
-
-```sh
-alunan check
-alunan check --locked
-```
-
-The first command can write the package lock. The second requires it to be current. Keep the lock with the source.
+The right side of `&&` runs only when the length is positive. Run `alunan check --locked` again. It succeeds without changing the lockfile.
 
 ## Decide what counts as a comment
 
-Should `b" #"` count? This implementation looks only at byte zero, so it returns false. [Write tests](testing.md) for that choice and the empty slice before changing the rule.
+| Input | Result | First byte |
+| --- | --- | --- |
+| `b"# heading"` | `true` | `#` |
+| `b" #"` | `false` | Space |
+| `b""` | `false` | None |
+
+[Turn these cases into tests](testing.md).

@@ -1,9 +1,17 @@
 # Source files, functions, and expressions
 
-This chapter of the [Alunan language reference v1](README.md) describes
-the grammar used by the line search and the issue tracker. The compiler
-remains experimental. [ADR 1206](../adr/1206-grammar-conformance.md)
-explains how the tests distinguish syntax errors from changes in meaning.
+```alu
+fn main() -> Int {
+    let n = 9 / 2 * 4;
+    if n == 16 { 0 } else { 1 }
+}
+```
+
+Save as `group.alu`. Run `alunan run group.alu`, then `echo $?`.
+Expect 0. Change the expression to `9 / (2 * 4)`. Now `n` is 1
+and the program exits with 1.
+
+See the [language reference](README.md) and [grammar checks](../adr/1206-grammar-conformance.md).
 
 ## Source units
 
@@ -14,12 +22,12 @@ alunan check examples/line.alu
 (cd examples/issue-auth/tests/caller && alunan check --locked)
 ```
 
-Both commands exit 0 without output. A file argument selects a standalone
-root. [line.alu](../../examples/line.alu) imports `alloc::*` and
-`std::io::*`. A standalone root can use library names and declare modules.
-It does not inherit dependencies from a nearby manifest. Running
-`alunan check --json src/main.alu` inside the [caller](../../examples/issue-auth/tests/caller)
-exits 1 with `unresolved name issue_auth`. The locked package check resolves
+Both checks pass. Passing [line.alu](../../examples/line.alu) by path
+selects a standalone file. It can import libraries and declare modules,
+but cannot use package dependencies from a nearby manifest.
+
+Try `alunan check --json src/main.alu` inside the [caller](../../examples/issue-auth/tests/caller).
+It exits 1 with `unresolved name issue_auth`. The package check resolves
 that name through the [manifest](../../examples/issue-auth/tests/caller/alunan.toml).
 
 The [module resolver](../../src/adr_0067_modules.rs#L363) processes
@@ -43,28 +51,15 @@ such as `"café"` must decode to UTF-8. In `b"abc"` and `b'a'`, use
 
 ## Function signatures
 
-The [search loop](../../examples/search/src/scanner.alu#L103) calls
-`assemble(part, &mut pending, alloc)?`. The
-[definition](../../examples/search/src/scanner.alu#L143) names both
-sources of the returned line and the effects needed to grow the buffer.
-
 ```alu
 pub fn assemble<A>(part: Bytes, pending: &mut Buffer<A>, alloc: &mut Allocator<A>)
-    -> Result<Line, OutOfMemory> from { part, pending } needs Alloc<A>, Free<A> {
-    let n = part.len();
-    if n == 0 {
-        return Ok(Line { text: pending.bytes(), ready: pending.len() > 0 });
-    }
-    if part[n - 1] != b'\n' {
-        appendGrowing(pending, part, alloc)?;
-        return Ok(Line { text: b"", ready: false });
-    }
-    let text = &part[0..n - 1];
-    if pending.len() == 0 { return Ok(Line { text, ready: true }); }
-    appendGrowing(pending, text, alloc)?;
-    Ok(Line { text: pending.bytes(), ready: true })
-}
+    -> Result<Line, OutOfMemory> from { part, pending } needs Alloc<A>, Free<A>
 ```
+
+This [header](../../examples/search/src/scanner.alu#L143) says the returned
+line can borrow from `part` or `pending`. Growing the buffer can allocate
+and free storage. The [caller](../../examples/search/src/scanner.alu#L103)
+writes `assemble(part, &mut pending, alloc)?` to propagate failure.
 
 A [`Function`](../../src/adr_0062_parser_architecture/grammar.lalrpop#L66)
 has a header and a block. A module function can start with `pub`.
@@ -72,42 +67,45 @@ A trait method declaration or effect operation ends its header with
 `;`. Compare `Output.line` with its implementation in
 [`Terminal`](../../examples/line.alu#L4).
 
-The [`Header` rule](../../src/adr_0062_parser_architecture/grammar.lalrpop#L85)
-fixes the order of the parts.
+Read the [header](../../src/adr_0062_parser_architecture/grammar.lalrpop#L85) in order.
 
-1. `fn` and the function name come first. Optional angle brackets contain
-   [generic parameters](../../src/adr_0062_parser_architecture/grammar.lalrpop#L74).
-   A parameter can name a lifetime or a type with an optional bound.
-   The bound can take names as arguments.
-2. Parentheses are mandatory even with no parameters.
-   [`Param`](../../src/adr_0062_parser_architecture/grammar.lalrpop#L138)
-   takes a name, a colon, and a parameter type. A leading `mut` permits
-   reassignment. In `pending: &mut Buffer<A>`, the borrow is mutable.
-   Methods also admit receivers such as `self`, `&self`, `&mut self`,
-   and [`self only { &count }`](../../tests/programs/mixed-fields.alu).
-   A callback takes a name and `:`, then `fn`, optional lifetimes,
-   parameter types in parentheses, an optional arrow and result,
-   an optional `needs` name, and optional restrictions.
-3. `->` and the [output](../../src/adr_0062_parser_architecture/grammar.lalrpop#L91)
-   are mandatory, even for `Unit`. A return type can be followed by
-   `from` and a parameter, a parameter field, or a braced list of those
-   sources. The grammar also accepts a source inside a single type
-   argument, as in [`Option<&[u8] from self.buffer>`](../../tests/programs/mixed-fields.alu#L10).
-4. Optional [`needs`](../../src/adr_0062_parser_architecture/grammar.lalrpop#L79)
-   lists named [effects](effects.md) separated by commas. A final comma
-   is an error. Optional
-   [`forbids`](../../src/adr_0062_parser_architecture/lexer.rs#L277)
-   lists execution restrictions last. In the [checksum visitor](../../examples/rust-checksum/src/bin/visitor.alu#L33),
-   `emit: fn(u32) -> Bool needs E forbids Suspend` constrains the
-   callback. The second `needs E forbids Suspend` applies to `accumulate`.
+| Part | Example | Rule |
+| --- | --- | --- |
+| Name and [generics](../../src/adr_0062_parser_architecture/grammar.lalrpop#L74) | `fn assemble<A>` | Generic parameters can name lifetimes or types with optional bounds. |
+| [Parameters](../../src/adr_0062_parser_architecture/grammar.lalrpop#L138) | `pending: &mut Buffer<A>` | Keep `()` even without arguments. `mut pending` allows reassignment. `&mut` makes the borrow mutable. |
+| [Result](../../src/adr_0062_parser_architecture/grammar.lalrpop#L91) | `-> Result<Line, OutOfMemory>` | Always give a return type, even `-> Unit`. |
+| Borrow sources | `from { part, pending }` | Name a parameter, a field or several sources in braces. A single type argument can carry [its own source](../../tests/programs/mixed-fields.alu#L10). |
+| [Services](../../src/adr_0062_parser_architecture/grammar.lalrpop#L79) | `needs Alloc<A>, Free<A>` | List [effects](effects.md) without a trailing comma. |
+| [Restrictions](../../src/adr_0062_parser_architecture/lexer.rs#L277) | `forbids Suspend` | Put restrictions last. |
+
+Methods can take `self`, `&self`, `&mut self` or
+[`self only { &count }`](../../tests/programs/mixed-fields.alu).
+A callback names a function type, with optional lifetimes, result,
+effects and restrictions. Compare the two contracts in the
+[checksum visitor](../../examples/rust-checksum/src/bin/visitor.alu#L33).
+
+```alu
+fn accumulate<E: NoRaise>(input: Bytes, emit: fn(u32) -> Bool needs E forbids Suspend)
+    -> u32 needs E forbids Suspend {
+    visit(input, emit)
+}
+```
+
+The first `forbids Suspend` applies to `emit`. The second applies to `accumulate`.
 
 ## Blocks and expression boundaries
 
-A [`Block`](../../src/adr_0062_parser_architecture/grammar.lalrpop#L265)
-contains zero or more statements and an optional final expression in
-braces. In `assemble`, the last `Ok(...)` supplies the result.
-The earlier `appendGrowing(pending, text, alloc)?;` propagates a failure
-and continues on success. See [recoverable errors](errors.md).
+```alu
+fn advance(data: Bytes, end: usize) -> usize {
+    let next = if end < data.len() { end + 1 } else { end };
+    next
+}
+```
+
+The semicolon ends the binding. The last expression supplies the
+[block](../../src/adr_0062_parser_architecture/grammar.lalrpop#L265) value.
+A block can contain zero or more statements and an optional final expression.
+Use `?` to propagate a [recoverable error](errors.md).
 
 * [Simple statements](../../src/adr_0062_parser_architecture/grammar.lalrpop#L332)
   end in `;`. These include bindings, assignments, `break`, `return` with
@@ -121,9 +119,7 @@ and continues on success. See [recoverable errors](errors.md).
   [`if` with an `else`](../../tests/programs/else-if.alu) can supply a
   block's value. A statement that needs no value can omit the `else`.
 * A [binding](../../src/adr_0062_parser_architecture/grammar.lalrpop#L308)
-  can use a complete `if` chain as its initializer. The scanner writes
-  `let next = if end < data.len() { end + 1 } else { end };`.
-  The final semicolon belongs to the binding. An `if` is outside
+  accepts an `if` chain. An `if` falls outside
   [`Expr`](../../src/adr_0062_parser_architecture/grammar.lalrpop#L376),
   so a call cannot take that conditional directly. Bind the value first.
   A repeated byte array such as `[0u8; 32]` requires an unannotated
@@ -133,12 +129,20 @@ and continues on success. See [recoverable errors](errors.md).
 
 ## Patterns
 
-A [`match`](../../src/adr_0062_parser_architecture/grammar.lalrpop#L488)
-is an expression. In the [line search](../../examples/line.alu#L59),
-`match visitLines(alloc, bind(visit, pattern))` supplies the function
-result. Each [arm](../../src/adr_0062_parser_architecture/grammar.lalrpop#L425)
-has a pattern, `=>`, and an expression or a block. Use a block for
-statements. In a binding, the semicolon follows the entire match.
+```alu
+match visitLines(alloc, bind(visit, pattern)) {
+    Ok(true) => 0,
+    Ok(false) => 1,
+    Err(_: ReadError) => fail(b"read failed"),
+    Err(_: WriteError) => fail(b"write failed"),
+    Err(_: OutOfMemory) => fail(b"out of memory"),
+}
+```
+
+The [line search](../../examples/line.alu#L59) returns 0 for a match,
+1 for no match and 2 for a failure. A [`match`](../../src/adr_0062_parser_architecture/grammar.lalrpop#L488)
+is an expression. Each [arm](../../src/adr_0062_parser_architecture/grammar.lalrpop#L425)
+accepts an expression or a block after `=>`. In a binding, put the semicolon after the closing brace.
 
 * `Ok(true)` tests the result and its Boolean payload.
   `Err(_: ReadError)` selects a member of the error union and leaves
@@ -166,7 +170,12 @@ statements. In a binding, the semicolon follows the entire match.
 
 ## Commas
 
-A comma separates adjacent items. A leading or doubled comma is invalid.
+```alu
+fn identity(n: Int,) -> Int { n }
+fn main() -> Int { identity(0,) }
+```
+
+Both trailing commas are optional. A leading or doubled comma fails parsing.
 The [list rules](../../src/adr_0062_parser_architecture/grammar.lalrpop#L257)
 differ on empty lists and the final comma.
 
@@ -194,7 +203,17 @@ does not.
 
 ## Operator precedence
 
-The table starts with the tightest binding. Parentheses override grouping.
+```alu
+fn expired(now: u64, start: u64) -> Bool {
+    now < start || now - start >= 300000000000u64
+}
+```
+
+If the clock goes backward, `||` skips the subtraction. Otherwise the
+difference fits. See [`authorize`](../../examples/issue-auth/src/lib.alu#L42)
+and [evaluation order](README.md#evaluation-order).
+
+The tightest operator comes first. Parentheses override grouping.
 
 | Rule | Forms | Grouping |
 | --- | --- | --- |
@@ -214,12 +233,6 @@ General unary negation such as `-x` is unsupported.
 `1 < 2 < 3` groups as `(1 < 2) < 3`. The second comparison fails because
 the first returns `Bool`.
 
-In [`authorize`](../../examples/issue-auth/src/lib.alu#L42),
-`now < start || now - start >= 300000000000u64` tests the clock order
-first. The right comparison uses the difference. Short-circuit
-[evaluation](README.md#evaluation-order) skips the subtraction when
-`now < start`, so the difference cannot underflow.
-
 ## Conformance and limits
 
 Run the [grammar cases](../../tests/conformance/grammar/run.py) with
@@ -227,7 +240,7 @@ the [native build tools](../../tests/conformance/README.md) and an
 absolute compiler path.
 
 ```sh
-ALUNAN="$PWD/target/debug/alunan" python3 -B tests/conformance/grammar/run.py
+ALUNAN="$(command -v alunan)" python3 -B tests/conformance/grammar/run.py
 ```
 
 The [source edits](../../tests/conformance/grammar/acceptance.py) check

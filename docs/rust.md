@@ -1,10 +1,18 @@
 # Call Rust from Alunan
 
-Use an existing Rust function without writing a C wrapper. The checksum example lends Rust a slice of bytes. Two Alunan callers make different promises about the same function.
+```alunan
+use foreign rust::checksums::digest;
+
+fn checksum(data: Bytes) -> u32 needs Foreign<rust::checksums>, Abort, Stall {
+    digest(data)
+}
+```
+
+The [Alunan caller](../examples/rust-checksum/src/main.alu) lends a slice to [Rust](../examples/rust-checksum/checksums/src/lib.rs). Rust adds the bytes and returns a `u32`.
 
 ## Run the example
 
-Start at the repository root or the root of the extracted release. Install rustup first. The bridge uses stable Rust and a pinned nightly to check Rust source. Review dependencies before building them.
+Start at the repository root or the extracted release root with rustup installed. Review the dependency before building it.
 
 ```sh
 rustup toolchain install stable nightly-2026-11-25 --profile minimal
@@ -14,7 +22,7 @@ alunan run --locked --bin rust-checksum
 alunan run --locked --bin reviewed
 ```
 
-Both programs return status 0 on success. In [alunan.toml](../examples/rust-checksum/alunan.toml), the dependency name `checksums` selects the local crate `byte-sum` with its `digest` feature enabled.
+Both commands exit 0 without printing. The name `checksums` comes from [alunan.toml](../examples/rust-checksum/alunan.toml).
 
 ```toml
 [rust.dependencies]
@@ -23,21 +31,19 @@ checksums = { package = "byte-sum", path = "checksums", features = ["digest"] }
 
 ## Borrow bytes across the boundary
 
-The [ordinary caller](../examples/rust-checksum/src/main.alu) makes the foreign call visible in its signature.
-
 ```alunan
-use foreign rust::checksums::digest;
-
-fn checksum(data: Bytes) -> u32 needs Foreign<rust::checksums>, Abort, Stall {
-    digest(data)
-}
+let mut bytes = [0u8; 5];
+bytes[1] = 1u8;
+bytes[3] = 255u8;
+let data = &bytes[1..4];
+if checksum(data) != 256u32 { return 1; }
+bytes[1] = 2u8;
+if checksum(&bytes[1..4]) != 257u32 { return 2; }
 ```
 
-The [Rust function](../examples/rust-checksum/checksums/src/lib.rs) receives a shared byte slice. The first call adds 1, 0 and 255 to get 256. After the last use of the loan, the caller changes 1 to 2 and gets 257. Move that write above the first call, while the slice is still in use, and the checker rejects it.
+The first slice holds 1, 0 and 255. Move `bytes[1] = 2u8;` just above the first call. The checker rejects the write because Rust still needs the borrowed bytes.
 
 ## Put a limit on the call
-
-The [reviewed caller](../examples/rust-checksum/src/bin/reviewed.alu) has the same body. Its contract rules out specific behavior.
 
 ```alunan
 use reviewed rust::checksums::digest;
@@ -47,20 +53,24 @@ fn checksum(data: Bytes) -> u32 forbids Wait, Suspend, Stall, Alloc, Panic, Abor
 }
 ```
 
-The compiler checks a [review record](../src/adr_0091_cargo_integration/bridge/admission.rs) tied to the source, compiler and build inputs. Changing the implementation can invalidate the review even when the signature and lockfile stay the same. Adding `reviewed` to an arbitrary import cannot supply that evidence.
+The [reviewed caller](../examples/rust-checksum/src/bin/reviewed.alu) forbids allocation and waiting. The compiler checks a [review record](../src/adr_0091_cargo_integration/bridge/admission.rs) against the source, compiler and build inputs. An implementation edit can invalidate that record even with the same signature and lockfile.
 
-Run `alunan explain --host --locked --bin reviewed` to inspect the generated adapters. See [the proof of slice reuse](lean.md#when-two-checksums-agree) for a bug that checking the return value alone would miss.
+Run `alunan explain --host --locked --bin reviewed` to locate the generated adapters. [Check slice reuse in Lean](lean.md#when-two-checksums-agree).
 
 ## Own a Rust value
 
-The [owner example](../examples/rust-owner/src/main.alu) creates a checksum, lends it to a mutating call, then transfers ownership.
-
 ```alunan
-let mut state = start(input)?;
-discard update(&mut state, tail);
-finish(move state)
+use core::rust::RustError;
+use foreign rust::digest::{start, current, update, finish, fresh, drops};
+
+fn sum(input: Bytes, tail: Bytes) -> Result<u32, RustError>
+    needs Foreign<rust::digest>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+    let mut state = start(input)?;
+    discard update(&mut state, tail);
+    finish(move state)
+}
 ```
 
-The borrow ends before the move. Even an error from `finish` consumes the owner. In the same file, `preview` instead schedules `defer state.release();` so Rust drops the first value even if acquiring a second one fails.
+In [rust-owner](../examples/rust-owner/src/main.alu), `update` borrows the checksum. `finish` consumes it even on error. The signature names both allocation and release through Rust's system allocator.
 
-For more examples, follow [a callback that stops a Rust scan](../examples/rust-checksum/README.md#stop-a-rust-scan-from-alunan), [partial writes on error](../examples/rust-hex/README.md) or [a streaming regex search](../examples/search-regex/README.md).
+Try [stopping a Rust scan with a callback](../examples/rust-checksum/README.md#stop-a-rust-scan-from-alunan), [partial writes](../examples/rust-hex/README.md) or [a streaming regex search](../examples/search-regex/README.md).

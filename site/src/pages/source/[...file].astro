@@ -1,0 +1,40 @@
+---
+import { readFileSync } from 'node:fs';
+import { sources, highlight } from '../../alunan.mjs';
+
+export function getStaticPaths() {
+  return Array.from(sources, file => ({params:{file}}));
+}
+const { file } = Astro.params;
+const lines = readFileSync('../'+file, 'utf8').replace(/\n$/, '').split('\n');
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>{file} · Alunan</title>
+  <link rel="icon" href="/alunan/icon.svg"/>
+  <link rel="stylesheet" href="/alunan/docs.css"/>
+  <link rel="stylesheet" href="/alunan/alunan.css"/>
+</head>
+<body>
+<header><div><a href="/alunan/"><img src="/alunan/icon.svg" width="34" height="34" alt=""/> Alunan</a><a href="/alunan/docs/">Docs</a><a href={'https://github.com/roberts-pumpurs/alunan/blob/main/'+file}>GitHub ↗</a></div></header>
+<main>
+  <h1>{file}</h1>
+  <pre><code>{lines.map((line,i) => <span class="line" id={'L'+(i+1)}><a aria-label={'Line '+(i+1)} href={'#L'+(i+1)} data-line={i+1}></a><Fragment set:html={highlight(line) + '\n'}/></span>)}</code></pre>
+</main>
+</body>
+</html>
+<style>
+  main { display:block; max-width:74rem; padding-top:1rem }
+  h1 { font:600 1rem/1.6 ui-monospace,monospace; overflow-wrap:anywhere }
+  pre { padding:1rem 0 }
+  code { display:block; width:max-content; min-width:100% }
+  .line { display:block; padding-right:1rem }
+  .line:target { background:#294b70; box-shadow:inset 3px 0 #ffd080 }
+  .line a { display:inline-block; width:4.5em; padding-right:1.5em; text-align:right; color:#98b2ca; text-decoration:none; user-select:none }
+  .line a::before { content:attr(data-line) }
+  .line a:hover { color:white }
+  header a:last-child { display:flex }
+</style>

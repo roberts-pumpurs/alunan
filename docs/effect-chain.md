@@ -1,10 +1,30 @@
 # Trace an effect from a call to the host
 
-Which function can write a line? Open [line.alu](../examples/line.alu). The matcher compares bytes, the reporter requests output, and a handler decides what that request does.
+```alunan
+effect Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError>;
+}
+```
+
+Which handler receives `Output.line`? Run [line.alu](../examples/line.alu) from the repository root.
+
+```sh
+printf 'oak\nbark\n' | alunan run examples/line.alu -- ark
+```
+
+Only `bark` prints. Now trace that line.
 
 ## Start with the smallest function
 
-`matches(line: Bytes, pattern: Bytes) -> Bool` has no `needs` clause. It can read its arguments. It cannot call a service such as `Stdout.line` directly. An import alone would only make the name available.
+```alunan
+fn matches(line: Bytes, pattern: Bytes) -> Bool {
+    if pattern.len() > line.len() {
+        return false;
+    }
+    // The scan follows.
+```
+
+`matches` has no `needs` clause. It can compare bytes. Add a direct write and the compiler rejects the missing effect.
 
 ## Request an operation
 
@@ -19,7 +39,7 @@ fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Output 
 }
 ```
 
-The signature covers every path, including the write that runs only for a match. The `?` propagates a failed write. Handling that error locally would still leave the request for `Output`.
+`oak` takes the early return. `bark` requests a write. Both paths share the signature. The `?` propagates a failed write.
 
 ## Choose a handler
 
@@ -35,34 +55,57 @@ fn visit(pattern: Bytes, line: Bytes) -> Result<Bool, WriteError> needs Stdout {
 }
 ```
 
-The handler supplies `Output` locally. Its own request for `Stdout` passes up to `visit`. Remove `needs Stdout` from `visit` in a scratch copy and check it. The compiler points to `Terminal` and reports `Terminal.line requires Stdout`.
+`Terminal` supplies `Output` and asks for `Stdout`. Remove `needs Stdout` from `visit` in a scratch copy. The checker reports `Terminal.line requires Stdout`.
 
-Replace `Terminal` in the handle expression with `BrokenPipe`, the other handler defined in the file. It returns a write error without asking the host for output. Now `visit` can omit `Stdout`. This lets a test exercise the error path without a terminal.
+Keep the shorter signature and switch to the file's second handler.
+
+```alunan
+fn visit(pattern: Bytes, line: Bytes) -> Result<Bool, WriteError> {
+    handle report(line, pattern) with BrokenPipe
+}
+```
+
+Rerun the same input. `BrokenPipe` returns an error without writing. The program prints `write failed` to stderr and exits with status 2.
 
 ## Follow the remaining requests
 
-Run these commands at the repository root on the original file.
-
 ```sh
-alunan check examples/line.alu
 alunan explain --host examples/line.alu
 ```
 
-Two lines from the report show the request and its implementation.
+On the original file, look for these paths.
 
 ```text
 request main -> visit -> report -> Output.line at examples/line.alu:29
 request main -> visit -> Terminal.line -> Stdout.line at examples/line.alu:10
 ```
 
-The entry point combines these requirements with the work of reading input, managing the buffer and reporting errors. It declares `needs Stdin, Stdout, Stderr, Stall, Alloc<A>, Free<A>`. The host supplies inherited stdout. An operation on a managed directory can require a separate launch grant.
+## Allocation is an effect
+
+```alunan
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
+    needs Stdin, Stdout, Stderr, Stall, Alloc<A>, Free<A> {
+```
+
+[visitLines](../src/library/visitLines.alu) buffers a line that spans reads. Growing the buffer needs `Alloc<A>`. Releasing it needs `Free<A>`. The allocator argument selects the allocator. The signature declares what the function can do with it.
+
+```alunan
+let mut pending: Buffer<A> = Buffer.empty();
+defer Buffer.free(move pending, alloc);
+```
+
+Remove `Alloc<A>` from `main` and run `alunan check` on your copy. Even for a four-byte line, the checker must account for the growth path.
+
+```text
+error: visitLines requires Alloc<A>
+```
 
 ## Choose the check
 
-| Question | Where to look |
+| Question | Check |
 | --- | --- |
-| Can a callee request a service my function omits? | Run `alunan check`. Supply a handler or declare the service. |
-| Can I exclude allocation or waiting? | Put a [forbids clause](rust.md#put-a-limit-on-the-call) on the function and check its calls. |
-| Which host operation is reachable? | Read the request paths and bindings in `alunan explain --host`. |
-| Does this process have access to the actual directory? | Check the [launch grants](reference/effects.md#host-bindings). A declaration cannot grant access. |
-| Will the caller get the original write error? | Follow the [Lean proof](lean.md) of the result and request trace. |
+| Which effect is missing? | `alunan check` |
+| Can a call allocate or wait? | [Declare what it forbids](rust.md#put-a-limit-on-the-call). |
+| Who supplies the operation? | `alunan explain --host` |
+| Can the process access this directory? | [Inspect the launch grants](reference/effects.md#host-bindings). |
+| Does the original write error reach the caller? | [Check the Lean proof](lean.md). |

@@ -1,115 +1,82 @@
 # Modules and path dependencies
 
-This chapter of the [Alunan language reference v1](README.md) covers
-imports between packages with editable path dependencies. The compiler
-remains experimental. [ADR 1203](../adr/1203-module-conformance.md)
-traces the names through the compiler.
+```alunan
+use roles::{Role, encode, label};
+use std::io::Stdout;
+
+fn main() -> Int needs Stdout {
+    let mut buffer = [0u8; 8];
+    let Ok(n) = encode(label(Role.ReadOnly), &mut buffer) else { return 1; };
+    discard Stdout.line(&buffer[0..n]);
+    0
+}
+```
+
+[Run this client](../../tests/conformance/modules/client/src/main.alu) from the repository root.
+
+```sh
+(cd tests/conformance/modules/client && alunan run --locked --bin client)
+```
+
+Expect `cmVhZA==`, the Base64 encoding of `read`. The [client manifest](../../tests/conformance/modules/client/alunan.toml) lists only `roles`. How does it get the encoder?
+
+## Visibility
+
+```alunan
+pub use issue_auth::Role;
+pub use base64_codec::base64 as encode;
+```
+
+The [roles library](../../tests/conformance/modules/client/roles/src/lib.alu) re-exports two names and defines `label` itself. The alias `encode` points to the original function. Remove `pub` from its import and the client loses access. An unmarked import or function stays private to its [module](../adr/0067-modules.md) and descendants.
 
 ## Check the session caller
 
-With `alunan` on your path, check the session caller from the repository root.
+```alunan
+use issue_auth::{Role, Sessions, authorize, issue};
+```
 
 ```sh
 (cd examples/issue-auth/tests/caller && alunan check --locked)
 ```
 
-Expect status 0 and no output. The [caller](../../examples/issue-auth/tests/caller/src/main.alu)
-imports `issue_auth::{Role, Sessions, authorize, issue}`. Its
-[manifest](../../examples/issue-auth/tests/caller/alunan.toml)
-declares one dependency, `issue_auth`.
+This [caller](../../examples/issue-auth/tests/caller/src/main.alu) checks silently. Its [only dependency](../../examples/issue-auth/tests/caller/alunan.toml) is `issue_auth`. Try adding `use issue_auth::encode;` in a scratch copy. That library's own `encode` helper is private.
 
 ## Dependency names
 
-A [path dependency](../adr/0068-packages.md) supplies a local name for
-another package's library. The [session manifest](../../examples/issue-auth/alunan.toml)
-declares the encoder under an alias.
+```alunan
+use base64_codec::base64;
+```
+
+The [session library](../../examples/issue-auth/src/lib.alu) gets this name from its [manifest](../../examples/issue-auth/alunan.toml).
 
 ```toml
 [dependencies]
 base64_codec = { package = "base64", path = "../base64" }
 ```
 
-* `base64_codec` names the library in this package.
-* `package` must match the name in the [provider manifest](../../examples/base64/alunan.toml).
-  Without `package`, the compiler expects the dependency key as the package name.
-* The compiler resolves `path` relative to the declaring manifest's directory.
-
-In [the session library](../../examples/issue-auth/src/lib.alu),
-`use base64_codec::base64;` imports the [public function](../../examples/base64/src/lib.alu).
-The caller can import `issue_auth::issue`. Its dependency on `issue_auth`
-does not put `base64_codec` in the caller's scope.
-
-## Visibility
-
-A [module](../adr/0067-modules.md) controls access to the names it defines
-and imports. An unmarked function or import is private to the module and
-its descendants. In `issue_auth`, `pub fn issue` can call `fn encode`.
-The caller cannot import `issue_auth::encode`.
-
-A public re-export gives a declaration another public path. The
-[`roles` library](../../tests/conformance/modules/client/roles/src/lib.alu)
-declares two re-exports and defines `label` itself.
-
-```alu
-pub use issue_auth::Role;
-pub use base64_codec::base64 as encode;
-```
-
-The [client](../../tests/conformance/modules/client/src/main.alu)
-declares [only `roles`](../../tests/conformance/modules/client/alunan.toml)
-as a dependency. Its import `use roles::{Role, encode, label};` gives it
-the original `Role` type and the encoder under the name `encode`.
-The private `encode` in `issue_auth` is a different function.
+* `base64_codec` is local to this package. The session caller cannot import it directly.
+* `package` must match the [provider name](../../examples/base64/alunan.toml). Omit it when the key already matches.
+* [Paths](../adr/0068-packages.md) start at the declaring manifest's directory.
 
 ## Locked resolution
 
-Source, package name and version together identify a resolved package.
-The [caller's lock](../../examples/issue-auth/tests/caller/alunan.lock)
-records all three. Each dependency table
-maps that package's local names to sources relative to the lock directory.
-For example, the session library's `../base64` becomes
-`../../../base64` in the caller's lock. Moving the whole tree preserves
-these paths.
+```sh
+cd examples/issue-auth/tests/caller
+alunan check --locked
+```
 
-The top-level `version = 1` identifies the lock format. The `base64`
-entry records the package version `0.1.0`. Changing only that version in
-the provider manifest makes the caller's lock stale. `alunan check --locked`
-fails and leaves the lock unchanged. Run `alunan check` in the caller to
-record the new version. The next locked check succeeds.
+The [lock](../../examples/issue-auth/tests/caller/alunan.lock) identifies each package by source, name and version. The library's `../base64` becomes `../../../base64` relative to this lock. Moving the tree together preserves the paths. The top-level `version = 1` identifies the lock format.
 
-An editable path lock leaves the source files live. A body edit can
-change the program's output under the same lock.
-[Vendored dependencies](../adr/0217-vendored-sources.md) have separate
-rules for checking file contents.
+In a copy, change the Base64 manifest version to `0.1.1`. The locked check rejects the change without rewriting the lock. Run `alunan check` to refresh it, then repeat the locked check.
+
+Editing the [encoder body](../../examples/base64/src/lib.alu) leaves the path lock valid. Change padding from `=` to `!` and the client prints `cmVhZA!!` with the same successful exit status. [Vendored sources](../adr/0217-vendored-sources.md) have separate content checks.
 
 ## Conformance cases
 
-Run the [module cases](../../tests/conformance/modules/run.py) from the
-repository root with the [native build tools](../../tests/conformance/README.md)
-and an absolute compiler path.
-
 ```sh
-ALUNAN="$PWD/target/debug/alunan" python3 -B tests/conformance/modules/run.py
+ALUNAN="$(command -v alunan)" python3 -B tests/conformance/modules/run.py
 ```
 
-In the relocated client, `label(Role.ReadOnly)` returns `b"read"`.
-The [interpreter case](../../tests/conformance/modules/client/src/bin/compare.alu)
-compares the encoded bytes with its argument. It returns 0 for
-`cmVhZA==` and 1 for `cmVhZA!!`. Changing the copied encoder's padding
-from `=` to `!` reverses those results. The native client prints the
-matching bytes and a newline in each case. Both native runs exit 0.
-Neither edit nor execution changes the client lock.
+Run at the repository root with [native build tools](../../tests/conformance/README.md). [The suite](../../tests/conformance/modules/run.py) checks both padding variants against [the interpreter](../../tests/conformance/modules/client/src/bin/compare.alu) and native output.
 
-The [rejection cases](../../tests/conformance/modules/rejection.py)
-edit a relocated copy of the session caller and its dependencies.
-For source errors, [`alunan check --json --locked`](../adr/0700-check-diagnostics.md)
-exits 1 and reports a half-open UTF-8 byte range in the caller's
-`src/main.alu`. Package errors exit 2 with stderr and no JSON report.
-
-| Edit | Expected result |
-| --- | --- |
-| Remove `pub` from `authorize`. | The diagnostic marks `authorize` in the caller's import as private. |
-| Add `use base64_codec::base64;` to the caller. | The diagnostic marks the final `base64` and reports `unresolved name base64_codec`. |
-| Add `use issue_auth::base64;` to the caller. | The diagnostic marks `base64` as private. Changing the library's `use` to `pub use` makes the same import legal. |
-| Change `package` to `"base64_codec"` in the session manifest. | The error traces both dependencies and reports `expected base64_codec, found base64`. |
-| Change the Base64 version to `0.1.1`. | The locked check rejects the stale lock. An unlocked check updates only the Base64 version. |
+[Import errors](../../tests/conformance/modules/rejection.py) give [JSON diagnostics](../adr/0700-check-diagnostics.md) with UTF-8 byte ranges and exit status 1. Package errors exit 2 with stderr and no JSON. [ADR 1203](../adr/1203-module-conformance.md) traces both paths.

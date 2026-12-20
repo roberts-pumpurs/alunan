@@ -1,132 +1,121 @@
 # Alunan language reference v1
 
-This edition covers [grammar and precedence](grammar.md),
-[types and inference](types.md),
-[integer types](#integer-types), [arithmetic](#arithmetic),
-[checked conversion](#checked-conversion), [evaluation order](#evaluation-order),
-[ownership and cleanup](ownership.md), [recoverable errors](errors.md),
-[effects and capabilities](effects.md), [modules](modules.md) and
-[scoped workers](concurrency.md).
+```alu
+fn exitStatus(status: usize) -> Int {
+    if status <= 255 { toInt(status) } else { 2 }
+}
+
+fn main() -> Int { exitStatus(256) }
+```
+
+Save as `status.alu`. Run `alunan run status.alu`, then `echo $?`.
+Expect 2. Change 256 to 37 and the exit status becomes 37.
+
+* Read [grammar and precedence](grammar.md) and [types and inference](types.md).
+* Check [integer types](#integer-types), [arithmetic](#arithmetic),
+  [checked conversion](#checked-conversion) and [evaluation order](#evaluation-order).
+* Follow [ownership and cleanup](ownership.md), [recoverable errors](errors.md),
+  [effects and capabilities](effects.md), [modules](modules.md) and [scoped workers](concurrency.md).
+
 Version 1 identifies this reference. The compiler remains experimental.
-The rules state the intended behavior. The [conformance cases](../../tests/conformance/README.md)
-record what the compiler accepts, rejects, and executes.
-[ADR 1200](../adr/1200-language-reference.md) explains the distinction.
+[Conformance cases](../../tests/conformance/README.md) record observed behavior
+alongside the [intended rules](../adr/1200-language-reference.md).
 
 ## Check the task runner
-
-With `alunan` on your path, run this command from the checkout root.
 
 ```sh
 (cd examples/tasks && alunan check --locked --bin run)
 ```
 
-Expect exit status 0 and no output. The compiler checks the
-[`tasks` package](../../examples/tasks/alunan.toml) for `run` and its dependencies
-without launching tasks. [`--locked`](../adr/0068-packages.md) requires a
-current [lockfile](../../examples/tasks/alunan.lock).
+From the checkout root, this checks the [package](../../examples/tasks/alunan.toml)
+and dependencies without launching tasks. Expect status 0 and no output.
+[Locked mode](../adr/0068-packages.md) requires a current [lockfile](../../examples/tasks/alunan.lock).
 
-Why does the [serial runner](../adr/0411-task-execution.md) return 37
-when [two tasks fail with 37 and then 19](../../examples/tasks/verify_run.py)?
-
-1. [`main`](../../examples/tasks/src/bin/run.alu) calls `execute(runOne)`.
-   In the [runner library](../../examples/tasks/src/lib.alu), `execute`
-   calls that function as `batch`.
-2. `runOne` gets a `ToolOutput` through `captureOne` and
-   [`runPrepared`](../../examples/task-command/src/lib.alu). It calls
-   `complete`, which records the outcome, forwards output, and returns
-   `Ok(result.status)`.
-3. On `Ok(status)`, `execute` saves the first nonzero `usize` in
-   `firstFailure`. On normal completion it returns `exitStatus(firstFailure)`.
-   With no failures the value stays zero. If a tool fails to start,
-   `toolFailure` returns 2 early.
+When [two tasks fail with 37 and 19](../../examples/tasks/verify_run.py),
+the [serial runner](../adr/0411-task-execution.md) returns 37. Follow
+[`execute(runOne)`](../../examples/tasks/src/bin/run.alu) into
+[`execute`](../../examples/tasks/src/lib.alu). It saves the first nonzero
+status from a [prepared command](../../examples/task-command/src/lib.alu)
+and calls `exitStatus` on completion. All tasks succeeding gives 0.
+A launch failure returns 2 early.
 
 ## Integer types
 
-For a width of N bits, unsigned values range from 0 through 2ᴺ − 1.
-Signed values range from −2ᴺ⁻¹ through 2ᴺ⁻¹ − 1.
-`u8`, `u32`, and `u64` are unsigned. [`i64`](../adr/0117-signed-record-results.md)
-is signed. Their widths are fixed. The target sets the width of
-unsigned `usize` and signed [`Int`](../adr/0122-signed-status.md).
+```alu
+fn count() -> u64 {
+    let n: u64 = 1;
+    n
+}
+```
+
+Remove `: u64`. The initializer defaults to `usize`, so returning `n`
+[fails even on a 64-bit target](../../tests/programs/fixed-width-mixed.alu).
+Use `1u64` to select the type at the literal.
+
+| Literal | Rule |
+| --- | --- |
+| `1` | Defaults to `usize`. Can take an expected `u32`, `u64`, `Int` or `i64` if it fits. |
+| `-1` | Defaults to `Int`. The minus belongs to the literal. |
+| `1u8` | One unsigned byte. |
+
+`u8`, `u32` and `u64` have [fixed unsigned widths](../../tests/programs/fixed-width.alu).
+[`i64`](../adr/0117-signed-record-results.md) is signed.
+The target sets the width of `usize` and [`Int`](../adr/0122-signed-status.md).
 
 | [Targets](../../src/adr_0069_compilation_targets.rs) | Bits | Largest `usize` | Largest `Int` |
 | --- | ---: | ---: | ---: |
 | `aarch64-apple-darwin`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu` | 64 | 18446744073709551615 | 9223372036854775807 |
 | `wasm32-wasip2`, `wasm32-wasip3`, `thumbv6m-none-eabi` | 32 | 4294967295 | 2147483647 |
 
-Without an expected type, `1` defaults to `usize` and `-1` to `Int`.
-An unsuffixed decimal literal can take an expected `u32`, `u64`, `Int`,
-or `i64` type if it fits.
-Write `1u8` for a byte. Minus belongs to a negative literal.
-Variables keep their types. Equal widths never imply an implicit conversion.
-Comparisons require matching types, use their signed or unsigned order,
-and yield `Bool`.
-
-See `literal` in [lowering](../../src/adr_0036_compiler_architecture/lower.rs),
-the [signed limits](../../tests/library/signed-int.alu),
-[fixed-width counters](../../tests/programs/fixed-width.alu), and the
-[rejected assignment](../../tests/programs/fixed-width-mixed.alu) of `usize` to `u64`.
+Unsigned values start at zero. The [signed minimum](../../tests/library/signed-int.alu)
+is −2ᴺ⁻¹ for N bits. Comparisons require matching types, use their signed
+or unsigned order and return `Bool`. See `literal` in [lowering](../../src/adr_0036_compiler_architecture/lower.rs).
 
 ## Arithmetic
 
-Both operands must have the same type. The result keeps that type.
-The checker must prove each operation safe on every path that reaches it.
-If the proof fails, compilation stops. Ordinary arithmetic never wraps.
+```alu
+fn next(n: u32) -> u32 {
+    if n < 4294967295 { n + 1 } else { n }
+}
+```
+
+Change `<` to `<=`. Now the maximum can reach `n + 1`. Run
+`alunan check tests/programs/fixed-width-overflow.alu` to see
+[`cannot prove the sum fits u32`](../../tests/programs/fixed-width-overflow.alu).
+Even `n + 1 - 1` must prove the intermediate sum fits.
+
+Ordinary arithmetic preserves the operands' common type. A [missing proof](../../src/adr_0041_indexing_and_arithmetic.rs)
+stops compilation.
 
 | Operations | Integer types | Required proof |
 | --- | --- | --- |
 | [`+`, `-`, `+=`, `-=`](../adr/0041-indexing-and-arithmetic.md) | `usize`, `u32`, `u64` | The sum fits or the difference is nonnegative. |
-| [`*`](../adr/0166-unsigned-products.md) | `usize`, `u8`, `u32`, `u64` | The product fits. |
-| [`/`, `%`](../adr/0156-unsigned-division.md) | `usize`, `u8`, `u32`, `u64` | The divisor is nonzero. |
+| [`*`](../adr/0166-unsigned-products.md) | `usize`, `u8`, `u32`, `u64` | The [product](../../tests/programs/unsigned-product.alu) fits. |
+| [`/`, `%`](../adr/0156-unsigned-division.md) | `usize`, `u8`, `u32`, `u64` | The divisor is nonzero. [Division](../../tests/programs/unsigned-division.alu) rounds down. The remainder is below the divisor. |
 
-Division rounds down. The remainder is less than the divisor.
-Signed arithmetic is unsupported. The [signed tests](../../tests/packages.rs#L2242)
-reject `-1 + 1` with `operator does not accept Int`. The
-[diagnostic cases](../../tests/conformance/run.py) also reject `+` and
-`-` on bytes. Search for `fn byte` to compare them with `*`, `/`, and `%`.
-
-In `n + 1 - 1` the addition must fit even though the final value would be `n`.
-Run this [overflow case](../../tests/programs/fixed-width-overflow.alu).
-
-```sh
-alunan check tests/programs/fixed-width-overflow.alu
-```
-
-Expect `cannot prove the sum fits u32` at `n + 1`. The guard
-`n <= 4294967295` admits the maximum. Use `n < 4294967295` to exclude it.
-A [failed proof](../../src/adr_0041_indexing_and_arithmetic.rs) can also
-mean the checker lacks a bound.
-
-For `usize`, `u32`, and `u64`, `checkedAdd(a, b)` returns `Ok(sum)` or
-`Err(Overflow)` at runtime. `wrappingAdd(a, b)` returns the sum modulo
-2ᴺ. Compare [propagating the error](../../tests/programs/fixed-add.alu)
-with [discarding the result](../../tests/programs/fixed-add-unchecked.alu).
-Only the success path proves the next sum fits for unchanged operands.
-See also the [product](../../tests/programs/unsigned-product.alu),
-[quotient and remainder](../../tests/programs/unsigned-division.alu),
-and [rejected operands](../../tests/cli.rs).
-
-## Checked conversion
-
-[`toInt`](../adr/0414-checked-int-conversion.md) takes one `usize` and
-preserves its value as an `Int`. The [checker](../../src/adr_0061_constraint_checking.rs)
-must prove the current value fits. Removing the guard or
-[reassigning the variable](../../src/adr_0114_unsigned_bits.rs) can invalidate the proof.
+[Signed arithmetic](../../tests/packages.rs#L2242) and
+[byte addition and subtraction](../../tests/conformance/run.py) are
+[unsupported](../../tests/cli.rs).
 
 ```alu
-pub fn exitStatus(status: usize) -> Int {
-    if status <= 255 { toInt(status) } else { 2 }
+fn advance(n: u32) -> Result<u32, Overflow> {
+    checkedAdd(n, 1)
 }
 ```
 
-The [runner](../../examples/tasks/src/lib.alu) preserves 0 through 255
-and returns 2 for larger values. The [status package](../../tests/conformance/status/src/main.alu)
-compares `exitStatus(256)` with 2 and `toInt(256)` with 256. The guard enforces
-the [native command range](../adr/0122-signed-status.md). The conversion
-adds no runtime branch. See the [boundary calls](../../tests/programs/checked-int.alu)
-and [generated C check](../../tests/checked_int.rs).
+For `usize`, `u32` and `u64`, `checkedAdd` returns `Ok(sum)` or
+`Err(Overflow)` at runtime. [Checking success](../../tests/programs/fixed-add.alu)
+proves a repeated sum fits if the operands stay unchanged.
+[Discarding the result](../../tests/programs/fixed-add-unchecked.alu) loses
+that fact. Use `wrappingAdd` for a sum modulo 2ᴺ.
 
-To check [target selection](../adr/0069-compilation-targets.md), save
-`fn code() -> Int { toInt(2147483648) }` as `width.alu` in an empty directory.
+## Checked conversion
+
+```alu
+fn code() -> Int { toInt(2147483648) }
+```
+
+Save as `width.alu` and [switch targets](../adr/0069-compilation-targets.md).
 
 ```sh
 alunan check --target aarch64-apple-darwin width.alu
@@ -134,49 +123,45 @@ alunan check --target wasm32-wasip2 width.alu
 alunan check --target wasm32-wasip3 width.alu
 ```
 
-The first check passes. Both WASI checks report
-``cannot prove the `toInt` argument fits Int``. Change the argument to
-`2147483647` and all three pass. These are check-only results.
-[WASI commands](../adr/0087-wasi-commands.md) report success for zero
-and failure for nonzero results. See the [target change tests](../../tests/incremental.rs)
-and [WASI command cases](../../tests/wasi.py).
+Only the first [check](../../tests/incremental.rs) passes. Try `2147483647`
+to pass all three. [`toInt`](../adr/0414-checked-int-conversion.md) preserves
+a `usize` value when the [checker](../../src/adr_0061_constraint_checking.rs)
+proves it fits `Int`. [Reassignment](../../src/adr_0114_unsigned_bits.rs)
+can invalidate the proof. The [conversion](../../tests/programs/checked-int.alu)
+adds [no runtime branch](../../tests/checked_int.rs).
+
+The [task runner](../../examples/tasks/src/lib.alu) applies a narrower rule.
+[`toInt(256)` is 256, but `exitStatus(256)` is 2](../../tests/conformance/status/src/main.alu).
+The guard limits [native statuses](../adr/0122-signed-status.md) to 0 through 255.
+[WASI commands](../adr/0087-wasi-commands.md) report
+[success for zero and failure otherwise](../../tests/wasi.py).
 
 ## Evaluation order
 
-The [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop)
-groups these operators in order of decreasing precedence.
-`!` comes first, followed by `* / %`, then `+ -`, then comparisons
-`== != < <= > >=`, then `&&`, then `||`. Parentheses override grouping.
-Binary operators at the same level group left to right. For example,
-`9 / 2 * 4` yields 16.
+```alu
+fn small(n: usize) -> Bool { n <= 255 && toInt(n) < 8 }
+fn outside(n: usize) -> Bool { n > 255 || toInt(n) < 8 }
+```
 
-**Provisional.** Alunan evaluates ordinary binary operands and positional
-arguments left to right. In [order.alu](order.alu), both arguments to
-`add` run before the right side of `==`. Run `alunan run docs/reference/order.alu`
-to see `A`, `B`, and `C` on separate lines. See `Kind::Binary` and
-`call_arguments` in [lowering](../../src/adr_0036_compiler_architecture/lower.rs)
+Both [short-circuit operators](../adr/0036-compiler-architecture.md)
+require `Bool`. The right side runs after true for `&&` and false for `||`.
+Either path establishes `n <= 255`. Reverse either pair and
+[the conversion fails checking](../../tests/conformance/run.py).
+A successful `valid(a) || valid(b)` [cannot prove `valid(a)` alone](../../tests/programs/guard-either.alu).
+
+An [`if`](../adr/0226-conditionals.md) tests a `Bool` and runs only
+[the selected branch](../../tests/programs/else-if.alu).
+See [a skipped write](../../src/adr_0036_compiler_architecture/tests.rs),
+[a fallback call](../../tests/programs/guard-or.alu) and
+[operator precedence](grammar.md#operator-precedence) in the
+[grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop).
+
+```alu
+if add(mark(b"A"), mark(b"B")) == mark(b"C") { return 1; }
+```
+
+Run `alunan run docs/reference/order.alu`. The [program](order.alu)
+prints A, B and C on separate lines. Ordinary operands and positional
+arguments currently run left to right. This order remains provisional.
+See [lowering](../../src/adr_0036_compiler_architecture/lower.rs)
 and the [native ordering decision](../adr/0039-native-backend.md).
-
-An [`if`](../adr/0226-conditionals.md) tests a `Bool` and executes only
-the selected branch. An `else if` tests its condition only if earlier
-tests failed. In `exitStatus` the selected branch supplies the function's
-`Int` result. See the [observable test order](../../tests/programs/else-if.alu).
-
-[`&&` and `||` short-circuit](../adr/0036-compiler-architecture.md).
-Both operands must be `Bool`. For `n: usize`, both examples establish
-`n <= 255` before conversion.
-
-* `n <= 255 && toInt(n) < 8` evaluates the right side only if the left is true.
-* `n > 255 || toInt(n) < 8` evaluates the right side only if the left is false.
-
-Reversing either pair puts `toInt(n)` before its guard and fails checking.
-Search for `toInt(n)` in the [diagnostic cases](../../tests/conformance/run.py).
-In the [status package](../../tests/conformance/status/src/main.alu),
-changing `exitStatus(255)` to `exitStatus(256)` skips `observe(b"and", 0)`
-and reaches `observe(b"or", 256)`. Both programs return zero.
-
-See `branch` in [lowering](../../src/adr_0036_compiler_architecture/lower.rs),
-the [skipped write](../../src/adr_0036_compiler_architecture/tests.rs),
-and the [fallback call](../../tests/programs/guard-or.alu).
-After `valid(a) || valid(b)` succeeds, [assuming `valid(a)` alone](../../tests/programs/guard-either.alu)
-fails because only `b` may be valid.

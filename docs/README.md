@@ -1,23 +1,24 @@
 # Designing Alunan
 
-**What can an agent learn by searching and reading the source?** Use
-[this question](adr/0008-source-readability.md) first when comparing designs.
-Show the same task in each candidate and trace the answer in plain text.
-Prefer [compile-time enforcement](adr/0032-compile-time-enforcement.md).
-Make necessary runtime checks explicit and reuse their results.
-Try [ordinary library code](adr/0035-library-policies.md) first.
-Add syntax when a concrete example shows how it improves source
-readability or diagnostics.
-Design tools so [correctness checks run by default](adr/0058-tooling-defaults.md).
-Use the same rules locally and in CI.
+```alu
+fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Output {
+    if !matches(line, pattern) {
+        return Ok(false);
+    }
 
-The [Rust compiler](adr/0000-first-compiler.md) can check and interpret
-[the complete grep pilot](../examples/grep.alu). The [implementation checklist](implementation.md)
-links each decision to its Rust module and tracks what works.
-The pilot is a [grep written in Alunan](../examples/grep.alu).
-What can the compiler promise about a search loop before we run it?
-Can the loop print a line? Can it allocate memory? If it can, who
-supplies the allocator?
+    Output.line(line)?;
+    Ok(true)
+}
+```
+
+Which call writes a line? Search [grep](../examples/grep.alu) for
+`Output.line` and follow [the handler](effect-chain.md) to stdout.
+Can the function return true after a broken pipe? [Check the proof](lean.md).
+
+A design should let readers [trace the answer in source](adr/0008-source-readability.md).
+[Check rules at compile time](adr/0032-compile-time-enforcement.md)
+and [enable checks by default](adr/0058-tooling-defaults.md).
+Try [ordinary library code](adr/0035-library-policies.md) before adding syntax.
 
 The [language complexity audit](complexity-audit.md) inventories the
 syntax, groups the first 36 ADRs by implementation stage and gives runnable

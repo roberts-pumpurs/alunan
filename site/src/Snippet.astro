@@ -1,0 +1,9 @@
+---
+import { excerpt, highlight } from './alunan.mjs';
+const {file, ranges} = Astro.props;
+const code = excerpt(file, ranges);
+---
+<figure>
+  <figcaption><a href={'./source/'+file+'/#L'+ranges[0][0]}>{file}<svg aria-hidden="true"><use href="#external"/></svg></a></figcaption>
+  <pre><code set:html={highlight(code)} /></pre>
+</figure>

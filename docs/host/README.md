@@ -1,18 +1,24 @@
 # Building the standard library against a host
 
-Start with the [effect, grant and capability registry](registry.md).
-It defines every host name and lists the permitted uses of each
-capability class. Look up a name there before adding a binding.
+```alu
+fn appendHit<S>(file: &mut AppendFile<S>, data: Bytes)
+    -> Result<Unit, WriteError> needs FsAppend<S> {
+    file.append(data)
+}
+```
 
-Proposed specification. Only the existing [compiler checklist](../implementation.md)
-describes current support. Start with this question. Can a grep handler
-append a match to a log without opening another file or syncing storage?
+[Check the file handler](../../tests/programs/append-scopes.alu) from the repository root.
 
-Search for `appendHit` in [scoped I/O](../adr/0029-scoped-io.md).
-Its borrowed AppendFile and FsAppend permission suffice. Adding a sync
-requires FsSync. Opening another file needs both FsOpenAppend and a
-directory capability. Follow the grant to learn whether the host can
-provide those guarantees on the selected target.
+```sh
+alunan check tests/programs/append-scopes.alu
+```
+
+The caller lends an open file. The helper can append, but it cannot open
+another file or sync this one. Syncing requires `FsSync`. Opening another
+file for append requires `FsOpenAppend` and a directory capability.
+
+The [registry](registry.md) describes the proposed host contracts.
+Check [current support](../implementation.md) before choosing a service.
 
 [Core by default](../adr/0070-core-by-default.md) applies on every
 target. The profiles below describe available operations. Follow

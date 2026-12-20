@@ -1,7 +1,14 @@
 # Decisions by layer
 
-Start with the question you need to answer. For example, why can a
-driver acknowledge an event without getting a second owner of SPI0?
+```alu
+let mut buffer: Buffer<A> = Buffer.empty();
+errdefer Buffer.free(move buffer, alloc);
+appendGrowing(&mut buffer, b"sent", alloc)?;
+```
+
+If growth fails, who frees the buffer? In the [builder](../../tests/programs/owned-result.alu),
+`errdefer` schedules cleanup on error. On success, the caller takes ownership.
+Compare [allocation](0004-allocation.md) with [ownership and cleanup](../reference/ownership.md).
 
 | Question | Where to look |
 | --- | --- |

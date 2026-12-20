@@ -6,6 +6,7 @@ on:
     paths:
       - site/**
       - docs/**
+      - '**/*.alu'
       - scripts/install.sh
       - .github/workflows/pages.yml
   workflow_dispatch:
@@ -34,6 +35,7 @@ jobs:
         run: |
           npm ci --prefix site
           npm run build --prefix site
+          (cd site && node check-source.mjs)
           python3 -B tests/install.py
           cmp scripts/install.sh site/dist/install.sh
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5

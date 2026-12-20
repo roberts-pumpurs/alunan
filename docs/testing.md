@@ -1,6 +1,6 @@
 # Write package tests
 
-Start in the [comments package](tutorial.md). Save the following file as `tests/lines.alu`.
+Save this as `tests/lines.alu` in the [comments package](tutorial.md).
 
 ```alunan
 use comments::isComment;
@@ -18,19 +18,38 @@ fn testLeadingSpace() -> Bool {
 }
 ```
 
+Each `test` name starts its next word with a capital letter. The runner finds these functions in `tests/*.alu`. They take no arguments, declare no effects and pass when they return `true`.
+
 ## Run one case or all three
 
 ```sh
-alunan test --locked
 alunan test --locked --filter testEmpty
 ```
 
-The first command runs all three cases. The second selects a substring of the full name, `comments::lines::testEmpty`. The pieces identify the package, file and function.
+```text
+ok comments::lines::testEmpty
+```
 
-The runner looks directly under `tests/` for `.alu` files. Start each test name with `test` followed by an uppercase letter. A test takes no arguments, declares no effects and returns `Bool`. Returning false fails the case.
+The filter matches a substring of `package::file::function`. Drop it to run all three cases.
+
+```sh
+alunan test --locked
+```
 
 ## Make the test fail
 
-Remove the `!` from `testEmpty` and rerun the filtered command. The code still type-checks, but the assertion now expects an empty line to be a comment. Restore the negation and run the whole suite.
+Remove `!` and rerun the filtered command.
 
-For a workspace use `alunan test --workspace --locked`. The [test runner design](adr/0340-package-tests.md) explains discovery, filtering and required proofs. To test a write failure without touching a terminal, [supply a local handler](effect-chain.md).
+```alunan
+fn testEmpty() -> Bool {
+    isComment(b"")
+}
+```
+
+```text
+FAILED comments::lines::testEmpty
+```
+
+Restore `!`. In a workspace, run `alunan test --workspace --locked`.
+
+See the [runner rules](adr/0340-package-tests.md) or [test a failed write with a local handler](effect-chain.md#choose-a-handler).

@@ -88,16 +88,12 @@ figcaption { padding: .9rem 1.55rem; background: #16314f; color: #c5d9f0; font: 
 figcaption a { justify-content: space-between; gap: .4em; overflow-wrap: anywhere; }
 figcaption a:hover { color: white; text-decoration: underline; }
 pre { padding: 1.5rem; font: 1rem/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
-pre b { color: #ff9a89; font-weight: normal; }
-pre em { color: #8edbff; font-style: normal; }
-pre i { color: #90e9c2; font-style: normal; }
-
 @media (min-width: 60rem) {
-  .interactive { display: grid; grid-template-columns: 37% 57%; justify-content: space-between; }
+  .interactive { display: grid; grid-template-columns: 37% 57%; grid-template-rows: repeat(var(--rows), auto); justify-content: space-between; }
   .interactive article, .interactive .example:not([hidden]) { display: contents; }
-  .interactive h3 { border-top: 1px solid var(--line); padding-block: 1rem; }
-  .interactive p { margin: -.55rem 0 1.5rem; }
-  .interactive figure { grid-column: 2; grid-row: 1 / 5; margin: 0; }
+  .interactive h3 { border-top: 1px solid var(--line); padding-block: .4rem; }
+  .interactive p { margin: 0 0 1rem; }
+  .interactive figure { grid-column: 2; grid-row: 1 / -1; margin: 0; align-self: start; position: sticky; top: 2rem; }
   pre { font-size: clamp(.85rem, 1.16vw, 1rem); }
 }
 
