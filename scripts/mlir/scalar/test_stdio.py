@@ -1,0 +1,137 @@
+"""Run ALUNAN=/path/to/alunan python3 -B scripts/mlir/scalar/test_stdio.py."""
+
+import os
+import runpy
+import subprocess as sp
+import tempfile
+import unittest
+from pathlib import Path
+
+import stdio
+from bench_stdio import build_c
+
+
+def run(cmd, args, data, **options):
+    proc = sp.run([*cmd, *args], input=data, stderr=sp.PIPE, timeout=30, check=False, **options)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def binaries(source, out):
+    return [build_c(source, out / "c")], [stdio.build(source, out / "mlir")]
+
+
+class Examples(unittest.TestCase):
+    def test_unsupported_host_operation(self):
+        source = Path("examples/line.alu")
+        graph = stdio.dump(source, "dump-ir")
+        altered = graph.replace("zzAluHostStdout.line via", "zzAluHostStdout.write via")
+        with self.assertRaisesRegex(ValueError, "unsupported host request"):
+            stdio.lower(altered, source)
+
+    def test_streams(self):
+        for name in ("grep", "stream", "line", "capture"):
+            source = Path(f"examples/{name}.alu")
+            with tempfile.TemporaryDirectory() as work, self.subTest(name=name):
+                c, mlir = binaries(source, Path(work) / name)
+                interpreter = [os.environ["ALUNAN"], "run", source, "--"]
+                for args, data in [
+                    ([], b""),
+                    ([b"a", b"b"], b""),
+                    ([b""], b""),
+                    ([b"a\n"], b""),
+                    ([b"ark"], b""),
+                    ([b"ark"], b"quiet\n"),
+                    ([b"ark"], b"bark\nark ark\noak\n"),
+                    ([b"ark"], b"ark\r\nark\0\n\nark\xff\nbark"),
+                    ([b"\xff"], b"\x80\xff\n"),
+                ]:
+                    with self.subTest(args=args, data=data):
+                        expected = run(c, args, data, stdout=sp.PIPE)
+                        self.assertIn(expected[0], (0, 1, 2))
+                        self.assertEqual(run(mlir, args, data, stdout=sp.PIPE), expected)
+                        if name in ("grep", "stream"):
+                            result = run(
+                                interpreter,
+                                args,
+                                data,
+                                stdout=sp.PIPE,
+                                env=dict(os.environ, PATH=""),
+                            )
+                            self.assertEqual(result, expected)
+                for n in (8188, 8189, 8191, 8192, 2_097_153):
+                    data = b"x" * n + b"ark\nother\nark"
+                    with self.subTest(prefix=n):
+                        if name == "capture":
+                            expected = (2, b"", b"write failed\n") if n >= 8189 else (0, b"", b"")
+                        else:
+                            expected = (0, b"x" * n + b"ark\nark\n", b"")
+                        for cmd in (c, mlir):
+                            self.assertEqual(run(cmd, [b"ark"], data, stdout=sp.PIPE), expected)
+                for cmd in (c, mlir):
+                    with open(os.devnull, "wb") as write_only:
+                        actual = run(cmd, [b"ark"], None, stdin=write_only, stdout=sp.PIPE)
+                        self.assertEqual(
+                            actual,
+                            (
+                                2,
+                                b"",
+                                b"grep: read failed\n" if name == "grep" else b"read failed\n",
+                            ),
+                        )
+                    if name != "capture":
+                        with open(os.devnull, "rb") as read_only:
+                            actual = run(cmd, [b"ark"], b"ark\n", stdout=read_only)
+                            self.assertEqual(
+                                actual,
+                                (
+                                    2,
+                                    None,
+                                    b"grep: write failed\n"
+                                    if name == "grep"
+                                    else b"write failed\n",
+                                ),
+                            )
+
+    def test_scheduler(self):
+        package = Path("examples/task-graph")
+        cases = runpy.run_path(str(package / "verify.py"))["cases"]
+        with tempfile.TemporaryDirectory() as work:
+            engines = binaries(package / "tests/caller", Path(work) / "scheduler")
+            for data, events, status in cases():
+                with self.subTest(data=data, events=events):
+                    for cmd in engines:
+                        result = run(cmd, [data, *events], b"", stdout=sp.PIPE)
+                        self.assertEqual(result, (status, b"", b""))
+
+    def test_packages(self):
+        for name, cases in [
+            ("byte-fields", [([], 0)]),
+            ("handshake-digest", [([], 0)]),
+            ("base64", [([], 0)]),
+            (
+                "search-filters",
+                [
+                    ([], 2),
+                    ([b"a.alu", b"file", b"*.alu"], 0),
+                    ([b"src/\xff.alu", b"file", b"?.alu"], 0),
+                    ([b"src/\xfe.alu", b"file", b"\xff.alu"], 1),
+                    ([b"src/\xff.alu", b"file", b"*.alu", b"src", b"\xff.alu"], 1),
+                    ([b"src/x", b"file", b"[ab]"], 2),
+                    ([b"src/x", b"file", b"", b"", b"[ab]\n!x"], 2),
+                    ([b"a" * 64, b"file", b"*a" * 32 + b"b"], 1),
+                ],
+            ),
+        ]:
+            source = Path("examples") / name / "tests/caller"
+            with tempfile.TemporaryDirectory() as work, self.subTest(name=name):
+                c, mlir = binaries(source, Path(work) / name)
+                for args, status in cases:
+                    with self.subTest(args=args):
+                        for cmd in (c, mlir):
+                            self.assertEqual(
+                                run(cmd, args, b"", stdout=sp.PIPE), (status, b"", b"")
+                            )
+
+
+if __name__ == "__main__":
+    unittest.main()
