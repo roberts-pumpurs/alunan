@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "task": "04",
+  "language": "go",
+  "repeat": 0,
+  "status": "passed",
+  "detail": "04 passed\n",
+  "private_ms": 4513,
+  "observations": {
+    "elapsed_ms": 28170,
+    "tokens": null,
+    "compiler_iterations": 3,
+    "first_build_success": true,
+    "first_diagnostic": null,
+    "repair_diff": null,
+    "apparent_success": true,
+    "workarounds": ""
+  },
+  "observation_error": null
+}

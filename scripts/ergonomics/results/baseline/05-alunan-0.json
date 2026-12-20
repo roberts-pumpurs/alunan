@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "task": "05",
+  "language": "alunan",
+  "repeat": 0,
+  "status": "passed",
+  "detail": "05 passed\n",
+  "private_ms": 1323,
+  "observations": {
+    "elapsed_ms": 304571,
+    "tokens": null,
+    "compiler_iterations": 575,
+    "first_build_success": true,
+    "first_diagnostic": "src/main.alu:1: use mod and use in a package\n",
+    "repair_diff": "--- a/src/main.alu\n+++ b/src/main.alu\n@@ -1,5 +1,4 @@\n-import std.net\n-\n+use std.net\n fn main() -> Int {\n     0\n }\n",
+    "apparent_success": true,
+    "workarounds": "Built the unchanged starter first. Probed import paths and signatures with repeated checks. Nested withConnection calls keep the first connection open while the second job runs. The participant retried a local timeout on a refused connection with a longer test deadline."
+  },
+  "observation_error": null
+}

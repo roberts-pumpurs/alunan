@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "task": "05",
+  "language": "rust",
+  "repeat": 0,
+  "status": "passed",
+  "detail": "05 passed\n",
+  "private_ms": 1237,
+  "observations": {
+    "elapsed_ms": 43817,
+    "tokens": null,
+    "compiler_iterations": 4,
+    "first_build_success": true,
+    "first_diagnostic": null,
+    "repair_diff": null,
+    "apparent_success": true,
+    "workarounds": "The loopback peer saw a broken pipe after a failed first job. The participant changed the scheduler to read both replies before testing either result."
+  },
+  "observation_error": null
+}

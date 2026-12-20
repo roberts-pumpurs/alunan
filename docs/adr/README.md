@@ -349,6 +349,7 @@ a hardware-independent example before adopting it as a general rule.
 * [1000. Freeze ten tasks before comparing agent repairs](1000-agent-tasks.md)
 * [1001. Share the comma rule for enum variants and match arms](1001-language-audit.md)
 * [1002. Show the owner of a live loan](1002-loan-origins.md)
+* [1003. Keep the first 30 attempts as the Wave 8 baseline](1003-agent-baseline.md)
 * [1200. Pair language rules with executable cases](1200-language-reference.md)
 * [1201. Check ownership at the transfer, the last use and the exit](1201-ownership-conformance.md)
 * [1202. Check effect declarations and directory grants separately](1202-effect-conformance.md)

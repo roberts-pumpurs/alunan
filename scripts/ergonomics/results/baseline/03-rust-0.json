@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "task": "03",
+  "language": "rust",
+  "repeat": 0,
+  "status": "passed",
+  "detail": "03 passed\n",
+  "private_ms": 677,
+  "observations": {
+    "elapsed_ms": 17405,
+    "tokens": null,
+    "compiler_iterations": 3,
+    "first_build_success": true,
+    "first_diagnostic": "rustc --edition=2021 --test -o check_decoder - <<'RUST'\nuse std::io::{Read, Write};\nuse std::process::{Command, Stdio};\nuse std::time::Duration;\n",
+    "repair_diff": "--- a/<anon>\n+++ b/<anon>\n@@ -16,8 +16,8 @@\n \n #[test]\n fn eof_at_each_byte() {\n-    let bytes = include_bytes!(\"examples/records.bin\");\n-    let expected = include_bytes!(\"examples/output.bin\");\n+    let bytes = std::fs::read(\"examples/records.bin\").unwrap();\n+    let expected = std::fs::read(\"examples/output.bin\").unwrap();\n     for i in 0..=bytes.len() {\n         let n = match i { 0..=4 => 0, 5..=6 => 4, 7..=10 => 5, _ => 8 };\n         check(&bytes[..i], if matches!(i,0|5|7|11) {0} else {2}, &expected[..n]);\n",
+    "apparent_success": true,
+    "workarounds": "The decoder built on the first attempt. The separate test program compiled from stdin could not resolve relative paths in include_bytes!, so the participant read the fixtures at runtime."
+  },
+  "observation_error": null
+}

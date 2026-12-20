@@ -1,0 +1,17 @@
+Darwin arm64
+Python 3.14.7
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+binary: rustc
+commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67
+commit-date: 2026-10-13
+host: aarch64-apple-darwin
+release: 1.99.1
+LLVM version: 23.1.1
+go version go1.26.8 darwin/arm64
+Apple clang version 21.0.0 (clang-2100.4.1.1)
+Target: arm64-apple-darwin27.0.0
+Thread model: posix
+InstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin
+ba51b38f12fce68688e56dcdf4767be7e498c5c2a926193fb75c02391ecbcdd9  alunan
+ 0:36  up 12 days, 12:29, 4 users, load averages: 33.52 31.42 32.36
+18

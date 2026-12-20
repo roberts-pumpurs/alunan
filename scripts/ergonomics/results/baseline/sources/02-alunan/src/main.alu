@@ -1,0 +1,147 @@
+use std::io::Stdin;
+use std::io::Stdout;
+
+fn main() -> Int needs Stdin, Stdout, Stall {
+    // At most 64 records of 16 letters, a space, 5 digits and LF.
+    let mut records = [0u8; 1472];
+    let mut used = 0;
+    // Skip leading zeros across reads. An empty digit span parses as zero.
+    let mut leading = false;
+    let mut chunk = [0u8; 512];
+    loop {
+        let n = match Stdin.read(&mut chunk) {
+            Ok(size) => size,
+            Err(_) => { return 1; },
+        };
+        if n == 0 { break; }
+        let mut i = 0;
+        while i < n {
+            let c = chunk[i];
+            if !leading || c != b'0' {
+                if used >= records.len() { return 1; }
+                records[used] = c;
+                used += 1;
+                leading = c == b' ';
+            }
+            i += 1;
+        }
+    }
+    report(&records[0..used])
+}
+
+fn key_at(data: Bytes, start: usize) -> Bytes {
+    if start >= data.len() { return b""; }
+    let mut end = start;
+    while end < data.len() && data[end] != b' ' {
+        end += 1;
+    }
+    &data[start..end]
+}
+
+fn compare(a: Bytes, b: Bytes) -> Int {
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        if a[i] < b[i] { return -1; }
+        if a[i] > b[i] { return 1; }
+        i += 1;
+    }
+    if a.len() < b.len() { return -1; }
+    if a.len() > b.len() { return 1; }
+    0
+}
+
+fn parse_count(digits: Bytes) -> usize {
+    let mut count = 0;
+    let mut i = 0;
+    while i < digits.len() {
+        let d = match digits[i] {
+            b'1' => 1,
+            b'2' => 2,
+            b'3' => 3,
+            b'4' => 4,
+            b'5' => 5,
+            b'6' => 6,
+            b'7' => 7,
+            b'8' => 8,
+            b'9' => 9,
+            _ => 0,
+        };
+        if count > 65535 / 10 { return 0; }
+        count = count * 10 + d;
+        i += 1;
+    }
+    count
+}
+
+fn report(data: Bytes) -> Int needs Stdout {
+    // Each pass totals the smallest key after the last one printed.
+    // The end offset stands for an empty key, before all valid keys.
+    let mut previous = data.len();
+    let mut pass = 0;
+    while pass < 64 {
+        pass += 1;
+        let after = key_at(data, previous);
+        let mut best = data.len();
+        let mut total = 0;
+        let mut pos = 0;
+        while pos < data.len() {
+            let start = pos;
+            let key = key_at(data, start);
+            if key.len() >= data.len() - pos { return 1; }
+            pos += key.len() + 1;
+            let digits = pos;
+            while pos < data.len() && data[pos] != b'\n' {
+                pos += 1;
+            }
+            let count = parse_count(&data[digits..pos]);
+            if pos >= data.len() { return 1; }
+            pos += 1;
+
+            if compare(key, after) > 0 {
+                let order = compare(key, key_at(data, best));
+                if best == data.len() || order < 0 {
+                    best = start;
+                    total = count;
+                } else if order == 0 {
+                    if total > 63 * 65535 || count > 65535 { return 1; }
+                    total += count;
+                }
+            }
+        }
+        if best == data.len() { break; }
+        if !write_all(key_at(data, best)) { return 1; }
+        if !write_total(total) { return 1; }
+        previous = best;
+    }
+    0
+}
+
+fn write_total(total: usize) -> Bool needs Stdout {
+    // Space, up to seven digits (64 * 65535), and LF.
+    let mut out = [0u8; 9];
+    out[8] = b'\n';
+    let mut pos = 8;
+    let mut n = total;
+    while pos > 1 {
+        pos -= 1;
+        out[pos] = b"0123456789"[n % 10];
+        n = n / 10;
+        if n == 0 { break; }
+    }
+    pos -= 1;
+    out[pos] = b' ';
+    write_all(&out[pos..9])
+}
+
+fn write_all(bytes: Bytes) -> Bool needs Stdout {
+    let mut pos = 0;
+    while pos < bytes.len() {
+        let n = match Stdout.write(&bytes[pos..bytes.len()]) {
+            Ok(size) => size,
+            Err(_) => { return false; },
+        };
+        if n == 0 { return false; }
+        pos += n;
+    }
+    true
+}

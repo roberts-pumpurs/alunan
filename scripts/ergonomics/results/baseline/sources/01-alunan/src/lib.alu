@@ -1,0 +1,41 @@
+use core::bytes::{equal, fieldEnd};
+
+pub fn inSkippedDirectory(path: Bytes) -> Bool {
+    let mut start = 0;
+    while start < path.len() {
+        let end = fieldEnd(path, start, b'/');
+        if end == path.len() { return false; }
+        if equal(&path[start..end], b"skip") { return true; }
+        start = end + 1;
+    }
+    false
+}
+
+pub fn pathLess(a: Bytes, b: Bytes) -> Bool {
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        if a[i] != b[i] { return a[i] < b[i]; }
+        i += 1;
+    }
+    a.len() < b.len()
+}
+
+pub fn contains(line: Bytes, word: Bytes) -> Bool {
+    if word.len() == 0 || word.len() > line.len() { return false; }
+    let mut i = 0;
+    while i <= line.len() - word.len() {
+        if equal(&line[i..i + word.len()], word) { return true; }
+        i += 1;
+    }
+    false
+}
+
+pub fn validWord(word: Bytes) -> Bool {
+    if word.len() == 0 || word.len() > 16 { return false; }
+    let mut i = 0;
+    while i < word.len() {
+        if word[i] < b'a' || word[i] > b'z' { return false; }
+        i += 1;
+    }
+    true
+}

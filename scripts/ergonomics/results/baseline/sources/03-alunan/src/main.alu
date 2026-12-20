@@ -1,0 +1,30 @@
+use std::io::{Stdin, Stdout, readExact};
+
+fn main() -> Int needs Stdin, Stdout, Stall {
+    let mut header = [0u8; 2];
+    let mut payload = [0u8; 1024];
+
+    loop {
+        let n = match Stdin.read(&mut header) {
+            Ok(count) => count,
+            Err(_) => { return 2; }
+        };
+        if n == 0 { return 0; }
+        match readExact(&mut header[n..header.len()]) {
+            Ok(_) => (),
+            Err(_) => { return 2; }
+        };
+
+        let length = widenUsize(header[0]) * 256 + widenUsize(header[1]);
+        if length > payload.len() { return 2; }
+        match readExact(&mut payload[0..length]) {
+            Ok(_) => (),
+            Err(_) => { return 2; }
+        };
+
+        match Stdout.line(&payload[0..length]) {
+            Ok(_) => (),
+            Err(_) => { return 2; }
+        };
+    }
+}

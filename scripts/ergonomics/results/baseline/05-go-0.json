@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "task": "05",
+  "language": "go",
+  "repeat": 0,
+  "status": "check_failed",
+  "detail": "05 failed failed job a: [Errno 54] Connection reset by peer\n",
+  "private_ms": 4972,
+  "observations": {
+    "elapsed_ms": 24885,
+    "tokens": null,
+    "compiler_iterations": 2,
+    "first_build_success": true,
+    "first_diagnostic": null,
+    "repair_diff": null,
+    "apparent_success": true,
+    "workarounds": ""
+  },
+  "observation_error": null
+}

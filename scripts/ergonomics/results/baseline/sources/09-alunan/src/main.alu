@@ -1,0 +1,100 @@
+use std::io::{Stdin, Stdout, writeAll};
+use std::fs::{PathPolicy, ReadDir, ReadFile, FsOpenRead, FsRead, FsClose};
+use std::fs::publish::{replaceFile, FsOpenWrite, FsCreate, FsRename, FsSync, FsWrite, FsRemove, FsClose as PublishClose};
+
+struct Store implements PathPolicy {
+    const pattern: Bytes = b"issue";
+}
+
+fn increment(digit: u8) -> u8 {
+    match digit {
+        b'0' => b'1',
+        b'1' => b'2',
+        b'2' => b'3',
+        b'3' => b'4',
+        b'4' => b'5',
+        b'5' => b'6',
+        b'6' => b'7',
+        b'7' => b'8',
+        _ => b'9',
+    }
+}
+
+fn main(dir: &ReadDir<Store>) -> Int needs Stdin, Stdout, Stall, FsOpenRead<Store>, FsRead<Store>, FsClose<Store>, FsOpenWrite, FsCreate, FsRename, FsSync, FsWrite, PublishClose, FsRemove {
+    // "allow " + 3 digits + space + 16 letters + LF.
+    let mut edit = [0u8; 27];
+    let mut size = 0;
+    while size < edit.len() {
+        let n = match Stdin.read(&mut edit[size..27]) {
+            Ok(n) => n,
+            Err(_) => { return 1; },
+        };
+        if n == 0 { return 1; }
+        size = size + n;
+        if edit[size - 1] == b'\n' { break; }
+    }
+    if edit[0] == b'd' { return 3; }
+
+    if size < 10 { return 1; }
+
+    // Four bytes include the separator even for a three-digit version.
+    let mut saved = [0u8; 4];
+    let mut file = match dir.openRead(b"issue") {
+        Ok(f) => move f,
+        Err(_) => { return 1; },
+    };
+    let result = file.read(&mut saved);
+    match ReadFile.close(move file) {
+        Ok(_) => {},
+        Err(_) => { return 1; },
+    };
+    let count = match move result {
+        Ok(n) => n,
+        Err(_) => { return 1; },
+    };
+
+    if count < 4 { return 1; }
+
+    let mut start = 6;
+    while start < 9 {
+        if edit[start] != b'0' { break; }
+        start = start + 1;
+    }
+    let mut i = 0;
+    while i < 3 {
+        if saved[i] != b'0' { break; }
+        i = i + 1;
+    }
+    let mut pos = start;
+    while i < 4 {
+        if saved[i] != edit[pos] { return 2; }
+        if saved[i] == b' ' { break; }
+        i = i + 1;
+        pos = pos + 1;
+    }
+
+    // Write the carry into the preceding space if all the digits are nines.
+    while pos > start {
+        pos = pos - 1;
+        if edit[pos] != b'9' {
+            edit[pos] = increment(edit[pos]);
+            break;
+        }
+        edit[pos] = b'0';
+        if pos == start {
+            start = start - 1;
+            edit[start] = b'1';
+            break;
+        }
+    }
+
+    let line = &edit[start..size];
+    match replaceFile(b"issue", line) {
+        Ok(_) => {},
+        Err(_) => { return 1; },
+    };
+    match writeAll(line) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}

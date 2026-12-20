@@ -1,0 +1,156 @@
+use std::net::*;
+use std::io::*;
+
+enum ResponseError { Invalid }
+
+fn sendRequest(stream: &TcpStream, host: Bytes) -> Result<Unit, SendFailure>
+    needs NetSend, Stall, Suspend {
+    sendAll(stream, b"GET / HTTP/1.1\r\nHost: ")?;
+    sendAll(stream, host)?;
+    sendAll(stream, b"\r\n\r\n")
+}
+
+fn whitespace(c: u8) -> Bool {
+    c == b' ' || c == b'\t'
+}
+
+fn appendDigit(length: usize, c: u8) -> Result<usize, ResponseError> {
+    let digit = match c {
+        b'0' => 0,
+        b'1' => 1,
+        b'2' => 2,
+        b'3' => 3,
+        b'4' => 4,
+        b'5' => 5,
+        b'6' => 6,
+        b'7' => 7,
+        b'8' => 8,
+        b'9' => 9,
+        _ => { return Err(ResponseError.Invalid); }
+    };
+    // floor(usize::MAX / 10) on the 64-bit target.
+    if length > 1844674407370955161 { return Err(ResponseError.Invalid); }
+    match checkedAdd(length * 10, digit) {
+        Ok(n) => Ok(n),
+        Err(_) => Err(ResponseError.Invalid)
+    }
+}
+
+fn advancePrefix(lower: Bytes, upper: Bytes, matched: usize, c: u8) -> usize {
+    if matched >= lower.len() || matched >= upper.len() { return 0; }
+    if c != lower[matched] && c != upper[matched] { return 0; }
+    matched + 1
+}
+
+enum HeaderPart { Status, Name, Length, Ignore }
+
+fn readHeaders(stream: &TcpStream, deadline: &ReadDeadline) -> Result<usize, ResponseError>
+    needs NetReceive, Stall, Suspend {
+    let ok = b"HTTP/1.1 200 ";
+    let lower = b"content-length:";
+    let upper = b"CONTENT-LENGTH:";
+    let mut part = HeaderPart.Status;
+    let mut matched = 0;
+    let mut length = 0;
+    let mut seenDigit = false;
+    let mut trailing = false;
+    let mut sawCR = false;
+    let mut buffer = [0u8; 4096];
+
+    // Stop at each newline so the first body bytes stay in the stream.
+    loop {
+        let count = match NetReceive.readUntilBefore(stream, deadline, b'\n', &mut buffer) {
+            Ok(n) => n,
+            Err(_) => { return Err(ResponseError.Invalid); }
+        };
+        if count == 0 || count > buffer.len() { return Err(ResponseError.Invalid); }
+        let mut i = 0;
+        while i < count {
+            let c = buffer[i];
+            if sawCR {
+                if c != b'\n' { return Err(ResponseError.Invalid); }
+                if part == HeaderPart.Name && matched == 0 {
+                    if !seenDigit { return Err(ResponseError.Invalid); }
+                    return Ok(length);
+                }
+                part = HeaderPart.Name;
+                matched = 0;
+                sawCR = false;
+            } else if c == b'\r' {
+                if part == HeaderPart.Status || (part == HeaderPart.Length && !seenDigit) {
+                    return Err(ResponseError.Invalid);
+                }
+                sawCR = true;
+            } else if c == b'\n' {
+                return Err(ResponseError.Invalid);
+            } else if part == HeaderPart.Status {
+                matched = advancePrefix(ok, ok, matched, c);
+                if matched == 0 { return Err(ResponseError.Invalid); }
+                if matched == ok.len() { part = HeaderPart.Ignore; }
+            } else if part == HeaderPart.Name {
+                matched = advancePrefix(lower, upper, matched, c);
+                if matched == 0 {
+                    part = HeaderPart.Ignore;
+                } else if matched == lower.len() {
+                    if seenDigit { return Err(ResponseError.Invalid); }
+                    part = HeaderPart.Length;
+                }
+            } else if part == HeaderPart.Length {
+                if whitespace(c) {
+                    trailing = seenDigit;
+                } else {
+                    if trailing { return Err(ResponseError.Invalid); }
+                    length = appendDigit(length, c)?;
+                    seenDigit = true;
+                }
+            }
+            i += 1;
+        }
+    }
+}
+
+fn streamBody(stream: &TcpStream, length: usize) -> Int
+    needs NetReceive, Stdout, Stall, Suspend {
+    let mut buffer = [0u8; 16384];
+    let mut remaining = length;
+    while remaining > 0 {
+        let limit = if remaining < buffer.len() { remaining } else { buffer.len() };
+        let count = match NetReceive.read(stream, &mut buffer[0..limit]) {
+            Ok(n) => n,
+            Err(_) => { return 2; }
+        };
+        if count == 0 || count > limit { return 2; }
+        match writeAll(&buffer[0..count]) {
+            Ok(_) => { remaining -= count; },
+            Err(_) => { return 2; }
+        }
+    }
+    0
+}
+
+fn fetch(host: Bytes, stream: &TcpStream) -> Int
+    needs NetSend, NetReceive, Stdout, Stall, Suspend {
+    match sendRequest(stream, host) {
+        Err(_) => { return 2; },
+        Ok(_) => {}
+    };
+    let deadline = match NetReceive.deadline(stream, 1500) {
+        Ok(d) => move d,
+        Err(_) => { return 2; }
+    };
+    match readHeaders(stream, &deadline) {
+        Ok(length) => streamBody(stream, length),
+        Err(_) => 2
+    }
+}
+
+fn main(args: &[Bytes]) -> Int
+    needs NetConnect, NetClose, NetSend, NetReceive, Stdout, Stall, Suspend {
+    if args.len() != 2 { return 2; }
+    // withConnection uses the same numeric address granted by ALUNAN_CONNECT.
+    let host = args[1];
+    match withConnection(bind(fetch, host)) {
+        Ok(code) => code,
+        Err(_) => 2
+    }
+}

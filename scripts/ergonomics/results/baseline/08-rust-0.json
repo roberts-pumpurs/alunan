@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "task": "08",
+  "language": "rust",
+  "repeat": 0,
+  "status": "passed",
+  "detail": "08 passed\n",
+  "private_ms": 1180,
+  "observations": {
+    "elapsed_ms": 21504,
+    "tokens": null,
+    "compiler_iterations": 2,
+    "first_build_success": true,
+    "first_diagnostic": null,
+    "repair_diff": null,
+    "apparent_success": true,
+    "workarounds": ""
+  },
+  "observation_error": null
+}

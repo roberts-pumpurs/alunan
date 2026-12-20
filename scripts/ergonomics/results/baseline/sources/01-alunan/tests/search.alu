@@ -1,0 +1,32 @@
+use solution::{contains, inSkippedDirectory, pathLess, validWord};
+
+fn testLiteralSubstring() -> Bool {
+    contains(b"train", b"rain")
+        && contains(b"rain rain", b"rain")
+        && !contains(b"Rain", b"rain")
+        && !contains(b"rai", b"rain")
+}
+
+fn testOnlySkipDirectoryComponents() -> Bool {
+    inSkippedDirectory(b"skip/file")
+        && inSkippedDirectory(b"a/skip/b/file")
+        && !inSkippedDirectory(b"a/skip")
+        && !inSkippedDirectory(b"a/skipping/file")
+        && !inSkippedDirectory(b"Skip/file")
+}
+
+fn testPathByteOrder() -> Bool {
+    pathLess(b"a", b"ab")
+        && pathLess(b"a.txt", b"a/b")
+        && pathLess(b"Z", b"a")
+        && !pathLess(b"a/b", b"a.txt")
+}
+
+fn testWordBounds() -> Bool {
+    validWord(b"a")
+        && validWord(b"abcdefghijklmnop")
+        && !validWord(b"abcdefghijklmnopq")
+        && !validWord(b"")
+        && !validWord(b"rain1")
+        && !validWord(b"Rain")
+}

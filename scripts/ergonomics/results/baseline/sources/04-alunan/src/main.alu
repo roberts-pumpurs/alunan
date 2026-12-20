@@ -1,0 +1,234 @@
+use core::bytes;
+use std::io::{Stdin, Stdout};
+
+enum Invalid { Json, Id, Title, Capacity }
+
+struct Parsed {
+    next: usize,
+    len: usize,
+}
+
+fn peek(src: Bytes, i: usize) -> u8 {
+    if i < src.len() { return src[i]; }
+    0u8
+}
+
+fn skip_space(src: Bytes, start: usize) -> usize {
+    let mut i = start;
+    while i < src.len() {
+        let c = src[i];
+        if c != b' ' && c != b'\t' && c != b'\r' && c != b'\n' { break; }
+        i = i + 1;
+    }
+    i
+}
+
+fn hex(c: u8) -> usize {
+    let digit = bytes::find(b"0123456789abcdef", c);
+    if digit < 16 { return digit; }
+    bytes::find(b"0123456789ABCDEF", c)
+}
+
+fn unicode_byte(digits: Bytes) -> Result<u8, Invalid> {
+    if digits.len() != 4 { return Err(Invalid.Json); }
+    let a = hex(digits[0]);
+    let b = hex(digits[1]);
+    let c = hex(digits[2]);
+    let d = hex(digits[3]);
+    if a >= 16 || b >= 16 || c >= 16 || d >= 16 { return Err(Invalid.Json); }
+    // A non-ASCII escape cannot match a required key or appear in a title.
+    if a != 0 || b != 0 || c >= 8 { return Ok(255u8); }
+    let code = c * 16 + d;
+    let controls = b"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f";
+    if code < 32 { return Ok(controls[code]); }
+    let printable = b" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\x7f";
+    Ok(printable[code - 32])
+}
+
+fn parse_string(src: Bytes, start: usize, dest: &mut [u8], title: Bool) -> Result<Parsed, Invalid> {
+    if start >= src.len() || src[start] != b'"' { return Err(Invalid.Json); }
+    let mut i = start + 1;
+    let mut n: usize = 0;
+    while i < src.len() {
+        let mut c = src[i];
+        i = i + 1;
+        if c == b'"' { return Ok(Parsed { next: i, len: n }); }
+        if c < 32u8 { return Err(Invalid.Json); }
+        if c == b'\\' {
+            if i >= src.len() { return Err(Invalid.Json); }
+            let esc = src[i];
+            i = i + 1;
+            if esc == b'u' {
+                if src.len() - i < 4 { return Err(Invalid.Json); }
+                c = unicode_byte(&src[i..i + 4])?;
+                i = i + 4;
+            } else {
+                let index = bytes::find(b"\"\\/bfnrt", esc);
+                if index >= 8 { return Err(Invalid.Json); }
+                c = b"\"\\/\x08\x0c\n\r\t"[index];
+            }
+        }
+        if title && c > 127u8 { return Err(Invalid.Title); }
+        if n >= dest.len() { return Err(Invalid.Capacity); }
+        dest[n] = c;
+        n = n + 1;
+    }
+    Err(Invalid.Json)
+}
+
+struct Id { start: usize, end: usize }
+
+fn parse_id(src: Bytes, offset: usize) -> Result<Id, Invalid> {
+    let mut start = offset;
+    // JSON integers are already decimal. Only -0 needs normalization.
+    if start < src.len() && src[start] == b'-' {
+        start = start + 1;
+        if peek(src, start) != b'0' { return Err(Invalid.Id); }
+    }
+    let mut i = start;
+    let mut value: usize = 0;
+    while i < src.len() {
+        let digit = bytes::find(b"0123456789", src[i]);
+        if digit == 10 { break; }
+        if i > start && value == 0 { return Err(Invalid.Id); }
+        value = value * 10 + digit;
+        if value > 65535 { return Err(Invalid.Id); }
+        i = i + 1;
+    }
+    if i == start { return Err(Invalid.Id); }
+    Ok(Id { start: start, end: i })
+}
+
+fn append(dest: &mut [u8], start: usize, data: Bytes) -> Result<usize, Invalid> {
+    let mut n = start;
+    let mut i: usize = 0;
+    while i < data.len() {
+        if n >= dest.len() { return Err(Invalid.Capacity); }
+        dest[n] = data[i];
+        i = i + 1;
+        n = n + 1;
+    }
+    Ok(n)
+}
+
+fn write_row(dest: &mut [u8], id: Bytes, title: Bytes) -> Result<usize, Invalid> {
+    let id_end = append(&mut dest, 0, id)?;
+    let mut n = append(&mut dest, id_end, b",\"")?;
+    let mut i: usize = 0;
+    while i < title.len() {
+        let c = title[i];
+        if c == b'"' {
+            n = append(&mut dest, n, b"\"")?;
+        }
+        if n >= dest.len() { return Err(Invalid.Capacity); }
+        dest[n] = c;
+        i = i + 1;
+        n = n + 1;
+    }
+    append(&mut dest, n, b"\"\n")
+}
+
+fn parse_object(src: Bytes, start: usize, dest: &mut [u8]) -> Result<Parsed, Invalid> {
+    let mut scratch = [0u8; 16384];
+    let mut title = [0u8; 16384];
+    let mut title_len: usize = 0;
+    let mut have_title = false;
+    let mut id_start: usize = 0;
+    let mut id_end: usize = 0;
+    let mut i = skip_space(src, start);
+    while i < src.len() {
+        let field_start = i;
+        let key = parse_string(src, i, &mut scratch, false)?;
+        if key.len > scratch.len() { return Err(Invalid.Capacity); }
+        let is_id = bytes::equal(&scratch[0..key.len], b"id");
+        let is_title = bytes::equal(&scratch[0..key.len], b"title");
+        let colon = skip_space(src, key.next);
+        if colon >= src.len() || src[colon] != b':' { return Err(Invalid.Json); }
+        i = skip_space(src, colon + 1);
+        if is_id {
+            if id_end != 0 { return Err(Invalid.Id); }
+            let id = parse_id(src, i)?;
+            id_start = id.start;
+            id_end = id.end;
+            i = id_end;
+        } else if is_title {
+            if have_title { return Err(Invalid.Title); }
+            let value = parse_string(src, i, &mut title, true)?;
+            have_title = true;
+            title_len = value.len;
+            i = value.next;
+        } else {
+            let extra = parse_string(src, i, &mut scratch, false)?;
+            i = extra.next;
+        }
+        i = skip_space(src, i);
+        if i >= src.len() { return Err(Invalid.Json); }
+        if src[i] == b'}' {
+            if id_start >= id_end || id_end > src.len() { return Err(Invalid.Id); }
+            if !have_title || title_len > title.len() { return Err(Invalid.Title); }
+            let n = write_row(&mut dest, &src[id_start..id_end], &title[0..title_len])?;
+            return Ok(Parsed { next: i + 1, len: n });
+        }
+        if src[i] != b',' { return Err(Invalid.Json); }
+        i = skip_space(src, i + 1);
+        if i <= field_start { return Err(Invalid.Json); }
+    }
+    Err(Invalid.Json)
+}
+
+fn convert(src: Bytes, dest: &mut [u8]) -> Result<usize, Invalid> {
+    let open = skip_space(src, 0);
+    if open >= src.len() || src[open] != b'[' { return Err(Invalid.Json); }
+    let mut i = skip_space(src, open + 1);
+    let mut n = append(&mut dest, 0, b"id,title\n")?;
+    let mut count: usize = 0;
+    while count < 64 {
+        if peek(src, i) == b']' { break; }
+        if count > 0 {
+            if i >= src.len() || src[i] != b',' { return Err(Invalid.Json); }
+            i = skip_space(src, i + 1);
+        }
+        if i >= src.len() || src[i] != b'{' { return Err(Invalid.Json); }
+        if n > dest.len() { return Err(Invalid.Capacity); }
+        let row = parse_object(src, i + 1, &mut dest[n..dest.len()])?;
+        if row.len > dest.len() - n { return Err(Invalid.Capacity); }
+        n = n + row.len;
+        count = count + 1;
+        i = skip_space(src, row.next);
+    }
+    if i >= src.len() || src[i] != b']' { return Err(Invalid.Json); }
+    if skip_space(src, i + 1) != src.len() { return Err(Invalid.Json); }
+    Ok(n)
+}
+
+fn main() -> Int needs Stdin, Stdout {
+    let mut buf = [0u8; 16385];
+    let mut len: usize = 0;
+    while len < buf.len() {
+        let n = match Stdin.read(&mut buf[len..buf.len()]) {
+            Ok(n) => n,
+            Err(_) => { return 2; },
+        };
+        if n == 0 { break; }
+        len = len + n;
+    }
+    if len >= buf.len() { return 2; }
+    // Even a doubled CSV quote takes no more space than its JSON escape.
+    // Reserve the input bound plus the nine-byte header.
+    let mut out = [0u8; 16393];
+    let size = match convert(&buf[0..len], &mut out) {
+        Ok(size) => size,
+        Err(_) => { return 2; },
+    };
+    if size > out.len() { return 2; }
+    let mut sent: usize = 0;
+    while sent < size {
+        let n = match Stdout.write(&out[sent..size]) {
+            Ok(n) => n,
+            Err(_) => { return 2; },
+        };
+        if n == 0 { return 2; }
+        sent = sent + n;
+    }
+    0
+}

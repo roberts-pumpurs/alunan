@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "task": "04",
+  "language": "alunan",
+  "repeat": 0,
+  "status": "passed",
+  "detail": "04 passed\n",
+  "private_ms": 901,
+  "observations": {
+    "elapsed_ms": 388455,
+    "tokens": null,
+    "compiler_iterations": 516,
+    "first_build_success": true,
+    "first_diagnostic": "src/main.alu:1: use mod and use in a package\n",
+    "repair_diff": "--- a/src/main.alu\n+++ b/src/main.alu\n@@ -1,4 +1,5 @@\n-import std.io\n+use std::io\n fn main() -> Int {\n+    io::println(\"hello\")\n     0\n }\n",
+    "apparent_success": true,
+    "workarounds": "Built the unchanged starter first. Probed imports and syntax in loops. Used byte tables to decode ASCII escapes and kept the original decimal ID digits. Replaced an unsuccessful Alunan test import with a shell script that invokes the executable."
+  },
+  "observation_error": null
+}

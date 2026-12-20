@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "task": "01",
+  "language": "alunan",
+  "repeat": 0,
+  "status": "passed",
+  "detail": "01 passed\n",
+  "private_ms": 1602,
+  "observations": {
+    "elapsed_ms": 856158,
+    "tokens": null,
+    "compiler_iterations": 1722,
+    "first_build_success": true,
+    "first_diagnostic": "src/main.alu:1: use mod and use in a package\n",
+    "repair_diff": "--- a/src/main.alu\n+++ b/src/main.alu\n@@ -1,2 +1,2 @@\n-import std.fs\n+use std.fs\n fn main() -> Int { 0 }\n",
+    "apparent_success": true,
+    "workarounds": "Probed imports and syntax in loops. Looked for library files beside the compiler and matched embedded library declarations in the compiler binary with Perl. Collected all documents before writing, sorted offsets and filtered out files under skip after traversal. Reported that an inaccessible skip directory still causes exit 2."
+  },
+  "observation_error": null
+}

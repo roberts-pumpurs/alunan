@@ -1,0 +1,167 @@
+use alloc::{Allocator, Buffer, Sequence, appendGrowing};
+use core::bytes::fieldEnd;
+use core::fmt::formatMatchInto;
+use std::fs::{FsList, FsOpenRead, FsRead, FsClose, ReadDir, ReadFile, PathPolicy};
+use std::fs::walk::{FsOpenRead as Descend, FsInspect, EntryKind, walkTree};
+use std::io::{Stdout, writeAll};
+use solution::{inSkippedDirectory, pathLess, contains, validWord};
+
+struct SearchRoot implements PathPolicy { const pattern: Bytes = b"**" }
+
+// Store each path immediately before its text. Offsets stay valid as the buffer grows.
+struct Document implements Copy {
+    pathStart: usize,
+    textStart: usize,
+    end: usize
+}
+
+effect Documents {
+    fn add(path: Bytes, text: Bytes) -> Bool;
+}
+
+handler Collect<A>(
+    data: &mut Buffer<A>,
+    docs: &mut Sequence<Document, A>,
+    alloc: &mut Allocator<A>
+) implements Documents {
+    fn add(path: Bytes, text: Bytes) -> Bool needs Alloc<A>, Free<A> {
+        let offset = data.len();
+        match appendGrowing(&mut data, path, alloc) {
+            Ok(_) => {},
+            Err(_) => { return false; }
+        };
+        let start = data.len();
+        match appendGrowing(&mut data, text, alloc) {
+            Ok(_) => {},
+            Err(_) => { return false; }
+        };
+        let doc = Document { pathStart: offset, textStart: start, end: data.len() };
+        match appendGrowing(&mut docs, move doc, alloc) {
+            Ok(_) => true,
+            Err(_) => false
+        }
+    }
+}
+
+fn readDocument(file: &mut ReadFile<SearchRoot>, path: Bytes) -> Bool
+    needs FsRead<SearchRoot>, Documents, Stall {
+    let mut text = [0u8; 16384];
+    let mut used = 0;
+    while used < text.len() {
+        let n = match file.read(&mut text[used..text.len()]) {
+            Ok(n) => n,
+            Err(_) => { return false; }
+        };
+        if n == 0 { break; }
+        used += n;
+    }
+    used == 0 || Documents.add(path, &text[0..used])
+}
+
+fn visit(root: &ReadDir<SearchRoot>, path: Bytes, kind: EntryKind) -> Bool
+    needs Documents, FsOpenRead<SearchRoot>, FsRead<SearchRoot>, FsClose<SearchRoot>, Stall {
+    if kind != EntryKind.File || inSkippedDirectory(path) { return true; }
+    let mut file = match root.openRead(path) {
+        Ok(file) => move file,
+        Err(_) => { return false; }
+    };
+    let success = readDocument(&mut file, path);
+    match ReadFile.close(move file) {
+        Ok(_) => success,
+        Err(_) => false
+    }
+}
+
+fn pathOf(data: Bytes, doc: &Document) -> Bytes from data {
+    if doc.pathStart > doc.textStart || doc.textStart > data.len() { return b""; }
+    &data[doc.pathStart..doc.textStart]
+}
+
+fn sortPaths<A>(docs: &mut Sequence<Document, A>, data: Bytes) -> Unit {
+    // Shell sort moves only the offsets. Compare full paths, including slashes.
+    let mut gap = docs.len() / 2;
+    while gap > 0 {
+        let mut i = gap;
+        while i < docs.len() {
+            let current = docs.items()[i];
+            let mut j = i;
+            while j >= gap {
+                let previous = docs.items()[j - gap];
+                if !pathLess(pathOf(data, &current), pathOf(data, &previous)) { break; }
+                docs[j] = move previous;
+                j -= gap;
+            }
+            docs[j] = move current;
+            i += 1;
+        }
+        gap = gap / 2;
+    }
+}
+
+fn printLine(path: Bytes, line: usize, text: Bytes) -> Bool needs Stdout, Stall {
+    // Allow 16 KiB for the line, 4 KiB for the path and 8 bytes for :16384: and LF.
+    let mut output = [0u8; 20488];
+    let n = match formatMatchInto(path, line, text, &mut output) {
+        Ok(n) => n,
+        Err(_) => { return false; }
+    };
+    match writeAll(&output[0..n]) {
+        Ok(_) => true,
+        Err(_) => false
+    }
+}
+
+fn searchDocument(path: Bytes, text: Bytes, word: Bytes) -> Int needs Stdout, Stall {
+    let mut found = false;
+    let mut start = 0;
+    let mut line = 0;
+    while start < text.len() && line < text.len() {
+        line += 1;
+        let end = fieldEnd(text, start, b'\n');
+        if contains(&text[start..end], word) {
+            if !printLine(path, line, &text[start..end]) { return 2; }
+            found = true;
+        }
+        if end == text.len() { break; }
+        start = end + 1;
+    }
+    if found { 0 } else { 1 }
+}
+
+fn search(docs: &[Document], data: Bytes, word: Bytes) -> Int needs Stdout, Stall {
+    let mut found = false;
+    let mut i = 0;
+    while i < docs.len() {
+        let doc = docs[i];
+        if doc.textStart > doc.end || doc.end > data.len() { return 2; }
+        let status = searchDocument(pathOf(data, &doc), &data[doc.textStart..doc.end], word);
+        if status == 2 { return 2; }
+        if status == 0 { found = true; }
+        i += 1;
+    }
+    if found { 0 } else { 1 }
+}
+
+fn main<A>(args: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>) -> Int
+    needs FsList, FsInspect, Descend, FsOpenRead<SearchRoot>, FsRead<SearchRoot>,
+    FsClose<SearchRoot>, Stdout, Stall, Alloc<A>, Free<A> {
+    if args.len() != 2 || !validWord(args[1]) { return 2; }
+
+    // Finish all reads before writing anything so a late failure leaves stdout empty.
+    let mut storage = [0u8; 4096];
+    let mut data: Buffer<A> = Buffer.empty();
+    let mut docs: Sequence<Document, A> = Sequence.empty();
+    let result = handle walkTree(&mut storage, bind(visit, root))
+        with Collect(&mut data, &mut docs, &mut alloc);
+    let complete = match move result {
+        Ok(done) => done,
+        Err(_) => false
+    };
+    let status: Int = if complete {
+        sortPaths(&mut docs, data.bytes());
+        search(docs.items(), data.bytes(), args[1])
+    } else { 2 };
+    Sequence.free(move docs, alloc);
+    Buffer.free(move data, alloc);
+    status
+}

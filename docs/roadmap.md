@@ -350,6 +350,12 @@ attempt gets its own project. A private runner rebuilds the submission
 and checks its behavior. The controls test the runner. Only fresh
 agent attempts count toward the comparison.
 
+In the [first 30 attempts](adr/1003-agent-baseline.md), 28 submissions
+passed. The Alunan broadcast server exited before listening. The Go
+scheduler reset a connection on failure, a case where the prompt left
+shutdown behavior unspecified. Nine Alunan attempts hit an import
+diagnostic first. Each task had one attempt per language.
+
 The [caller audit](research/language-audit.md) found 91 enum declarations
 and 206 matches. They now use [one comma rule](adr/1001-language-audit.md)
 without source changes. A rejected `&state` in the scheduler now points

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "task": "07",
+  "language": "alunan",
+  "repeat": 0,
+  "status": "passed",
+  "detail": "07 passed\n",
+  "private_ms": 1941,
+  "observations": {
+    "elapsed_ms": 166037,
+    "tokens": null,
+    "compiler_iterations": 238,
+    "first_build_success": true,
+    "first_diagnostic": "src/main.alu:1: expected ; after use\n",
+    "repair_diff": "--- a/src/main.alu\n+++ b/src/main.alu\n@@ -1,5 +1,5 @@\n-use std.io\n+use std::io;\n fn main() -> Int {\n-    let x = io.stdin()\n+    let x = io.stdin();\n     0\n }\n",
+    "apparent_success": true,
+    "workarounds": "Built the unchanged starter first. Probed names and signatures in loops. The submitted program rescans the committed log for each key and writes slices of the last matching put record."
+  },
+  "observation_error": null
+}

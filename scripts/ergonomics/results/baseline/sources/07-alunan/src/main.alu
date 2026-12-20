@@ -1,0 +1,110 @@
+use std::io::{Stdin, Stdout};
+
+fn committed_len(log: Bytes) -> usize {
+    let mut end = 0;
+    let mut start = 0;
+    let mut i = 0;
+    while i < log.len() {
+        if log[i] == b'\n' {
+            if start < log.len() && log[start] == b'c' {
+                end = i + 1;
+            }
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    end
+}
+
+// Both mutation commands have a four-byte prefix, including the space.
+fn key_start(log: Bytes, start: usize) -> usize {
+    if start < log.len() && log.len() - start >= 4 {
+        start + 4
+    } else {
+        log.len()
+    }
+}
+
+// Both a space (put) and LF (del) end the key.
+fn key_less(log: Bytes, left: usize, right: usize) -> Bool {
+    let mut i = key_start(log, left);
+    let mut j = key_start(log, right);
+    while i < log.len() && j < log.len() {
+        let a = log[i];
+        let b = log[j];
+        if a < b'a' { return b >= b'a'; }
+        if a != b { return a < b; }
+        i = i + 1;
+        j = j + 1;
+    }
+    false
+}
+
+// Choose the smallest key after previous. On ties the last operation wins.
+fn next_record(log: Bytes, previous: usize) -> usize {
+    let mut best = log.len();
+    let mut line_start = true;
+    let mut i = 0;
+    while i < log.len() {
+        if line_start && log[i] != b'c' {
+            let after = previous == log.len() || key_less(log, previous, i);
+            if after && (best == log.len() || !key_less(log, best, i)) {
+                best = i;
+            }
+        }
+        line_start = log[i] == b'\n';
+        i = i + 1;
+    }
+    best
+}
+
+// A put record already contains the output line immediately after "put ".
+fn write_entry(log: Bytes, start: usize) -> Bool needs Stdout {
+    let mut sent = key_start(log, start);
+    let mut end = sent;
+    while end < log.len() && log[end] != b'\n' {
+        end = end + 1;
+    }
+    if end >= log.len() { return false; }
+    end = end + 1;
+    while sent < end {
+        let n = match Stdout.write(&log[sent..end]) {
+            Ok(n) => n,
+            Err(_) => { return false; },
+        };
+        if n == 0 { return false; }
+        sent = sent + n;
+    }
+    true
+}
+
+fn recover(log: Bytes) -> Int needs Stdout {
+    // log.len() marks the absence of a record.
+    let mut previous = log.len();
+    let mut count = 0;
+    while count < 64 {
+        let start = next_record(log, previous);
+        if start >= log.len() { break; }
+        if log[start] == b'p' && !write_entry(log, start) { return 1; }
+        previous = start;
+        count = count + 1;
+    }
+    0
+}
+
+fn main() -> Int needs Stdin, Stdout {
+    // 64 records of at most 38 bytes each, including LF.
+    let mut log = [0u8; 2432];
+    let mut used = 0;
+    while used < log.len() {
+        let n = match Stdin.read(&mut log[used..log.len()]) {
+            Ok(n) => n,
+            Err(_) => { return 1; },
+        };
+        if n == 0 { break; }
+        used = used + n;
+    }
+    let end = committed_len(&log[0..used]);
+    if end > used { return 1; }
+    recover(&log[0..end])
+}

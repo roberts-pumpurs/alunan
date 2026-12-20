@@ -1,0 +1,62 @@
+use std::io::Stdout;
+use std::net::*;
+
+fn succeeded(stream: &TcpStream) -> Bool needs NetReceive, Stall, Suspend {
+    let mut reply = [0u8; 3];
+    match readExact(stream, &mut reply) {
+        Ok(_) => {
+            if reply[0] == b'f' {
+                // Consume the remaining "l\n" of a fragmented failure reply.
+                let mut tail = [0u8; 2];
+                let _ = readExact(stream, &mut tail);
+                return false;
+            }
+            reply[0] == b'o' && reply[1] == b'k' && reply[2] == b'\n'
+        },
+        Err(_) => false,
+    }
+}
+
+fn exchange(request: Bytes, stream: &TcpStream) -> Bool needs NetSend, NetReceive, Stall, Suspend {
+    match sendAll(stream, request) {
+        Ok(_) => succeeded(stream),
+        Err(_) => false,
+    }
+}
+
+fn runJob(request: Bytes) -> Bool needs NetConnect, NetClose, NetSend, NetReceive, Stall, Suspend {
+    match withConnection(bind(exchange, request)) {
+        Ok(ok) => ok,
+        Err(_) => false,
+    }
+}
+
+fn runPair(a: &TcpStream) -> Bool needs NetConnect, NetClose, NetSend, NetReceive, Stall, Suspend {
+    match sendAll(a, b"a\n") {
+        Ok(_) => {
+            let bOk = runJob(b"b\n");
+            let aOk = succeeded(a);
+            aOk && bOk
+        },
+        Err(_) => false,
+    }
+}
+
+fn main(args: &[Bytes]) -> Int
+    needs NetConnect, NetClose, NetSend, NetReceive, Stall, Suspend, Stdout {
+    // The host binds withConnection to the numeric address in ALUNAN_CONNECT.
+    if args.len() != 2 {
+        return 2;
+    }
+    let ready = match withConnection(runPair) {
+        Ok(ok) => ok,
+        Err(_) => false,
+    };
+    if !ready || !runJob(b"c\n") {
+        return 2;
+    }
+    match Stdout.line(b"ok") {
+        Ok(_) => 0,
+        Err(_) => 2,
+    }
+}
