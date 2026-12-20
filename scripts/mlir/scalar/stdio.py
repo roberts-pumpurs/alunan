@@ -238,11 +238,6 @@ class Emitter:
     def compare(self, pred, a, b):
         return self.value(f"arith.cmpi {pred}, {a}, {b} : i64")
 
-    def guard(self, test):
-        label = f"^valid{len(self.lines)}"
-        self.op(f"cf.cond_br {test}, {label}, ^invalid")
-        self.lines.append(f"  {label}:")
-
     def pointer(self, base, offset):
         data = self.load(base, ty=PTR)
         return self.value(f"llvm.getelementptr {data}[{offset}] : ({PTR}, i64) -> {PTR}, i8")
@@ -351,7 +346,7 @@ class Emitter:
                 if ty != "usize":
                     raise ValueError(f"unsupported arithmetic on {ty}")
                 kind = "addi" if op == "+" else "subi"
-                result = self.value(f"arith.{kind} {a}, {b} : i64")
+                result = self.value(f"arith.{kind} {a}, {b} overflow<nuw> : i64")
             else:
                 pred = PREDICATES[op]
                 if pred not in ("eq", "ne"):
@@ -364,10 +359,8 @@ class Emitter:
             if self.types[base] not in ("[u8]", "Bytes") or ty not in ("[u8]", "Bytes"):
                 raise ValueError(f"unsupported slice at {self.loc}")
             lo, hi = self.load(start), self.load(end)
-            self.guard(self.compare("ule", lo, hi))
-            self.guard(self.compare("ule", hi, self.load(base, 1)))
             self.store(dest, self.pointer(base, lo), ty=PTR)
-            self.store(dest, self.value(f"arith.subi {hi}, {lo} : i64"), 1)
+            self.store(dest, self.value(f"arith.subi {hi}, {lo} overflow<nuw> : i64"), 1)
         elif m := re.fullmatch(r"(v\d+)\[(v\d+)\](?: = (v\d+))?", rhs):
             base, index, src = m.groups()
             if self.types[base] not in ("[u8]", "Bytes", ARGV) or self.types[index] != "usize":
@@ -375,7 +368,6 @@ class Emitter:
             if src and (self.types[base] != "[u8]" or self.types[src] != "u8"):
                 raise ValueError(f"unsupported store at {self.loc}")
             offset = self.load(index)
-            self.guard(self.compare("ult", offset, self.load(base, 1)))
             if self.types[base] == ARGV:
                 self.runtime("argument", dest, base, index)
             else:
@@ -507,18 +499,18 @@ class Emitter:
                     self.store("out", self.const(0))
                     self.op("func.return")
                 else:
-                    self.op("cf.br ^invalid")
+                    self.call("@abort", [])
+                    self.op("llvm.unreachable")
             else:
                 raise ValueError(f"unsupported terminator {op}")
-        self.lines.append("  ^invalid:")
-        self.call("@abort", [])
-        self.op("llvm.unreachable")
         self.lines.append(f"  }} {self.fn.loc}")
         return "\n".join(self.lines)
 
 
-def lower(dump, source):
-    graph = darwin_arm64_graph(dump)
+def lower(source, out, binary=None):
+    checked = dump(source, "dump-ir", binary)
+    graph = darwin_arm64_graph(checked)
+    (out / "checked.dump").write_text(checked)
     functions = [parse(text, source) for text in graph.strip().split("\n\n")]
     (main,) = [f for f in functions if f.name.startswith("main#")]
     if list(main.params.values()) not in ([], [ARGV], [ARGV, "Allocator"]) or main.result != "Int":
@@ -552,10 +544,8 @@ def dump(source, action, binary=None):
 
 def build(source, out, binary=None):
     out.mkdir(parents=True)
-    graph = dump(source, "dump-ir", binary)
-    (out / "checked.dump").write_text(graph)
     mlir = out / "program.mlir"
-    mlir.write_text(lower(graph, source))
+    mlir.write_text(lower(source, out, binary))
     with (out / "object.jsonl").open("w") as log:
         sp.run(
             [sys.executable, "-B", HERE.parent / "object.py", mlir, out],

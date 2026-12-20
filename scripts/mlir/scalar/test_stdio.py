@@ -3,6 +3,7 @@
 import os
 import runpy
 import subprocess as sp
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,11 +23,30 @@ def binaries(source, out):
 
 class Examples(unittest.TestCase):
     def test_unsupported_host_operation(self):
-        source = Path("examples/line.alu")
-        graph = stdio.dump(source, "dump-ir")
-        altered = graph.replace("zzAluHostStdout.line via", "zzAluHostStdout.write via")
-        with self.assertRaisesRegex(ValueError, "unsupported host request"):
-            stdio.lower(altered, source)
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "write.alu"
+            source.write_text("""use std::io::Stdout;
+fn main() -> Int needs Stdout {
+    discard Stdout.write(b"hello");
+    0
+}
+""")
+            with self.assertRaisesRegex(ValueError, "unsupported host request"):
+                stdio.build(source, Path(work) / "out")
+
+    def test_bounds_checked_before_lowering(self):
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "invalid.alu"
+            source.write_text(Path("examples/grep.alu").read_text().replace("argv[1]", "argv[2]"))
+            out = Path(work) / "out"
+            proc = sp.run(
+                [sys.executable, "-B", stdio.__file__, source, out],
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn(b"cannot prove", proc.stderr)
+            self.assertFalse((out / "program.mlir").exists())
 
     def test_streams(self):
         for name in ("grep", "stream", "line", "capture"):
