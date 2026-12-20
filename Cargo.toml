@@ -5,6 +5,9 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 
+[features]
+mlir-only = []
+
 [build-dependencies]
 blake3 = "1.8.7"
 lalrpop = { version = "0.23.2", default-features = false }

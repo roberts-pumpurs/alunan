@@ -10,7 +10,9 @@ pub const MLIR_TOOLS: &[&str] = &["alunan-opt", "mlir-translate", "llvm-link", "
 // Resolve the whole toolchain together. A partial installation must never
 // pick up a different LLVM version from PATH.
 pub fn tool_dir() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("cannot locate compiler: {e}"))?;
+    let exe = std::env::current_exe()
+        .and_then(|path| path.canonicalize())
+        .map_err(|e| format!("cannot locate compiler: {e}"))?;
     if let Some(bin) = exe.parent().filter(|dir| dir.ends_with("bin")) {
         return Ok(bin.with_file_name("libexec").join("alunan"));
     }

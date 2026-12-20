@@ -23,6 +23,13 @@ alunan="$HOME/.local/bin/alunan"
 "$alunan" check examples/grep.alu
 "$alunan" build examples/grep.alu -o "$work/default"
 "$alunan" build --backend mlir examples/grep.alu -o "$work/mlir"
+for backend in c llvm; do
+    if "$alunan" build --backend "$backend" examples/grep.alu -o "$work/other" 2>"$work/error"; then
+        echo "unexpected release backend $backend" >&2
+        exit 1
+    fi
+    grep -q 'only builds with MLIR' "$work/error"
+done
 printf 'bark\n' > "$work/expected"
 for command in "$work/default" "$work/mlir"; do
     printf 'bark\noak\n' | "$command" ark > "$work/output"

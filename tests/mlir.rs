@@ -97,3 +97,31 @@ fn explicit_backend_is_not_an_application_argument() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("expected --backend"));
     }
 }
+
+#[cfg(feature = "mlir-only")]
+#[test]
+fn release_never_selects_a_comparison_backend() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("main.alu"), "fn main() -> Int { 0 }").unwrap();
+    for (flag, value, reason) in [
+        ("--backend", "c", "only builds with MLIR"),
+        ("--backend", "llvm", "only builds with MLIR"),
+        (
+            "--target",
+            "wasm32-wasip2",
+            "LLVM object generation is unavailable",
+        ),
+    ] {
+        let out = Command::new(ALUNAN)
+            .current_dir(dir.path())
+            .args(["build", flag, value, "main.alu", "-o", "command"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(reason),
+            "{out:?}"
+        );
+        assert!(!dir.path().join("command").exists());
+    }
+}

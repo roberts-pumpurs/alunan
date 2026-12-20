@@ -79,6 +79,11 @@ def verify(package):
     pilot = package / "examples/grep.alu"
     env = dict(HOME=str(package.parent), PATH="/nonexistent", LC_ALL="C")
     sp.run([compiler, "check", pilot], cwd=package, env=env, check=True)
+    # Exercise the same indirection as ~/.local/bin/alunan after an upgrade.
+    link = package.parent / ".local/bin/alunan"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(compiler)
+    compiler = link
     native = package.parent / "grep"
     build = sp.run([compiler, "build", pilot, "-o", native, "--trace"], cwd=package.parent,
                    env=dict(env, PATH="/usr/bin:/bin"), stderr=sp.PIPE, text=True)

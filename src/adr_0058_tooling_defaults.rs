@@ -99,6 +99,12 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
             "--backend" if matches!(cmd, "build" | "run") && opts.backend.is_none() => {
                 opts.backend = Some(match iter.next().and_then(|v| v.to_str()) {
                     Some("mlir") => Codegen::Mlir,
+                    _ if cfg!(feature = "mlir-only") => {
+                        return Err(
+                            "expected --backend mlir, this distribution only builds with MLIR"
+                                .into(),
+                        );
+                    }
                     Some("c") => Codegen::C,
                     Some("llvm") => Codegen::Llvm,
                     _ => return Err("expected --backend c, mlir or llvm".into()),
@@ -268,7 +274,7 @@ impl Checked {
         let target = targets::current().name;
         let program = &self.program;
         let trace = opts.trace;
-        let default = if targets::current().backend.uses_mlir() {
+        let default = if cfg!(feature = "mlir-only") || targets::current().backend.uses_mlir() {
             Codegen::Mlir
         } else {
             Codegen::C

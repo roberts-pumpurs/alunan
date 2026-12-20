@@ -26,5 +26,5 @@ export CARGO_TARGET_DIR="$PWD/target/package-build"
 export CFLAGS="-ffile-prefix-map=$HOME=/builder"
 export CXXFLAGS="$CFLAGS"
 export RUSTFLAGS="--remap-path-prefix=$HOME=/builder"
-cargo build --locked --release
+cargo build --locked --release --features mlir-only
 python3 scripts/package-macos.py "$CARGO_TARGET_DIR/release/alunan"

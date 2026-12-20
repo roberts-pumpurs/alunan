@@ -114,6 +114,15 @@ pub fn list() -> Result<String, String> {
     let dir = llvm::tool_dir()?;
     let mut out = String::new();
     for target in TARGETS {
+        if cfg!(feature = "mlir-only") && !target.backend.uses_mlir() {
+            writeln!(
+                out,
+                "{}  {}-bit little-endian  check only",
+                target.name, target.bits
+            )
+            .unwrap();
+            continue;
+        }
         let tools: &[&str] = match target.backend {
             Backend::Darwin => &["xcrun"],
             Backend::Linux(_) | Backend::Thumb => &["zig"],
