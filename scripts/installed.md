@@ -1,7 +1,12 @@
 # Alunan for arm64 macOS
 
-Run these commands in the extracted directory. The compiler includes
-the interpreter, constraint solver, byte operations and host services.
+Use this archive on an Apple silicon Mac running macOS 27 or later.
+You can move the extracted directory. Keep `bin/` and `libexec/` together.
+The compiler finds its LLVM and MLIR tools in `libexec/alunan/`.
+You don't need Nix, Rust or a separate LLVM installation.
+
+Run these commands in the extracted directory. Checking source and
+running this example in the interpreter need no developer tools.
 
 ```sh
 bin/alunan check examples/grep.alu
@@ -19,9 +24,10 @@ bin/alunan build examples/grep.alu -o grep --trace
 printf 'bark\noak\n' | ./grep ark
 ```
 
-The executable runs without Alunan. The tool versions used for this
-compiler build are in `macos-toolchain.txt`. Dependency notices are
-in `notices/`.
+The trace shows which tools Alunan used to build `grep`. The executable
+runs without Alunan. See `macos-toolchain.txt` for the compiler build
+versions, `LICENSE-MIT` and `LICENSE-APACHE` for Alunan's licenses,
+and `notices/` for dependency licenses.
 
 ## Build the WebSocket example
 

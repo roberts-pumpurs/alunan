@@ -1,4 +1,5 @@
-rustc 1.96.1 (31fca3adb 2026-06-26)
-cargo 1.96.1 (356927216 2026-06-26)
-Apple clang version 21.0.0 (clang-2100.4.1.1)
-macOS SDK 27.2
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+cargo 1.99.1 (5f94df478 2026-08-27)
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+macOS SDK 27.3
+LLVM version 23.1.8
