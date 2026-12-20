@@ -39,105 +39,80 @@ program had one fresh build per backend, C first. Across nine programs
 the median build took 389 ms with C and 329 ms with LLVM. Filesystem
 caches and build order limit what we can infer from those times.
 
-## MLIR EmitC backend
+## Alunan MLIR
 
-Which code decides whether `grep` releases the buffer after a failed write?
-Run these commands from the repository root in `nix develop`.
-
-```sh
-cargo build --release --locked
-export ALUNAN="$PWD/target/release/alunan"
-"$ALUNAN" dump-ir examples/grep.alu > target/grep.ir
-"$ALUNAN" dump-mlir examples/grep.alu > target/grep.mlir
-rg -n 'fn search|try |Buffer.free' target/grep.ir
-rg -n 'emitc.func|cf.cond_br|release\(' target/grep.mlir
-mlir-translate --mlir-to-cpp --declare-variables-at-top target/grep.mlir > target/functions.c
-```
-
-Find the function number for `search` in the checked graph. Follow its
-error edge to the cleanup block. In the corresponding MLIR function,
-`cf.cond_br` sends success through a block that extracts the payload.
-Failure skips that block. Follow the failure edge to the call to `release`.
-The module contains application functions. Their prototypes, runtime types,
-host providers and launcher come from the compiler during linking.
-
-The [driver](../../src/adr_0058_tooling_defaults.rs) passes the checked
-program to [native generation](../../src/adr_0039_native_backend/mod.rs).
-Search for `fn generate` and `host_adapter`. The two backends share
-target layouts and the code that binds services, Rust imports and grants.
-The [MLIR emitter](../../src/adr_0039_native_backend/emitc.rs) consumes
-the typed bodies after proof erasure. It never reparses the printed graph.
-Alunan has already proved index bounds and slice ordering for those bodies.
-
-The emitter uses [EmitC](https://mlir.llvm.org/docs/Dialects/EmitC/)
-and [control flow](https://mlir.llvm.org/docs/Dialects/ControlFlowDialect/).
-Direct calls carry parameter and return types. Scalar operations distinguish
-unsigned widths, signed values and target-sized indices. Handlers can write
-through captures, so loads read the current value of a slot. The indexed
-address at zero represents a single slot. LLVM 23.1.8's C translator
-cannot emit a standalone dereference with declarations at the top of
-a multi-block function.
-
-Many instructions still use `emitc.verbatim` for the shared C operations,
-including aggregate construction, byte views and indirect handler calls.
-MLIR cannot inspect the reads and writes inside those strings. Clang or
-Zig performs the final optimization. The older [direct LLVM
-experiment](scalar/README.md) supports a smaller subset. A missing or
-failing translator stops an MLIR build before the compiler replaces
-the destination.
-
-## Compare C and MLIR EmitC
+Follow the [build instructions](../../README.md#compile-with-llvm-or-mlir)
+to set `ALUNAN`. The development shell builds `alunan-opt`. To build
+it separately, set `MLIR_DIR` and `LLVM_DIR` to the directories containing
+`MLIRConfig.cmake` and `LLVMConfig.cmake` from the same 23.1.8 build.
 
 ```sh
-python3 -B scripts/mlir/examples.py --list
-python3 -B scripts/mlir/examples.py
-python3 -B scripts/mlir/scalar/test_stdio.py Compiler
-python3 -B scripts/mlir/scalar/bench_stdio.py --compiler target/compiler-pairs
+cmake -S src/adr_0039_native_backend/mlir -B target/alunan-opt -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DMLIR_DIR="$MLIR_DIR" -DLLVM_DIR="$LLVM_DIR"
+cmake --build target/alunan-opt
+export PATH="$PWD/target/alunan-opt:$PATH"
 ```
 
-The build comparison copies tracked examples to temporary directories,
-selects each package binary under `--locked` and uses Thumb for the four
-firmware roots. It expects both compilers to reject the HTTP supervision
-probe. Rust packages require their pinned rustup toolchains and cached
-crates under `~/.cache/alunan/cargo-v1`. The script copies the registry
-into a private home and runs offline. It does not launch servers.
+Which reads in the name scan need a bounds check? Look for
+`alunan.slice` and `alunan.byte` in the first dump. Follow the length
+of the slice into the loop in `find`. [ADR 1308](../../docs/adr/1308-alunan-mlir.md)
+explains how the checker justifies the load and how the
+[optimizer](../../src/adr_0039_native_backend/mlir/opt.cpp) lowers it.
 
-The behavior tests compare streams and exit codes, including failed I/O,
-high bytes, long lines and scheduler events. The arm64 macOS benchmark
-builds each backend once with a fresh home, then verifies each timed run.
-Use a new output directory. Environment load and filesystem caches can
-affect both timings.
+```sh
+"$ALUNAN" dump-mlir scripts/mlir/scalar/fixtures/dynamic-slices.alu > target/scan.mlir
+alunan-opt --alunan-to-llvm --mlir-print-debuginfo target/scan.mlir -o target/scan-lowered.mlir
+mlir-translate --mlir-to-llvmir target/scan-lowered.mlir -o target/scan.ll
+opt -passes=verify -disable-output target/scan.ll
+```
 
-### Results on arm64 macOS
+These commands produce the application module. Use `build --backend mlir`
+to link the launcher and runtime, optimize the complete module and
+generate a native executable. This backend supports arm64 macOS and the
+Thumb weather board. Linux and WASI builds still require the C backend.
 
-At revision `f8650697`, both backends built 75 macOS programs,
-including 13 Rust bridge callers, and four Thumb firmware images.
-Both rejected `issue-http/probes/serve-tool.alu` because a worker
-cannot supervise a child. This covers all 80 entries in the inventory.
-The comparison checks compilation and the expected diagnostic. It
-does not establish the behavior of every program on every host.
+### Compare C and MLIR
 
-The example sweep used the LLVM 23.1.8 translation driver with only
-the EmitC translation registered. The [paired measurements](compiler-arm64-macos.json)
-used the full upstream `mlir-translate` built from the same
-[release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8).
-Both paths used Apple Clang 21.0.0 for the final macOS executable.
+```sh
+python3 -B scripts/mlir/examples.py --backend mlir
+python3 -B scripts/mlir/test_dialect.py
+python3 -B scripts/mlir/scalar/test_stdio.py Compiler LLVM
+python3 -B scripts/mlir/scalar/bench_stdio.py --compiler target/dialect-pairs
+(cd examples/weather && python3 -B verify.py "$ALUNAN" --backend mlir)
+```
 
-On an M5 Max, median elapsed milliseconds for ten launches per backend
-on 8 MiB of input were as follows.
+The example comparison builds each package binary under `--locked`.
+Rust packages require their pinned rustup toolchains and cached crates
+under `~/.cache/alunan/cargo-v1`. The script copies the registry into
+a private home and runs offline. It does not launch servers.
+The weather verifier uses pyelftools 0.32 and Unicorn 2.1.4.
 
-| Program | C | MLIR EmitC |
+At revision `020a63c5`, both backends built 75 arm64 macOS programs
+and four Thumb images. Both rejected `issue-http/probes/serve-tool.alu`
+because a worker cannot supervise a child. The stream tests compare
+output and exit codes for failed I/O, high bytes, long lines and
+scheduler events. The dialect tests check bounds, branch elimination
+and object line tables.
+
+Use a new benchmark directory. The [raw samples](dialect-arm64-macos.json)
+record hashes and ten alternating pairs per workload. The benchmark
+checks each run's output and status. The table shows median process
+time in milliseconds on an M5 Max for the four 8 MiB inputs.
+The C build used Apple Clang 21.0.0.
+
+| Program | C | MLIR 23.1.8 |
 | --- | ---: | ---: |
-| grep | 11.00 | 11.17 |
-| line | 10.81 | 11.06 |
-| stream | 10.83 | 10.87 |
-| capture | 14.84 | 14.76 |
+| grep | 11.12 | 11.40 |
+| line | 11.74 | 12.12 |
+| stream | 10.90 | 10.90 |
+| capture | 14.75 | 14.41 |
 
-The ranges overlapped in all four cases. The other five workloads
-produced byte-identical executable pairs. The median of nine build
-times was 384 ms for C and 382 ms for MLIR. Each program was built
-only once per backend, C first. This cannot establish a build speed
-advantage.
+The sample ranges overlap on every row. The other five workloads
+took under 2.5 ms at the median, including process startup. Across
+nine programs the median build took 418 ms with C and 344 ms with
+MLIR. Each program had one build per backend, C first. Filesystem
+caches and build order limit the comparison. The [earlier measurements](compiler-arm64-macos.json)
+cover the previous backend that translated application functions to C.
 
 ## Earlier mask and scalar experiments
 

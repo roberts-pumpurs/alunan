@@ -7,7 +7,8 @@ checked program to the [LLVM emitter](../../src/adr_0039_native_backend/llvm/mod
 `dump-llvm` prints its application module before runtime linking.
 The default build still uses C.
 
-The MLIR backend represents some operations as opaque C expressions.
+The original MLIR backend represented some operations as opaque C
+expressions. [ADR 1308](1308-alunan-mlir.md) replaces that backend.
 [MLIR translation to LLVM IR](https://mlir.llvm.org/docs/TargetLLVMIR/)
 requires operations with a translation to LLVM. The checked graph
 already describes the control flow, types, host bindings and loans
